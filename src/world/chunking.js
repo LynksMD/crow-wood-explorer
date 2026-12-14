@@ -1,0 +1,177 @@
+import * as THREE from 'three';
+
+/**
+ * Most of the world is built as a handful of very large meshes (every house wall in one
+ * mesh, every wheelie bin in one InstancedMesh, …). That keeps draw calls low, but three.js
+ * culls whole meshes only, so each of those spans the entire map and is drawn in full every
+ * frame, both into the shadow map and on screen, even when 95% of it is behind the camera
+ * or far outside the shadow area.
+ *
+ * `chunkWorld` splits those meshes into map tiles (sharing the original vertex buffers, so
+ * no extra memory), which lets the camera and the sun's shadow camera skip whole tiles.
+ * Small repeated props (bins, bollards, cars, …) also get a draw distance based on their
+ * size, so they disappear only when they'd be a few pixels tall.
+ */
+
+const MIN_TRIS = 1500; // smaller merged meshes aren't worth splitting
+const SCREEN_FACTOR = 500; // draw distance = object radius × this: a wheelie bin goes at ~330 m, when it's ~4 px tall
+
+export function chunkWorld(group, { cell = 96, skip = new Set(['grass']) } = {}) {
+  group.updateMatrixWorld(true);
+  const chunks = [];
+  for (const m of [...group.children]) {
+    if (!m.isMesh || skip.has(m.name) || m.frustumCulled === false || Array.isArray(m.material) || m.geometry.groups.length > 1) continue;
+    const parts = m.isInstancedMesh ? splitInstanced(m, cell) : splitMerged(m, cell);
+    if (!parts) continue;
+    const at = group.children.indexOf(m);
+    group.remove(m);
+    for (const p of parts) {
+      copyProps(m, p);
+      group.children.splice(at, 0, p);
+      p.parent = group;
+      chunks.push(p);
+    }
+  }
+  return chunks;
+}
+
+function copyProps(src, dst) {
+  dst.name = src.name;
+  dst.castShadow = src.castShadow;
+  dst.receiveShadow = src.receiveShadow;
+  dst.renderOrder = src.renderOrder;
+  dst.customDepthMaterial = src.customDepthMaterial;
+  dst.customDistanceMaterial = src.customDistanceMaterial;
+  dst.userData = { ...src.userData };
+  dst.matrix.copy(src.matrix);
+  dst.matrix.decompose(dst.position, dst.quaternion, dst.scale);
+  dst.matrixAutoUpdate = false;
+  dst.updateMatrixWorld(true);
+}
+
+/** Splits a merged mesh by triangle centroid; each tile reuses the original attributes. */
+function splitMerged(mesh, cell) {
+  const g = mesh.geometry;
+  const pos = g.attributes.position;
+  const index = g.index;
+  const triCount = (index ? index.count : pos.count) / 3;
+  if (triCount < MIN_TRIS) return null;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  if (g.boundingSphere.radius < cell * 0.8) return null;
+  const e = mesh.matrixWorld.elements;
+  const vx = (i) => e[0] * pos.getX(i) + e[4] * pos.getY(i) + e[8] * pos.getZ(i) + e[12];
+  const vz = (i) => e[2] * pos.getX(i) + e[6] * pos.getY(i) + e[10] * pos.getZ(i) + e[14];
+  const vi = index ? (k) => index.getX(k) : (k) => k;
+  const cells = new Map();
+  for (let t = 0; t < triCount; t++) {
+    const a = vi(t * 3), b = vi(t * 3 + 1), c = vi(t * 3 + 2);
+    const cx = (vx(a) + vx(b) + vx(c)) / 3, cz = (vz(a) + vz(b) + vz(c)) / 3;
+    const key = `${Math.floor(cx / cell)},${Math.floor(cz / cell)}`;
+    let list = cells.get(key);
+    if (!list) cells.set(key, (list = []));
+    list.push(a, b, c);
+  }
+  if (cells.size < 2) return null;
+  const out = [];
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  for (const list of cells.values()) {
+    const sub = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(g.attributes)) sub.setAttribute(name, attr);
+    const Arr = pos.count > 65535 ? Uint32Array : Uint16Array;
+    sub.setIndex(new THREE.BufferAttribute(new Arr(list), 1));
+    // bounds of just this tile's vertices (computeBoundingSphere would use the whole buffer)
+    box.makeEmpty();
+    for (const i of list) box.expandByPoint(v.fromBufferAttribute(pos, i));
+    sub.boundingBox = box.clone();
+    sub.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const p = new THREE.Mesh(sub, mesh.material);
+    p.userData.sharedGeometry = true;
+    out.push(p);
+  }
+  return out;
+}
+
+/** Splits an InstancedMesh by instance position. */
+function splitInstanced(mesh, cell) {
+  const n = mesh.count;
+  if (n < 24) return null;
+  const g = mesh.geometry;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  const arr = mesh.instanceMatrix.array;
+  const cells = new Map();
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = arr[i * 16 + 12], z = arr[i * 16 + 14];
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    const key = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+    let list = cells.get(key);
+    if (!list) cells.set(key, (list = []));
+    list.push(i);
+  }
+  if (cells.size < 2 || Math.max(maxX - minX, maxZ - minZ) < cell) return null;
+  const instAttrs = Object.entries(g.attributes).filter(([, a]) => a.isInstancedBufferAttribute);
+  // draw distance from the size of one instance (largest scale in the set)
+  let maxScale = 1;
+  const sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
+  for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 64))) {
+    m4.fromArray(arr, i * 16);
+    sc.setFromMatrixScale(m4);
+    maxScale = Math.max(maxScale, sc.x, sc.y, sc.z);
+  }
+  const drawDistance = Math.max(90, g.boundingSphere.radius * maxScale * SCREEN_FACTOR);
+  const out = [];
+  for (const list of cells.values()) {
+    let geo = g;
+    if (instAttrs.length) {
+      geo = new THREE.BufferGeometry();
+      geo.setIndex(g.index);
+      for (const [name, a] of Object.entries(g.attributes)) {
+        if (!a.isInstancedBufferAttribute) { geo.setAttribute(name, a); continue; }
+        const data = new a.array.constructor(list.length * a.itemSize);
+        list.forEach((i, k) => { for (let c = 0; c < a.itemSize; c++) data[k * a.itemSize + c] = a.array[i * a.itemSize + c]; });
+        geo.setAttribute(name, new THREE.InstancedBufferAttribute(data, a.itemSize, a.normalized, a.meshPerAttribute));
+      }
+      geo.boundingSphere = g.boundingSphere;
+      geo.boundingBox = g.boundingBox;
+    }
+    const p = new THREE.InstancedMesh(geo, mesh.material, list.length);
+    list.forEach((i, k) => {
+      for (let c = 0; c < 16; c++) p.instanceMatrix.array[k * 16 + c] = arr[i * 16 + c];
+    });
+    if (mesh.instanceColor) {
+      p.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3);
+      list.forEach((i, k) => { for (let c = 0; c < 3; c++) p.instanceColor.array[k * 3 + c] = mesh.instanceColor.array[i * 3 + c]; });
+    }
+    p.computeBoundingSphere();
+    p.userData.drawDistance = drawDistance;
+    out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Hides prop tiles beyond their draw distance. Cheap: runs only after the viewer has moved
+ * a few metres, over a few hundred tiles at most.
+ */
+export class DistanceCuller {
+  constructor(chunks, { scale = 1 } = {}) {
+    this.items = chunks.filter((c) => c.userData.drawDistance).map((c) => ({ mesh: c, sphere: c.boundingSphere.clone().applyMatrix4(c.matrixWorld), d: c.userData.drawDistance }));
+    this.scale = scale;
+    this.last = null;
+  }
+
+  setScale(s) {
+    this.scale = s;
+    this.last = null;
+  }
+
+  update(focus) {
+    if (this.last && Math.hypot(this.last.x - focus.x, this.last.z - focus.z) < 4) return;
+    this.last = { x: focus.x, z: focus.z };
+    for (const it of this.items) {
+      const c = it.sphere.center;
+      const dist = Math.hypot(c.x - focus.x, c.z - focus.z) - it.sphere.radius;
+      it.mesh.visible = dist < it.d * this.scale;
+    }
+  }
+}

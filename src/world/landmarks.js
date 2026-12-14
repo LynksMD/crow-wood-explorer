@@ -1,0 +1,745 @@
+import * as THREE from 'three';
+import { MeshBuilder, addBox } from './geometryUtils.js';
+import { PB, propMaterial, tube, glassMaterial } from './props.js';
+import { models } from './models.js';
+import { surfaceMaterial } from './surfaceMaterial.js';
+import { canClimb } from './collision.js';
+
+/**
+ * Hand-placed local landmarks from location.config.json → "extras", each matched to
+ * Street View of the real place (see README → "Adding things the map is missing"):
+ *
+ *  - surface        tarmac apron (polygon of [lat, lon]) with optional "holes"
+ *  - flower_island  oval lawn with a concrete edge and a planted bed, set in tarmac
+ *  - park_gate      red-brick piers with stone caps, dark-green bar gates (open) and railings
+ *  - fence          post-and-rail ("postrail") or green bar railing ("railing") along points
+ *  - field_gate     timber pedestrian gate between two posts, hung open
+ *  - sign_board     blank board on two posts (the real lettering isn't legible, so none is drawn)
+ *  - store          small green steel store on a dark plinth
+ *  - hedge          a tall clipped hedge along points
+ *  - glass_pavilion the 2019 park pavilion: brick block, glass café box, paved terrace
+ *  - road_sign      a sign on a pole with legible text ("lines"; "@20" draws a roundel)
+ *  - bollards       a row of black steel bollards along points
+ *  - timber_swing   pale log A-frame swing with a flat seat and a cradle seat
+ *  - timber_climber log posts and rails, a plank deck, a sloping log, a leaning A-frame and a rope net
+ *  - skate_ramp     galvanised quarter pipe ("quarter", with guard rail) or "kicker"; you can run up it
+ *  - shelter        youth shelter: blue octagonal roof on dark-green posts, bench inside
+ *
+ * All shapes are simple boxes and tubes so they sit with the rest of the game's look.
+ */
+
+const C = (hex) => new THREE.Color(hex);
+const GATE_GREEN = C('#1f3b2c'), BRICK = C('#7e4436'), STONE = C('#cfc8b6'), RAIL_WOOD = C('#55432f'), STEEL_GREEN = C('#356247');
+
+function frame(x, z, rot) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return (lx, ly, lz) => [x + lx * c + lz * s, ly, z - lx * s + lz * c];
+}
+
+/** Flat polygon (with optional holes) on the ground, world-space UVs. */
+function groundPoly(mb, ring, holes, y) {
+  const V = (r) => r.map(([x, z]) => new THREE.Vector2(x, z));
+  const outer = V(ring), hs = holes.map(V);
+  let tris = [];
+  try { tris = THREE.ShapeUtils.triangulateShape(outer, hs); } catch { return; }
+  const all = [...outer, ...hs.flat()];
+  for (const [a, b, c] of tris) {
+    const P = (p) => [p.x, y, p.y, p.x, p.y];
+    mb.triToward([0, 1, 0], P(all[a]), P(all[b]), P(all[c]));
+  }
+}
+
+function ellipse(cx, cz, a, b, rot, n = 28) {
+  const c = Math.cos(rot), s = Math.sin(rot), out = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2, u = Math.cos(t) * a, v = Math.sin(t) * b;
+    out.push([cx + u * c + v * s, cz - u * s + v * c]);
+  }
+  return out;
+}
+
+/** Box between two points on the ground plane (rails, bars, kerbs). */
+function beam(b, ax, az, bx, bz, y, h, t, col) {
+  const len = Math.hypot(bx - ax, bz - az);
+  if (len < 0.01) return;
+  addBox(b, (ax + bx) / 2, y, (az + bz) / 2, len, h, t, Math.atan2(-(bz - az), bx - ax), col);
+}
+
+function brickPier(b, x, z, rot, h = 2.05) {
+  const M = models.get('gate_pier');
+  if (M) { M.place(x, z, rot, { sy: h / (M.meta.height || 2.05) }); return; }
+  b.set(0.9, 0);
+  addBox(b, x, 0, z, 0.56, h, 0.56, rot, BRICK);
+  addBox(b, x, h, z, 0.7, 0.1, 0.7, rot, STONE);
+  addBox(b, x, h + 0.1, z, 0.5, 0.1, 0.5, rot, STONE);
+}
+
+/** Vertical-bar steel panel from a to b (gate leaf or railing), y0..y1. */
+function barPanel(b, ax, az, bx, bz, y0, y1, col, gap = 0.13) {
+  b.set(0.55, 0.3);
+  beam(b, ax, az, bx, bz, y0, 0.06, 0.05, col);
+  beam(b, ax, az, bx, bz, y1 - 0.06, 0.06, 0.05, col);
+  const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / gap));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    addBox(b, x, y0, z, 0.022, y1 - y0 + 0.08, 0.022, 0, col);
+  }
+}
+
+function parkGate(b, e, x, z, rot, collision) {
+  const T = frame(x, z, rot);
+  const open = e.width || 3.2, half = open / 2;
+  const [wl, wr] = e.wings || [2.5, 2.5];
+  const at = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
+  for (const s of [-1, 1]) {
+    const [px, pz] = at(s * (half + 0.28), 0);
+    brickPier(b, px, pz, rot);
+    collision.addCircle(px, pz, 0.4, 2.3);
+    // gate leaves stand open, folded back against the railings inside the park
+    const [hx, hz] = at(s * (half - 0.02), -0.15), [tx, tz] = at(s * (half - 0.02), -0.15 - half + 0.05);
+    barPanel(b, hx, hz, tx, tz, 0.08, 1.85, GATE_GREEN);
+    collision.addSegment(hx, hz, tx, tz, { h: 1.85 });
+    // railings out to the neighbouring gardens
+    const w = s < 0 ? wl : wr;
+    if (w > 0.2) {
+      const [ax, az] = at(s * (half + 0.56), 0), [bx, bz] = at(s * (half + 0.56 + w), 0);
+      barPanel(b, ax, az, bx, bz, 0.05, 1.8, GATE_GREEN);
+      for (const [qx, qz] of [[bx, bz]]) { b.set(0.55, 0.3); addBox(b, qx, 0, qz, 0.08, 1.9, 0.08, rot, GATE_GREEN); }
+      collision.addSegment(ax, az, bx, bz, { h: 1.8 });
+    }
+  }
+}
+
+function postRail(b, pts, collision) {
+  b.set(0.92, 0);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    const n = Math.max(1, Math.round(len / 2.4));
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n, t1 = (k + 1) / n;
+      const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+      addBox(b, x0, 0, z0, 0.13, 1.2, 0.13, Math.atan2(-(bz - az), bx - ax), RAIL_WOOD);
+      for (const y of [0.32, 0.66, 1.0]) beam(b, x0, z0, x1, z1, y, 0.1, 0.045, RAIL_WOOD);
+    }
+    collision.addSegment(ax, az, bx, bz, { h: 1.2, vault: true });
+  }
+  const [lx, lz] = pts.at(-1);
+  addBox(b, lx, 0, lz, 0.13, 1.2, 0.13, 0, RAIL_WOOD);
+}
+
+function fieldGate(b, x, z, rot, w, collision) {
+  // timber gate posts either side of the opening, the leaf swung open into the field
+  const T = frame(x, z, rot);
+  const at = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
+  b.set(0.92, 0);
+  for (const s of [-1, 1]) {
+    const [px, pz] = at(s * (w / 2 + 0.08), 0);
+    addBox(b, px, 0, pz, 0.16, 1.35, 0.16, rot, RAIL_WOOD);
+    collision.addCircle(px, pz, 0.15, 1.4);
+  }
+  const L = w - 0.1;
+  const [hx, hz] = at(-w / 2 + 0.05, -0.1), [tx, tz] = at(-w / 2 + 0.05, -0.1 - L);
+  for (const y of [0.15, 0.45, 0.75, 1.05]) beam(b, hx, hz, tx, tz, y, 0.08, 0.04, RAIL_WOOD);
+  const [mx, mz] = at(-w / 2 + 0.05, -0.1 - L);
+  addBox(b, mx, 0.1, mz, 0.07, 1.05, 0.07, rot, RAIL_WOOD);
+  addBox(b, hx, 0.1, hz, 0.07, 1.05, 0.07, rot, RAIL_WOOD);
+  // diagonal brace
+  const P0 = T(-w / 2 + 0.05, 0.2, -0.1), P1 = T(-w / 2 + 0.05, 1.05, -0.1 - L);
+  tube(b, P0, P1, 0.03, RAIL_WOOD, 4);
+  collision.addSegment(hx, hz, tx, tz);
+}
+
+function signBoard(b, x, z, rot, e, collision) {
+  const T = frame(x, z, rot);
+  const W = e.width || 1.4, H = e.height || 0.9, y0 = e.base || 1.15;
+  const notice = e.style === 'notice';
+  const postCol = notice ? C('#2b2f2c') : GATE_GREEN;
+  b.set(0.6, 0.2);
+  for (const s of [-1, 1]) {
+    const p = T(s * (W / 2 + 0.06), 0, 0);
+    addBox(b, p[0], 0, p[2], 0.09, y0 + H + 0.12, 0.09, rot, postCol);
+  }
+  const c = T(0, 0, 0);
+  addBox(b, c[0], y0 - 0.05, c[2], W + 0.1, H + 0.1, 0.06, rot, postCol);
+  // the face: pale panel with a coloured header strip; the real text is too small to read
+  b.set(0.5, 0);
+  const f = T(0, 0, 0.035);
+  addBox(b, f[0], y0, f[2], W, H, 0.012, rot, C(notice ? '#e9e6da' : '#f3f3ef'));
+  const h = T(0, 0, 0.043);
+  addBox(b, h[0], y0 + H - 0.2, h[2], W, 0.16, 0.012, rot, notice ? C('#2f5e4a') : C('#2a6a3c'));
+  collision.addCircle(c[0], c[2], 0.3 + W * 0.3, 2.5);
+}
+
+/**
+ * Kick wall (rebound wall) at the end of a games court: a solid teal steel panel between
+ * posts, with a goal outline and target circles painted on the face (local +z). No lettering.
+ */
+function kickWall(b, x, z, rot, e, collision) {
+  const T = frame(x, z, rot);
+  const W = e.width || 5, H = e.height || 2.4;
+  const teal = C(e.color || '#1d8a84'), postCol = C('#2b2f2c'), white = C('#f1f3ef');
+  b.set(0.55, 0.25);
+  for (const s of [-1, 0, 1]) {
+    const p = T(s * (W / 2 + 0.05), 0, -0.08);
+    addBox(b, p[0], 0, p[2], 0.1, H + 0.15, 0.1, rot, postCol);
+  }
+  const c = T(0, 0, 0);
+  addBox(b, c[0], 0.08, c[2], W, H - 0.08, 0.1, rot, teal);
+  addBox(b, c[0], H, c[2], W + 0.12, 0.06, 0.14, rot, postCol);
+  // painted face: goal outline, and three target circles above it
+  b.set(0.5, 0);
+  const paint = (lx, ly, w, h) => { const p = T(lx, 0, 0.056); addBox(b, p[0], ly, p[2], w, h, 0.008, rot, white); };
+  const gw = Math.min(3, W - 0.6), gh = 1.2;
+  paint(-gw / 2, 0.1, 0.07, gh); paint(gw / 2, 0.1, 0.07, gh); paint(0, 0.1 + gh, gw + 0.07, 0.07);
+  for (const [cx, cy, r] of [[-W / 2 + 0.75, 1.75, 0.32], [0, 1.85, 0.26], [W / 2 - 0.75, 1.75, 0.32]]) {
+    const n = 18;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2, lx = cx + Math.cos(a) * r, ly = cy + Math.sin(a) * r;
+      paint(lx, ly - 0.03, 0.12, 0.06);
+    }
+  }
+  const [ax, , az] = T(-W / 2 - 0.05, 0, 0), [bx, , bz] = T(W / 2 + 0.05, 0, 0);
+  collision.addSegment(ax, az, bx, bz, { h: H, vault: false });
+}
+
+function store(b, x, z, rot, L, W, collision) {
+  const T = frame(x, z, rot);
+  b.set(0.9, 0);
+  addBox(b, x, 0, z, L + 0.2, 0.35, W + 0.2, rot, C('#2b2a28'));
+  b.set(0.55, 0.12);
+  addBox(b, x, 0.35, z, L, 2.0, W, rot, STEEL_GREEN);
+  addBox(b, x, 2.35, z, L + 0.12, 0.1, W + 0.12, rot, C('#264e3d'));
+  for (let i = 1; i < Math.round(L / 0.3); i++) {
+    const p = T(-L / 2 + i * 0.3, 0, W / 2 + 0.01);
+    addBox(b, p[0], 0.4, p[2], 0.05, 1.9, 0.03, rot, C('#28503f'));
+  }
+  const c = [[-L / 2, -W / 2], [L / 2, -W / 2], [L / 2, W / 2], [-L / 2, W / 2]].map(([u, v]) => { const q = T(u, 0, v); return [q[0], q[2]]; });
+  collision.addPolygon([c], 2.6);
+  return c;
+}
+
+function flowerIsland(lawn, bedSoil, edge, b, cx, cz, a, bb, rot) {
+  const outer = ellipse(cx, cz, a, bb, rot);
+  groundPoly(lawn, outer, [], 0.05);
+  // concrete edging around the lawn
+  b.set(0.85, 0);
+  for (let i = 0; i < outer.length; i++) {
+    const [ax, az] = outer[i], [bx, bz] = outer[(i + 1) % outer.length];
+    beam(b, ax, az, bx, bz, 0, 0.09, 0.16, C('#bdb9b0'));
+  }
+  // planted bed: dark soil with clumps of bedding plants
+  const bed = ellipse(cx, cz, a * 0.55, bb * 0.32, rot, 20);
+  groundPoly(bedSoil, bed, [], 0.065);
+  const cols = ['#c0262d', '#d9b21f', '#b0336b', '#f0e6d8', '#c0262d'];
+  const c = Math.cos(rot), s = Math.sin(rot);
+  let k = 0;
+  for (let u = -a * 0.5; u <= a * 0.5; u += 0.42) {
+    for (let v = -bb * 0.25; v <= bb * 0.25; v += 0.42) {
+      if ((u / (a * 0.55)) ** 2 + (v / (bb * 0.32)) ** 2 > 0.85) continue;
+      const x = cx + u * c + v * s, z = cz - u * s + v * c;
+      b.set(0.8, 0);
+      addBox(b, x, 0.06, z, 0.3, 0.16, 0.3, k * 0.7, C('#3f6a2a'));
+      addBox(b, x, 0.2, z, 0.24, 0.08, 0.24, k * 0.7, C(cols[k % cols.length]));
+      k++;
+    }
+  }
+}
+
+/**
+ * The new park pavilion (built 2019; café unit "The Glass Nook" from 2026). Footprint and
+ * layout come from the May 2025 aerial; looks from the Arcus / Halton Council photos:
+ * a pale grey brick block with a dark fascia (keeper's store, public WCs), a glass
+ * viewing box under a deep, dark flat roof with a fan on top, and a pale paved terrace
+ * with a shallow step and handrails onto the tarmac. Local frame: +x east, +z south,
+ * origin at the south-east corner of the brick block.
+ */
+function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision) {
+  const T = frame(x, z, rot);
+  const box = (lx, y, lz, w, h, d, col) => { const p = T(lx, 0, lz); addBox(b, p[0], y, p[2], w, h, d, rot, col); };
+  const pt = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
+  const BRICKG = C('#433f3d'), FASCIA = C('#44474c'), FRAME = C('#3a3e43'), SHUT = C('#8d9196'), FLOOR = 0.3, STEEL = C('#c3c7c9'); // dark brick, grey cladding (Arcus / HBC photos)
+
+  // raised terrace of pale slabs, two broad steps with dark nosings down to the tarmac on the
+  // south and east sides, and a gentler ramp strip down the west side; you can walk up onto it
+  const terrace = [pt(-11.5, 0), pt(13, 0), pt(13, 7.5), pt(-11.5, 7.5)];
+  groundPoly(paving, terrace, [], FLOOR);
+  groundPoly(paving, [pt(-11.5, 7.5), pt(13.45, 7.5), pt(13.45, 7.95), pt(-11.5, 7.95)], [], FLOOR / 2);
+  groundPoly(paving, [pt(13, 0), pt(13.45, 0), pt(13.45, 7.5), pt(13, 7.5)], [], FLOOR / 2);
+  groundPoly(paving, [pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], [], FLOOR / 2);
+  terrain?.addPlatform(terrace, FLOOR);
+  terrain?.addPlatform([pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 7.95), pt(13.45, 7.95), pt(13.45, 0), pt(13, 0), pt(13, 7.5), pt(-11.5, 7.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], FLOOR / 2);
+  b.set(0.9, 0);
+  box(0.75, 0, 7.5, 24.5, FLOOR, 0.06, C('#b6b1a8'));
+  box(13, 0, 3.75, 0.06, FLOOR, 7.5, C('#b6b1a8'));
+  box(0.97, 0, 7.95, 24.95, FLOOR / 2, 0.06, C('#b6b1a8'));
+  box(13.45, 0, 3.97, 0.06, FLOOR / 2, 7.95, C('#b6b1a8'));
+  b.set(0.6, 0);
+  box(0.75, FLOOR - 0.01, 7.42, 24.5, 0.02, 0.12, C('#2a2b2d')); // nosings
+  box(0.97, FLOOR / 2 - 0.01, 7.87, 24.95, 0.02, 0.12, C('#2a2b2d'));
+  box(12.92, FLOOR - 0.01, 3.75, 0.12, 0.02, 7.5, C('#2a2b2d'));
+  box(13.37, FLOOR / 2 - 0.01, 3.97, 0.12, 0.02, 7.95, C('#2a2b2d'));
+  b.set(0.25, 0.85);
+  for (const lx of [5.2, 10.6]) {
+    tube(b, T(lx, FLOOR + 0.95, 6.6), T(lx, 0.95, 8.4), 0.025, STEEL, 6);
+    for (const [lz, y] of [[6.6, FLOOR], [8.4, 0]]) tube(b, T(lx, y, lz), T(lx, y + 0.95, lz), 0.025, STEEL, 6);
+  }
+  for (const lz of [0.9, 6.1]) tube(b, T(-16.4, 0.9, lz), T(-16.4, 0.9, lz === 0.9 ? 6.1 : 0.9), 0.025, STEEL, 6);
+  for (const lz of [0.9, 3.5, 6.1]) tube(b, T(-16.4, 0, lz), T(-16.4, 0.9, lz), 0.025, STEEL, 6);
+
+  // brick block: keeper's store, WCs and the café kitchen
+  const H = 3.3;
+  b.set(0.85, 0);
+  box(-4.25, 0, -3.5, 16.5, H, 7, BRICKG);
+  for (let y = 0.15; y < H - 0.5; y += 0.15) box(-4.25, y, -3.5, 16.52, 0.012, 7.02, C('#55504d')); // lighter mortar courses
+  b.set(0.6, 0.1);
+  box(-4.25, H - 0.5, -3.5, 16.7, 0.62, 7.2, FASCIA);
+  box(-4.25, H + 0.1, -3.5, 16.4, 0.04, 6.9, C('#3c3f43')); // roof membrane
+  // south face: wide shutter door (keeper's store), two WC doors, a dark window, a blank sign panel
+  box(-9.6, 0.02, 0.02, 3.0, 2.55, 0.06, SHUT);
+  for (let y = 0.15; y < 2.5; y += 0.12) box(-9.6, y, 0.06, 2.92, 0.015, 0.02, C('#7a7e83'));
+  for (const lx of [-5.4, -3.6]) { box(lx, FLOOR, 0.02, 1.0, 2.1, 0.06, FRAME); box(lx, FLOOR + 0.05, 0.05, 0.9, 2.0, 0.03, C('#3d4247')); }
+  box(-1.4, 0.9, 0.02, 0.7, 1.9, 0.06, C('#1e2022')); // tall dark louvred panel
+  for (let y = 1.0; y < 2.7; y += 0.12) box(-1.4, y, 0.06, 0.62, 0.02, 0.02, C('#3a3d40'));
+  // entrance: glazed door between two navy timber panels lettered "crow wood park" (photos)
+  box(2.1, FLOOR, 0.02, 1.1, 2.3, 0.06, FRAME);
+  box(2.1, FLOOR + 0.08, 0.06, 0.9, 2.12, 0.02, C('#5d7580'));
+  for (const lx of [0.95, 3.25]) {
+    box(lx, FLOOR, 0.03, 0.62, 2.5, 0.06, C('#1f2f52'));
+    const rect = atlas?.add('pavilion-name', 512, 72, (ctx, w, h) => {
+      ctx.fillStyle = '#1f2f52'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#f1f1ee'; ctx.font = '400 44px "Helvetica Neue", Arial, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('crow wood park', w / 2, h / 2 + 2);
+    });
+    if (rect) {
+      // text runs up the panel, read with the head tilted left
+      const y0 = FLOOR + 0.25, y1 = FLOOR + 2.25, hw = 0.13;
+      const P = (u, y) => T(lx + u, y, 0.065);
+      face.quadToward([Math.sin(rot), 0, Math.cos(rot)],
+        [...P(hw, y0), rect.u0, rect.v0], [...P(hw, y1), rect.u1, rect.v0], [...P(-hw, y1), rect.u1, rect.v1], [...P(-hw, y0), rect.u0, rect.v1]);
+    }
+  }
+  // west and north faces: a door and a couple of high windows (estimated, not visible in imagery)
+  box(-12.52, FLOOR, -3.5, 0.06, 2.1, 1.0, FRAME);
+  for (const lx of [-9, -4, 1]) box(lx, 2.0, -7.02, 1.4, 0.6, 0.06, FRAME);
+
+  // glass viewing box under a deep dark roof
+  const gx0 = 4.0, gx1 = 11.9, gz0 = -5.4, gz1 = 2.4, GH = 3.0;
+  b.set(0.6, 0.15);
+  box((gx0 + gx1) / 2, 0, (gz0 + gz1) / 2, gx1 - gx0 + 0.1, FLOOR + 0.02, gz1 - gz0 + 0.1, C('#9c9890'));
+  box(8.25, GH + 0.2, -1.5, 8.5, 0.42, 9.0, FASCIA); // roof slab with ~0.6 m overhang
+  box(8.25, GH + 0.18, -1.5, 8.3, 0.03, 8.8, C('#55585c')); // soffit
+  box(7.6, GH + 0.62, -1.9, 1.2, 0.6, 1.2, C('#c9ccce')); // roof extract fan
+  box(7.6, GH + 1.22, -1.9, 0.9, 0.08, 0.9, C('#a9adb0'));
+  terrain?.addPlatform([pt(gx0, gz0), pt(gx1, gz0), pt(gx1, gz1), pt(gx0, gz1)], FLOOR + 0.02); // café floor
+  b.set(0.5, 0.2);
+  for (const [cx, cz] of [[gx1, gz1], [gx1, gz0], [gx0 + 0.15, gz1]]) box(cx, 0, cz, 0.3, GH + 0.2, 0.3, FASCIA); // chunky clad corner posts
+  // each glazed side: shutter housing tucked under the roof edge, sill, transom, mullions, glass
+  const side = (ax, az, bx2, bz, gap) => {
+    const len = Math.hypot(bx2 - ax, bz - az), n = Math.max(1, Math.round(len / 1.3));
+    const A = pt(ax, az), B = pt(bx2, bz);
+    b.set(0.5, 0.35);
+    beam(b, ...A, ...B, GH - 0.28, 0.3, 0.22, SHUT);
+    beam(b, ...A, ...B, FLOOR, 0.1, 0.09, FRAME);
+    beam(b, ...A, ...B, GH - 0.38, 0.08, 0.08, FRAME);
+    b.set(0.5, 0);
+    beam(b, ...A, ...B, 1.15, 0.05, 0.1, C('#e9ecec')); // white dot manifestation band on the glass
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, px = A[0] + (B[0] - A[0]) * t, pz = A[1] + (B[1] - A[1]) * t;
+      addBox(b, px, FLOOR, pz, 0.08, GH - FLOOR, 0.08, rot, FRAME);
+    }
+    // glass panes (left out across an open doorway)
+    const segs = gap ? [[0, gap[0]], [gap[1], 1]] : [[0, 1]];
+    for (const [t0, t1] of segs) {
+      const P = (t, y) => [A[0] + (B[0] - A[0]) * t, y, A[1] + (B[1] - A[1]) * t];
+      gl.quadToward([-(B[1] - A[1]), 0, B[0] - A[0]], P(t0, FLOOR + 0.05), P(t1, FLOOR + 0.05), P(t1, GH - 0.4), P(t0, GH - 0.4));
+      const [p0, , q0] = P(t0, 0), [p1, , q1] = P(t1, 0);
+      collision.addSegment(p0, q0, p1, q1);
+    }
+  };
+  side(gx0, gz1, gx1, gz1, [0.42, 0.62]); // south front with open double doors onto the terrace
+  side(gx1, gz1, gx1, gz0);
+  side(gx1, gz0, gx0, gz0);
+  side(gx0, gz0 + 5.4, gx0, gz1); // west, the bit not against the brick block
+  // inside: light floor, a counter and café tables with orange and green chairs (as in the photos)
+  b.set(0.7, 0);
+  box(8, FLOOR, -4.7, 4.5, 1.0, 0.7, C('#e8e6e0'));
+  box(8, FLOOR + 1.0, -4.7, 4.6, 0.05, 0.8, C('#8a6a48'));
+  const chair = (cx, cz, col) => { box(cx, FLOOR, cz, 0.42, 0.46, 0.42, col); box(cx, FLOOR + 0.46, cz + 0.18, 0.42, 0.42, 0.06, col); };
+  let k = 0;
+  for (const [tx, tz] of [[5.8, -2.2], [9.6, -2.2], [5.8, 0.8], [9.6, 0.8]]) {
+    b.set(0.6, 0);
+    box(tx, FLOOR + 0.7, tz, 1.1, 0.05, 0.75, C('#c9a77c'));
+    box(tx, FLOOR, tz, 0.08, 0.7, 0.08, FRAME);
+    for (const s of [-1, 1]) chair(tx + s * 0.8, tz, k++ % 2 ? C('#3fae3c') : C('#e8761f'));
+    const c = pt(tx, tz); collision.addCircle(c[0], c[1], 0.7, 1);
+  }
+  collision.addPolygon([[pt(-12.6, -7.1), pt(4.05, -7.1), pt(4.05, 0.1), pt(-12.6, 0.1)]], H + 0.2);
+  // tall black steel mesh bin / plant enclosure at the west end (pale shape on the aerial, photos)
+  barPanel(b, ...pt(-16.5, -5), ...pt(-12.5, -5), 0.02, 2.4, C('#1d1f21'), 0.09);
+  barPanel(b, ...pt(-16.4, -5), ...pt(-16.4, 0.5), 0.02, 2.4, C('#1d1f21'), 0.09);
+  b.set(0.55, 0.3);
+  for (const [px, pz] of [[-16.5, -5], [-12.5, -5], [-16.4, 0.5], [-16.4, -2.2]]) box(px, 0, pz, 0.1, 2.5, 0.1, C('#1d1f21'));
+  collision.addSegment(...pt(-16.5, -5), ...pt(-12.5, -5));
+  collision.addSegment(...pt(-16.4, -5), ...pt(-16.4, 0.5));
+  return [pt(-16.6, -7.2), pt(13.1, -7.2), pt(13.1, 8.0), pt(-16.6, 8.0)];
+}
+
+const PALE_TIMBER = C('#c9b17c'), GALV = C('#b9bdbf'), GALV_DARK = C('#8f9496');
+
+/** Log between two points (pale pressure-treated timber, as in the play-area photos). */
+const log = (b, a, c, r = 0.09) => tube(b, a, c, r, PALE_TIMBER, 7);
+
+/** Timber A-frame swing: a log beam on splayed legs, a flat seat and a cradle seat on chains. */
+function timberSwing(b, x, z, rot, e, collision) {
+  const T = frame(x, z, rot), L = e.length || 3.6, H = e.height || 2.4, sp = 0.95;
+  b.set(0.85, 0);
+  for (const s of [-1, 1]) {
+    const lx = (s * L) / 2;
+    log(b, T(lx, 0, -sp), T(lx, H, 0), 0.08);
+    log(b, T(lx, 0, sp), T(lx, H, 0), 0.08);
+    log(b, T(lx, 0.7, -sp * 0.7), T(lx, 0.7, sp * 0.7), 0.05); // brace
+    for (const lz of [-sp, sp]) { const p = T(lx, 0, lz); collision.addCircle(p[0], p[2], 0.1, H); }
+  }
+  log(b, T(-L / 2 - 0.15, H, 0), T(L / 2 + 0.15, H, 0), 0.1);
+  for (const [lx, cradle] of [[-L / 4, false], [L / 4, true]]) {
+    b.set(0.4, 0.6);
+    for (const s of [-1, 1]) tube(b, T(lx + s * 0.22, H, 0), T(lx + s * 0.22, 0.48, 0), 0.01, C('#7d8285'), 4);
+    b.set(0.7, 0);
+    const p = T(lx, 0, 0);
+    addBox(b, p[0], 0.42, p[2], 0.5, 0.06, 0.2, rot, C('#2a2a2a'));
+    if (cradle) for (const s of [-1, 1]) { const q = T(lx, 0, s * 0.12); addBox(b, q[0], 0.42, q[2], 0.5, 0.25, 0.04, rot, C('#2a2a2a')); }
+  }
+}
+
+/** Timber climbing trail: log posts with rails, a small deck, a sloping log, a leaning A-frame and a net. */
+function timberClimber(b, x, z, rot, e, collision) {
+  const T = frame(x, z, rot);
+  b.set(0.85, 0);
+  const posts = [[-2.4, -0.9, 2.3], [-2.4, 0.9, 2.5], [0, -0.9, 2.6], [0, 0.9, 2.2], [2.4, -0.9, 2.0], [2.4, 0.9, 2.4]];
+  for (const [lx, lz, h] of posts) { log(b, T(lx, 0, lz), T(lx, h, lz)); const p = T(lx, 0, lz); collision.addCircle(p[0], p[2], 0.12, h); }
+  for (const lz of [-0.9, 0.9]) for (const y of [0.55, 1.75]) log(b, T(-2.4, y, lz), T(2.4, y, lz), 0.055);
+  for (const lx of [-2.4, 0, 2.4]) log(b, T(lx, 1.15, -0.9), T(lx, 1.15, 0.9), 0.055);
+  // plank deck between the first pair of bays
+  for (let i = 0; i < 9; i++) { const p = T(-2.25 + i * 0.27, 0, 0); addBox(b, p[0], 1.15, p[2], 0.22, 0.05, 1.8, rot, PALE_TIMBER); }
+  // long sloping log down from the deck, and a leaning A-frame with rungs at the far end
+  log(b, T(2.4, 1.15, 0), T(5.6, 0.05, 0.3), 0.13);
+  const a = (lz) => [T(-2.4, 0, lz), T(-4.2, 0, lz)];
+  for (const lz of [-0.8, 0.8]) { const [top, foot] = a(lz); log(b, foot, [top[0], 2.3, top[2]], 0.08); }
+  for (let k = 1; k < 6; k++) { const t = k / 6; const y = 2.3 * t, lx = -4.2 + 1.8 * t; log(b, T(lx, y, -0.8), T(lx, y, 0.8), 0.04); }
+  // rope scramble net hung between the middle posts
+  b.set(0.9, 0);
+  for (let k = 0; k <= 6; k++) tube(b, T(-2.4 + k * 0.4, 1.75, 0.9), T(-2.4 + k * 0.4, 0.1, 1.9), 0.018, C('#4a3f33'), 4);
+  for (let k = 1; k <= 3; k++) { const t = k / 4; tube(b, T(-2.4, 1.75 - 1.65 * t, 0.9 + t), T(0, 1.75 - 1.65 * t, 0.9 + t), 0.018, C('#4a3f33'), 4); }
+}
+
+/**
+ * Galvanised steel skate ramp. style "quarter": a quarter pipe with a deck and a mesh guard rail,
+ * the curved face toward local +z; "kicker": a low wedge rising away from local +z. Both are
+ * walkable (their surface goes into the terrain height) and solid at the back and sides.
+ */
+function skateRamp(b, x, z, rot, e, collision, terrain) {
+  const T = frame(x, z, rot), W = e.width || (e.style === 'kicker' ? 1.4 : 5.5);
+  const pt = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
+  const prof = [];
+  let back, H;
+  if (e.style === 'kicker') {
+    const Lk = e.length || 2.0; H = e.height || 0.45;
+    for (let i = 0; i <= 4; i++) prof.push([Lk / 2 - (Lk * i) / 4, (H * i) / 4]);
+    back = -Lk / 2;
+  } else {
+    H = e.height || 1.2;
+    const R = 1.6, run = Math.sqrt(R * R - (R - H) ** 2), front = (e.length || 2.2) / 2;
+    for (let i = 0; i <= 10; i++) { const d = (run * i) / 10; prof.push([front - d, R - Math.sqrt(R * R - d * d)]); }
+    back = -front;
+    prof.push([back, H]);
+  }
+  const top = (pz) => { // ramp height at local z
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [z0, y0] = prof[i], [z1, y1] = prof[i + 1];
+      if (pz <= z0 && pz >= z1) return y0 + ((y1 - y0) * (z0 - pz)) / (z0 - z1 || 1);
+    }
+    return 0;
+  };
+  const ring = [pt(-W / 2, prof[0][0]), pt(W / 2, prof[0][0]), pt(W / 2, back), pt(-W / 2, back)];
+  const ride = () => terrain?.addPlatform(ring, (wx, wz) => {
+    const dx = wx - x, dz = wz - z;
+    return top(dx * Math.sin(rot) + dz * Math.cos(rot));
+  });
+  const M = models.get(e.style === 'kicker' ? 'skate_kicker' : 'skate_quarter');
+  if (M) {
+    // the model is fitted to the configured size; you ride the same profile as the built-in version
+    const fit = { sx: W / (M.meta.width || W), sy: H / (M.meta.height || H), sz: (e.length || M.meta.length) / (M.meta.length || 1) };
+    M.place(x, z, rot, fit);
+    M.addColliders(collision, x, z, rot, fit);
+    ride();
+    return ring;
+  }
+  // riding surface: quads between profile stations, galvanised with darker seams
+  b.set(0.35, 0.75);
+  for (let i = 0; i < prof.length - 1; i++) {
+    const [z0, y0] = prof[i], [z1, y1] = prof[i + 1];
+    const A = T(-W / 2, y0 + 0.01, z0), B = T(W / 2, y0 + 0.01, z0), Cc = T(W / 2, y1 + 0.01, z1), D = T(-W / 2, y1 + 0.01, z1);
+    b.quadToward([Math.sin(rot) * (y1 - y0), Math.abs(z0 - z1), Math.cos(rot) * (y1 - y0)], A, B, Cc, D, i % 2 ? GALV : C('#c3c7c9'));
+  }
+  // side cheeks and back as dark-galvanised plate
+  b.set(0.5, 0.6);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < prof.length - 1; i++) {
+      const [z0, y0] = prof[i], [z1, y1] = prof[i + 1];
+      b.quadToward([Math.cos(rot) * s, 0, -Math.sin(rot) * s], T((s * W) / 2, 0, z0), T((s * W) / 2, 0, z1), T((s * W) / 2, y1, z1), T((s * W) / 2, y0, z0), GALV_DARK);
+    }
+  }
+  b.quadToward([-Math.sin(rot), 0, -Math.cos(rot)], T(-W / 2, 0, back), T(W / 2, 0, back), T(W / 2, H, back), T(-W / 2, H, back), GALV_DARK);
+  // coping pipe, and on a quarter pipe a guard rail with mesh along the back and sides of the deck
+  const lip = e.style === 'kicker' ? back : prof[prof.length - 2][0];
+  tube(b, T(-W / 2, H + 0.03, lip), T(W / 2, H + 0.03, lip), 0.035, C('#dfe2e3'), 6);
+  if (e.style !== 'kicker') {
+    const rz = back + 0.05, dz = prof[prof.length - 2][0];
+    const rail = [[-W / 2 + 0.05, dz], [-W / 2 + 0.05, rz], [W / 2 - 0.05, rz], [W / 2 - 0.05, dz]];
+    for (let i = 0; i < rail.length - 1; i++) {
+      tube(b, T(rail[i][0], H + 1.0, rail[i][1]), T(rail[i + 1][0], H + 1.0, rail[i + 1][1]), 0.025, GALV, 6);
+      barPanel(b, ...pt(...rail[i]), ...pt(...rail[i + 1]), H, H + 1.0, GALV, 0.1);
+    }
+    for (const [lx, lz] of rail) tube(b, T(lx, H, lz), T(lx, H + 1.0, lz), 0.025, GALV, 6);
+  }
+  // you can run up the face; the back and sides are solid
+  ride();
+  collision.addSegment(...pt(-W / 2, back), ...pt(W / 2, back));
+  for (const s of [-1, 1]) collision.addSegment(...pt((s * W) / 2, back), ...pt((s * W) / 2, prof[0][0] - (e.style === 'kicker' ? 0.6 : 0.4)));
+  return ring;
+}
+
+/** Youth shelter: blue octagonal roof on dark-green posts, perforated back panels and a bench. */
+function shelter(b, x, z, rot, e, collision) {
+  const M = models.get('youth_shelter');
+  if (M) {
+    const k = (e.radius || 2.4) / (M.meta.radius || 2.3);
+    M.place(x, z, rot, { sx: k, sz: k });
+    M.addColliders(collision, x, z, rot, { sx: k, sz: k });
+    return;
+  }
+  const T = frame(x, z, rot), R = e.radius || 2.4, H = 2.4, n = 8, BLUE = C(e.color || '#2f5aa8'), POST = C('#22392c');
+  const at = (k, r, y = 0) => { const a = (k / n) * Math.PI * 2 + Math.PI / n; return T(Math.cos(a) * r, y, Math.sin(a) * r); };
+  b.set(0.5, 0.4);
+  for (let k = 0; k < n; k++) {
+    const p = at(k, R - 0.1);
+    addBox(b, p[0], 0, p[2], 0.1, H, 0.1, rot, POST);
+    collision.addCircle(p[0], p[2], 0.1, H);
+  }
+  // perforated steel panels on the back five sides, the front three left open
+  for (let k = 3; k < n; k++) {
+    const A = at(k, R - 0.1), B = at(k + 1, R - 0.1);
+    barPanel(b, A[0], A[2], B[0], B[2], 0.15, 1.9, POST, 0.07);
+    collision.addSegment(A[0], A[2], B[0], B[2]);
+  }
+  // bench round the inside of the back
+  b.set(0.7, 0.1);
+  for (let k = 3; k < n; k++) {
+    const A = at(k, R - 0.5), B = at(k + 1, R - 0.5);
+    beam(b, A[0], A[2], B[0], B[2], 0.45, 0.05, 0.4, C('#3a4a3f'));
+    beam(b, A[0], A[2], B[0], B[2], 0, 0.45, 0.06, POST);
+  }
+  // roof: shallow octagonal cone with an eaves fascia and a ball finial
+  b.set(0.45, 0.3);
+  const apex = T(0, H + 0.7, 0);
+  for (let k = 0; k < n; k++) {
+    const A = at(k, R + 0.25, H + 0.05), B = at(k + 1, R + 0.25, H + 0.05);
+    b.triToward([(A[0] + B[0]) / 2 - x, 1.5, (A[2] + B[2]) / 2 - z], apex, A, B, BLUE);
+    b.triToward([0, -1, 0], A, B, [x, H + 0.05, z], C('#24467f'));
+    beam(b, A[0], A[2], B[0], B[2], H - 0.08, 0.14, 0.04, BLUE);
+  }
+  addBox(b, x, H + 0.68, z, 0.16, 0.16, 0.16, rot, POST);
+}
+
+/** Road sign on a single galvanised pole with text from the atlas (legible signs only). */
+function roadSign(b, face, atlas, x, z, rot, e, collision) {
+  const T = frame(x, z, rot);
+  const W = e.width || 0.9, H = e.height || 1.2, y0 = e.base || 1.6;
+  const lines = e.lines || [];
+  const rect = atlas?.add(`roadsign:${lines.join('|')}`, 256, Math.round(256 * H / W), (ctx, w, h) => {
+    ctx.fillStyle = '#fbfbf7'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 10; ctx.strokeRect(9, 9, w - 18, h - 18);
+    let y = 22;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (const ln of lines) {
+      if (ln.startsWith('@')) { // a roundel: red ring with the number in it
+        const r = w * 0.3; y += 6;
+        ctx.lineWidth = r * 0.24; ctx.strokeStyle = '#d0202a';
+        ctx.beginPath(); ctx.arc(w / 2, y + r, r * 0.88, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#111'; ctx.font = `700 ${Math.round(r * 0.95)}px Arial, sans-serif`; ctx.textBaseline = 'middle';
+        ctx.fillText(ln.slice(1), w / 2, y + r + 4); ctx.textBaseline = 'top';
+        y += r * 2 + 12;
+      } else {
+        const big = ln === ln.toUpperCase();
+        const px = big ? 44 : 26;
+        ctx.fillStyle = '#111'; ctx.font = `700 ${px}px Arial, sans-serif`;
+        ctx.fillText(ln, w / 2, y, w - 30);
+        y += px + 8;
+      }
+    }
+  });
+  b.set(0.45, 0.6);
+  const p = T(0, 0, -0.06);
+  addBox(b, p[0], 0, p[2], 0.08, y0 + H, 0.08, rot, C('#9aa0a3'));
+  const c = T(0, 0, 0);
+  addBox(b, c[0], y0, c[2], W + 0.04, H + 0.04, 0.03, rot, C('#a3a7aa'));
+  if (rect) {
+    const L = T(-W / 2, 0, 0.02), R = T(W / 2, 0, 0.02);
+    face.quadToward([Math.sin(rot), 0, Math.cos(rot)],
+      [L[0], y0, L[2], rect.u0, rect.v0], [R[0], y0, R[2], rect.u1, rect.v0],
+      [R[0], y0 + H, R[2], rect.u1, rect.v1], [L[0], y0 + H, L[2], rect.u0, rect.v1]);
+  }
+  collision.addCircle(x, z, 0.15, y0 + H);
+}
+
+export function buildLandmarks(config, { projection, collision, hardMask, keepOut, textures, atlas, terrain }) {
+  // mark a strip either side of a run of points so generated garden fences / cars keep away
+  const claim = (pts, hw = 0.9) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az) || 1;
+      keepOut?.rect((ax + bx) / 2, (az + bz) / 2, (bx - ax) / l, (bz - az) / l, l / 2 + 0.3, hw);
+    }
+  };
+  const b = new PB();
+  const tarmac = new MeshBuilder(), lawn = new MeshBuilder(), soil = new MeshBuilder(), edge = new MeshBuilder();
+  const hedges = [];
+  const L = ([lat, lon]) => { const p = projection.toLocal(lat, lon); return [p.x, p.z]; };
+  const islands = [];
+  const glass = new MeshBuilder(), paving = new MeshBuilder(), face = new MeshBuilder();
+  const tinted = new Map();
+
+  for (const e of config.extras || []) {
+    const rot = ((e.rotation || 0) * Math.PI) / 180;
+    const here = e.lat !== undefined ? projection.toLocal(e.lat, e.lon) : null;
+    switch (e.type) {
+      case 'surface': {
+        const ring = e.points.map(L), holes = (e.holes || []).map((h) => h.map(L));
+        if (e.color) {
+          // coloured road surfacing (e.g. a red entry treatment): drawn over the carriageway, under the paint
+          const k = `${e.color}`;
+          if (!tinted.has(k)) tinted.set(k, new MeshBuilder());
+          groundPoly(tinted.get(k), ring, holes, 0.012);
+          break;
+        }
+        groundPoly(tarmac, ring, holes, 0.03);
+        hardMask?.polygon(ring);
+        for (const h of holes) hardMask?.polygon(h, 0);
+        break;
+      }
+      case 'flower_island':
+        islands.push([here.x, here.z, (e.length || 8) / 2, (e.width || 5) / 2, rot]);
+        break;
+      case 'park_gate':
+        parkGate(b, e, here.x, here.z, rot, collision);
+        keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), (e.width || 3.2) / 2 + Math.max(...(e.wings || [2.5, 2.5])) + 0.8, 2.6);
+        break;
+      case 'fence': {
+        const pts = e.points.map(L);
+        claim(pts);
+        if (e.style === 'postrail') postRail(b, pts, collision);
+        else for (let i = 0; i < pts.length - 1; i++) {
+          barPanel(b, ...pts[i], ...pts[i + 1], 0.05, e.height || 1.5, e.color ? C(e.color) : GATE_GREEN, 0.14);
+          collision.addSegment(...pts[i], ...pts[i + 1], { h: e.height || 1.5, vault: canClimb('fence', e.height || 1.5) });
+        }
+        break;
+      }
+      case 'field_gate':
+        fieldGate(b, here.x, here.z, rot, e.width || 1.5, collision);
+        keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), 1.5, 1.8);
+        break;
+      case 'kick_wall':
+        kickWall(b, here.x, here.z, rot, e, collision);
+        claim([[here.x - Math.cos(rot) * (e.width || 5) / 2, here.z + Math.sin(rot) * (e.width || 5) / 2], [here.x + Math.cos(rot) * (e.width || 5) / 2, here.z - Math.sin(rot) * (e.width || 5) / 2]]);
+        break;
+      case 'sign_board':
+        signBoard(b, here.x, here.z, rot, e, collision);
+        break;
+      case 'store': {
+        const c = store(b, here.x, here.z, rot, e.length || 3, e.width || 2.4, collision);
+        hardMask?.polygon(c);
+        keepOut?.polygon(c);
+        break;
+      }
+      case 'glass_pavilion': {
+        const c = glassPavilion(b, glass, paving, face, atlas, terrain, here.x, here.z, rot, collision);
+        hardMask?.polygon(c);
+        keepOut?.polygon(c);
+        break;
+      }
+      case 'timber_swing':
+        timberSwing(b, here.x, here.z, rot, e, collision);
+        keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), 2.4, 2);
+        break;
+      case 'timber_climber':
+        timberClimber(b, here.x, here.z, rot, e, collision);
+        keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), 5.2, 2.2);
+        break;
+      case 'skate_ramp': {
+        const c = skateRamp(b, here.x, here.z, rot, e, collision, terrain);
+        hardMask?.polygon(c);
+        keepOut?.polygon(c);
+        break;
+      }
+      case 'shelter':
+        shelter(b, here.x, here.z, rot, e, collision);
+        hardMask?.polygon(ellipse(here.x, here.z, (e.radius || 2.4) - 0.2, (e.radius || 2.4) - 0.2, 0, 8));
+        keepOut?.polygon(ellipse(here.x, here.z, (e.radius || 2.4) + 0.6, (e.radius || 2.4) + 0.6, 0, 8));
+        break;
+      case 'road_sign':
+        roadSign(b, face, atlas, here.x, here.z, rot, e, collision);
+        break;
+      case 'bollards': {
+        // a row of black steel bollards, evenly spaced along points
+        const pts = e.points.map(L), gap = e.spacing || 1.6;
+        b.set(0.5, 0.4);
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [ax, az] = pts[i], [bx, bz] = pts[i + 1], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / gap));
+          for (let k = i ? 1 : 0; k <= n; k++) {
+            const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
+            addBox(b, x, 0, z, 0.14, 0.9, 0.14, 0, C('#1d1f21'));
+            addBox(b, x, 0.72, z, 0.15, 0.05, 0.15, 0, C('#d8d8d2'));
+            collision.addCircle(x, z, 0.12, 0.9);
+          }
+        }
+        break;
+      }
+      case 'hedge':
+        hedges.push({ kind: 'hedge', points: e.points.map(L), h: e.height || 2 });
+        claim(e.points.map(L), 1.4);
+        break;
+      default:
+    }
+  }
+  // islands go after the tarmac so their lawns aren't masked off
+  for (const [x, z, a, bb, rot] of islands) {
+    flowerIsland(lawn, soil, edge, b, x, z, a, bb, rot);
+    hardMask?.polygon(ellipse(x, z, a * 0.6, bb * 0.4, rot, 20)); // no grass blades through the flowers
+  }
+
+  const meshes = [];
+  const flat = (mb, mat, name) => {
+    if (mb.empty) return;
+    const m = new THREE.Mesh(mb.build(), mat);
+    m.receiveShadow = true; m.name = name; m.matrixAutoUpdate = false;
+    meshes.push(m);
+  };
+  flat(tarmac, surfaceMaterial({ textures, tex: 'asphalt', color: '#d9d6d1', scale: 4, order: 2 }), 'apron');
+  flat(lawn, surfaceMaterial({ textures, tex: 'grass', color: '#9fb36a', scale: 2, order: 3, roughness: 0.95 }), 'island-lawn');
+  for (const [col, mb] of tinted) flat(mb, surfaceMaterial({ textures, tex: 'asphalt', color: col, scale: 4, order: 6.5, edge: 'pavement' }), 'tinted-surface');
+  flat(paving, surfaceMaterial({ textures, tex: 'slabs', color: '#e2ded6', scale: 1.8, order: 3 }), 'terrace');
+  flat(soil, new THREE.MeshStandardMaterial({ color: '#4a3a2c', roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }), 'flower-bed');
+  if (!b.empty) {
+    const m = new THREE.Mesh(b.build(), propMaterial({ uTime: { value: 0 } }));
+    m.castShadow = m.receiveShadow = true; m.name = 'landmarks'; m.matrixAutoUpdate = false;
+    meshes.push(m);
+  }
+  if (!glass.empty) {
+    // clearer than the bus-shelter glass so the café inside reads from the path
+    const gm = glassMaterial();
+    gm.color.set('#d4e6ec'); gm.opacity = 0.14; gm.envMapIntensity = 0.7;
+    meshes.push(Object.assign(new THREE.Mesh(glass.build(), gm), { name: 'landmark-glass', renderOrder: 2 }));
+  }
+  if (!face.empty && atlas) meshes.push(Object.assign(new THREE.Mesh(face.build(), atlas.useIn(new THREE.MeshStandardMaterial({ roughness: 0.45 }))), { name: 'landmark-signs' }));
+  return { meshes, hedges };
+}

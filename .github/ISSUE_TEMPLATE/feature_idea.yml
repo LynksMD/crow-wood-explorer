@@ -1,0 +1,45 @@
+name: 💡 Feature idea
+description: Something you'd like to see or do in the game
+title: "[Idea] "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Any idea is welcome: a new place to explore, a mini-game, a character, something that looks wrong compared with the real park.
+        Check the [open ideas](https://github.com/patrickballard/crow-wood-explorer/issues?q=is%3Aissue+label%3Aidea) first. If someone already had it, give it a 👍 instead.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's the idea?
+      placeholder: e.g. "Let us ride bikes round the park" or "Add the ice-cream van that parks on Bishops Way"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it be good?
+      description: What would you do with it? What would make it fun?
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of idea is it?
+      options:
+        - New thing to do (game, activity, challenge)
+        - New place or something missing from the map
+        - Characters or people
+        - Online / playing with friends
+        - Looks or sound
+        - Controls or phone / tablet
+        - Something else
+  - type: input
+    id: where
+    attributes:
+      label: Where in the game? (optional)
+      description: Press P in the game to copy your current lat/lon, then paste it here.
+      placeholder: "53.37785, -2.71395"
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures or links (optional)
+      description: Screenshots, photos of the real place or a Street View link all help. Drag images in here.

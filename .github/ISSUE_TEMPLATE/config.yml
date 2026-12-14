@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 💬 Chat about an idea first
+    url: https://github.com/patrickballard/crow-wood-explorer/discussions/categories/ideas
+    about: Not sure yet? Throw it out in Discussions and see what everyone thinks.

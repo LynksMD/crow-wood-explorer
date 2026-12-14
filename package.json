@@ -1,0 +1,33 @@
+{
+  "name": "crow-wood-explorer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser exploration game set in Crow Wood Park, Widnes, built from real map data.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "fetch-map": "node scripts/fetch-map.mjs",
+    "check-map": "node scripts/check-map.mjs",
+    "fetch-textures": "node scripts/fetch-textures.mjs",
+    "fetch:bake-textures": "node scripts/fetch-bake-textures.mjs",
+    "server": "node server/dev.mjs",
+    "test": "node --test server/*.test.mjs src/game/*.test.mjs",
+    "deploy": "vite build && wrangler deploy",
+    "models": "/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/blender/build_models.py"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "n8ao": "^2.1.1",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2",
+    "wrangler": "^4.173.1",
+    "ws": "^8.23.2"
+  }
+}

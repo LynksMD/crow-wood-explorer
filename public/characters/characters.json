@@ -1,0 +1,56 @@
+{
+  "player": "explorer",
+  "characters": [
+    {
+      "id": "explorer",
+      "name": "Explorer",
+      "photo": null,
+      "style": "standee",
+      "height": 1.75,
+      "color": "#e4572e"
+    },
+    {
+      "id": "friend",
+      "name": "Lano",
+      "photo": null,
+      "style": "cartoon",
+      "height": 1.85,
+      "color": "#1f2438",
+      "look": {
+        "skin": "#efc6ab",
+        "eyes": "#7590a0",
+        "brows": "#5a3a26",
+        "hair": {
+          "style": "curly",
+          "color": "#5e3d27",
+          "volume": 1.0
+        },
+        "glasses": {
+          "color": "#2c2c31"
+        },
+        "outfit": {
+          "top": "blazer",
+          "jacket": "#1f2438",
+          "shirt": "#a9cbee",
+          "tie": "#7e1f2e",
+          "badge": "#8a2432",
+          "trousers": "#2d2f33",
+          "shoes": "#18181a"
+        }
+      }
+    }
+  ],
+  "npcs": [
+    {
+      "character": "friend",
+      "lat": 53.37776,
+      "lon": -2.7142,
+      "heading": 180,
+      "wander": 10,
+      "lines": [
+        "Hiya! Welcome to Crow Wood Park.",
+        "Swap my placeholder for a real photo in public/characters/characters.json."
+      ]
+    }
+  ]
+}

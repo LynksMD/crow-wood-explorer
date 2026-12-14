@@ -1,0 +1,15 @@
+// Cloudflare deployment (free Workers plan): the game's files + the online lobby server.
+// First time: npx wrangler login, then npm run deploy. See docs/online.md.
+{
+  "name": "crow-wood-explorer",
+  "main": "server/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": { "directory": "./dist" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "LobbyRoom" },
+      { "name": "PROFILES", "class_name": "Profiles" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LobbyRoom", "Profiles"] }]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "crow-wood-perf-tools",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark / regression scripts for the game (separate from the game's own dependencies).",
+  "dependencies": { "puppeteer-core": "^24.0.0" }
+}

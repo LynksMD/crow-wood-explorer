@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Explorer</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- Main menu (also the loading screen) -->
+    <div id="menu" class="loading">
+      <div class="menu-card">
+        <div class="menu-kicker">Widnes · built from real map data</div>
+        <h1 class="menu-title">Crow Wood Explorer</h1>
+        <div id="menu-loading">
+          <div class="loading-track"><div id="loading-bar"></div></div>
+          <div id="loading-text">Starting</div>
+        </div>
+        <div class="menu-buttons">
+          <button id="btn-freeroam" class="menu-btn primary" disabled>
+            <span class="menu-btn-title">Free Roam</span>
+            <span class="menu-btn-sub" id="freeroam-sub">Building the park…</span>
+          </button>
+          <button id="btn-online" class="menu-btn" disabled>
+            <span class="menu-btn-title">Online</span>
+            <span class="menu-btn-sub">Play with up to 3 friends · create a lobby or join with a code</span>
+          </button>
+          <button id="btn-story" class="menu-btn" disabled aria-disabled="true" title="Story Mode isn't available yet">
+            <span class="menu-btn-title">Story Mode</span>
+            <span class="menu-btn-sub"><span class="soon">Coming soon</span> · not playable yet</span>
+          </button>
+        </div>
+        <div id="online-panel">
+          <div id="online-forms">
+            <label class="online-label" for="online-name">Your name</label>
+            <input id="online-name" maxlength="16" autocomplete="nickname" placeholder="What your friends see" spellcheck="false">
+            <button id="btn-create" class="menu-btn primary small">Create a lobby</button>
+            <div class="online-or">or join a friend's lobby</div>
+            <div class="online-row">
+              <input id="online-code" maxlength="12" placeholder="CROW-XXXXX" autocomplete="off" spellcheck="false">
+              <button id="btn-join" class="menu-btn small">Join</button>
+            </div>
+          </div>
+          <div id="online-in" hidden>
+            <p>You're in lobby <strong id="online-in-code"></strong>.</p>
+            <button id="btn-online-resume" class="menu-btn primary small">Back to the game</button>
+            <button id="btn-online-leave" class="menu-btn small">Leave the lobby</button>
+          </div>
+          <div id="online-status" role="status"></div>
+          <button id="btn-online-back" class="link-btn">‹ Back</button>
+        </div>
+        <div class="menu-keys">
+          <span><kbd>W A S D</kbd> walk</span><span><kbd>Shift</kbd> run</span><span><kbd>Space</kbd> jump / climb a low fence</span>
+          <span><kbd>F</kbd> talk / kick</span><span><kbd>B</kbd> Once Bounce</span><span><kbd>Esc</kbd> this menu</span><span><kbd>H</kbd> all controls</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Online lobby -->
+    <div id="lobby" class="panel" hidden>
+      <div class="lobby-head"><span>Lobby <strong id="lobby-code"></strong></span><span id="lobby-count"></span></div>
+      <ul id="lobby-players"></ul>
+      <div id="lobby-state"></div>
+      <div class="lobby-btns"><button id="lobby-copy">Copy link</button><button id="lobby-leave">Leave</button></div>
+      <div class="lobby-hint"><kbd>T</kbd> chat</div>
+    </div>
+    <div id="chat" hidden><input id="chat-input" maxlength="140" placeholder="Say something… (Enter to send, Esc to cancel)" autocomplete="off"></div>
+
+    <!-- Once Bounce: scoreboard, banners, timing pop-ups and the rules card -->
+    <div id="scoreboard" class="panel">
+      <div class="game-title">Once Bounce <span class="game-first" id="game-first">first to 7</span></div>
+      <div class="game-row">
+        <div class="game-side" id="game-side-you"><span class="game-name">You</span><b id="game-you">0</b></div>
+        <span class="game-dash">–</span>
+        <div class="game-side" id="game-side-cpu"><b id="game-cpu">0</b><span class="game-name">Lano</span></div>
+      </div>
+      <div id="game-turn"></div>
+      <div id="game-pips" aria-hidden="true"></div>
+      <div id="game-status" aria-live="polite"></div>
+      <div class="game-keys"><kbd>F</kbd> keepy-uppy · <kbd>Space</kbd> return · <kbd>A</kbd>/<kbd>D</kbd> aim · <kbd>R</kbd> restart · <kbd>B</kbd> leave</div>
+    </div>
+    <div id="ob-banner" aria-live="assertive"><div id="ob-banner-title"></div><div id="ob-banner-sub"></div></div>
+    <div id="ob-pop"></div>
+    <div id="ob-intro" class="panel" role="dialog" aria-labelledby="ob-intro-title">
+      <div class="game-title" id="ob-intro-title">Once Bounce · You v Lano · first to 7</div>
+      <ol>
+        <li><b>Let it bounce once</b> in your half — stand in the <span class="ob-green">green ring</span>.</li>
+        <li><b>Keep it up:</b> <span class="on-keys">tap <kbd>F</kbd></span><span class="on-touch">press <b>Tap</b></span> as it drops, when the ring under the ball turns <span class="ob-green">green</span>. At least <b>2 keepy-uppies</b> a turn.</li>
+        <li><b>Return it:</b> <span class="on-keys"><kbd>Space</kbd> sends it into Lano's half (hold <kbd>A</kbd>/<kbd>D</kbd> to aim left/right, <kbd>W</kbd>/<kbd>S</kbd> deep/short).</span><span class="on-touch"><b>Return</b> sends it into Lano's half (push the joystick to aim).</span></li>
+        <li><b>Lose the point</b> if the ball hits the ground on your turn, or your return lands out, short, or hits the fence.</li>
+        <li><b>★ Trick bonus:</b> 6 keepy-uppies in one turn = +1 point.</li>
+      </ol>
+      <div class="ob-intro-keys"><kbd>WASD</kbd> move (your half) · <kbd>R</kbd> restart · <kbd>B</kbd>/<kbd>Esc</kbd> leave</div>
+      <button id="ob-start" type="button">Start<span class="on-keys"> — <kbd>F</kbd></span></button>
+    </div>
+
+    <!-- Top-left: where am I -->
+    <div id="place" class="panel">
+      <div id="place-name"></div>
+      <div id="place-sub"></div>
+      <div id="where">Exploring</div>
+    </div>
+
+    <!-- Top-right: minimap (click to open the full map) -->
+    <canvas id="minimap" width="180" height="180" title="Click (or press M) for the full map"></canvas>
+
+    <!-- Bottom-right: real-world position + Google Maps reference -->
+    <div id="position" class="panel">
+      <div id="coords">–</div>
+      <div class="buttons">
+        <button id="btn-gmaps" title="Open this exact spot in Google Maps">Google Maps</button>
+        <button id="btn-streetview" title="Open Google Street View here, facing the same way">Street View</button>
+        <button id="btn-copy" title="Copy lat/lon/heading (P)">Copy</button>
+      </div>
+    </div>
+
+    <!-- Bottom-left: character + help -->
+    <div id="character" class="panel">
+      <span id="char-name"></span>
+      <button id="char-switch" title="Switch character (C)">Switch (C)</button>
+      <button id="btn-quality" title="Graphics quality (G)">Graphics: <span id="quality-label">High</span></button>
+      <button id="btn-help" title="Controls (H)">?</button>
+      <button id="btn-menu" title="Main menu (Esc)">Menu</button>
+    </div>
+
+    <div id="help" class="panel">
+      <button id="help-close" aria-label="Close">×</button>
+      <h3>Controls</h3>
+      <table>
+        <tr><td><kbd>W A S D</kbd> / arrows</td><td>Walk</td></tr>
+        <tr><td><kbd>Shift</kbd></td><td>Run</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>Jump · next to a low fence or railing: climb over it (only if there's room to land)</td></tr>
+        <tr><td>Drag mouse / <kbd>Q</kbd> <kbd>E</kbd></td><td>Look around (also aims your kicks)</td></tr>
+        <tr><td>Mouse wheel</td><td>Zoom</td></tr>
+        <tr><td><kbd>F</kbd> / <kbd>Enter</kbd></td><td>Kick the ball when you're next to it · otherwise talk to someone nearby</td></tr>
+        <tr><td><kbd>B</kbd></td><td>Start / stop Once Bounce (at the football cage)</td></tr>
+        <tr><td><kbd>R</kbd></td><td>Once Bounce: restart the match (0–0) · otherwise bring the ball back to the cage</td></tr>
+        <tr><td><kbd>M</kbd></td><td>Full map (click to travel)</td></tr>
+        <tr><td><kbd>C</kbd></td><td>Switch character</td></tr>
+        <tr><td><kbd>P</kbd></td><td>Copy current lat/lon</td></tr>
+        <tr><td><kbd>G</kbd></td><td>Graphics quality (High / Medium / Low)</td></tr>
+        <tr><td><kbd>H</kbd></td><td>Show / hide this help</td></tr>
+        <tr><td><kbd>`</kbd></td><td>Frame-rate (FPS) readout</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Close the map / help, stop Once Bounce, or open the main menu</td></tr>
+      </table>
+      <p><b>Once Bounce</b> (you v Lano, first to 7; press <kbd>B</kbd> in the cage): each of you keeps to your half. Let the ball bounce once in your half (stand in the green ring), keep it up with <kbd>F</kbd> as it drops — the ring under the ball turns green when the timing's right — and after at least 2 keepy-uppies return it into Lano's half with <kbd>Space</kbd> (hold <kbd>A</kbd>/<kbd>D</kbd> to aim, <kbd>W</kbd>/<kbd>S</kbd> deep/short). You lose the point if it hits the ground on your turn or your return lands out, short or hits the fence. 6 keepy-uppies in one turn is a bonus point. <kbd>R</kbd> restarts, <kbd>B</kbd>/<kbd>Esc</kbd> leaves.</p>
+      <p>The cage: walk in through the goal openings at either end, or climb the low railing with <kbd>Space</kbd>.</p>
+      <p>On a phone: left thumb to walk, right thumb to look, pinch to zoom.</p>
+      <p>Drop a photo onto the page to preview it on your character.</p>
+    </div>
+
+    <div id="labels"></div>
+    <div id="prompt"></div>
+    <div id="speech"></div>
+    <div id="toast"></div>
+
+    <div id="bigmap"><canvas id="bigmap-canvas"></canvas><div class="bigmap-hint">Click anywhere inside the red box to travel there · Esc to close</div></div>
+
+    <div id="joystick"><div id="joystick-knob"></div></div>
+    <!-- Touch action buttons (shown on touch screens; labels change with what's nearby) -->
+    <div id="touch-actions">
+      <button id="touch-r" data-key="KeyR" hidden>Reset</button>
+      <button id="touch-b" data-key="KeyB" hidden>Once Bounce</button>
+      <button id="touch-f" data-key="KeyF" hidden>Kick</button>
+      <button id="touch-jump" data-key="Space">Jump</button>
+    </div>
+
+    <div id="attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

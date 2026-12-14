@@ -1,0 +1,487 @@
+import * as THREE from 'three';
+import { parseOSM, pointInPolygon } from './osm.js';
+import { paintMap } from './mapPainter.js';
+import { buildGround } from './ground.js';
+import { Terrain } from './terrain.js';
+import { buildRoads, sidewalks } from './roads.js';
+import { buildBuildings } from './buildings.js';
+import { TreeField, pickSpecies, buildHedges } from './vegetation.js';
+import { GrassField } from './grass.js';
+import { buildProps, buildBarriers } from './props.js';
+import { TextAtlas } from './textAtlas.js';
+import { CollisionWorld, canClimb } from './collision.js';
+import { RoadIndex } from './roadIndex.js';
+import { mulberry32 } from './geometryUtils.js';
+import { buildEstate, HardMask } from './estate.js';
+import { buildPark } from './park.js';
+import { SwingGates } from './gates.js';
+import { buildLandmarks } from './landmarks.js';
+import { models } from './models.js';
+import { chunkWorld, DistanceCuller } from './chunking.js';
+
+const LANDMARK_TYPES = new Set(['pavilion', 'surface', 'flower_island', 'park_gate', 'fence', 'field_gate', 'sign_board', 'store', 'hedge', 'glass_pavilion', 'road_sign', 'bollards', 'timber_swing', 'timber_climber', 'skate_ramp', 'shelter', 'kick_wall', 'swing_gate']);
+
+/**
+ * Builds the explorable 3D version of the location from OpenStreetMap data:
+ * textured ground, roads with kerbs, pavements and markings, detailed buildings,
+ * trees and grass, street furniture, walls and fences, plus collision and the minimap.
+ */
+export class World {
+  constructor({ config, projection, osm, textures, anisotropy = 8, onProgress = () => {} }) {
+    this.config = config;
+    this.projection = projection;
+    this.textures = textures;
+    this.anisotropy = anisotropy;
+    this.group = new THREE.Group();
+    this.onProgress = onProgress;
+    this.uniforms = { uTime: { value: 0 } }; // shared by wind, signals, beacons
+
+    this.features = parseOSM(osm, projection);
+    this.applyAreaOverrides();
+    this.applyBuildingOverrides();
+    this.applyRoadOverrides();
+    this.applyExtras();
+    this.terrain = new Terrain(this.groundShapes);
+    this.pavePathsOutsideWoods();
+
+    const hx = config.halfSizeMeters.x, hz = config.halfSizeMeters.z;
+    this.bounds = { minX: -hx, maxX: hx, minZ: -hz, maxZ: hz };
+    // Area covered by the ground texture / minimap (slightly larger than the playable area)
+    this.mapSize = Math.max(hx, hz) * 2 * 1.3;
+    this.mapMin = { x: -this.mapSize / 2, z: -this.mapSize / 2 };
+    // paved spots added on top of the ground (drives, play surfaces, courts): no grass blades there
+    this.hardMask = new HardMask(this.mapMin.x, this.mapMin.z, this.mapSize, 0.5);
+    // footprint of the hand-placed landmarks, kept clear of generated garden fences, cars and bins
+    this.landmarkMask = new HardMask(this.mapMin.x, this.mapMin.z, this.mapSize, 0.5);
+
+    this.collision = new CollisionWorld();
+    this.collision.bounds = this.bounds;
+    this.roadIndex = new RoadIndex(this.features.roads);
+    this.atlas = new TextAtlas(2048, 4096); // street plates + every fascia/sign in the play area
+    this.props = [];
+  }
+
+  /**
+   * OSM treats an untagged highway=path as an earth track. Out in the woods that's right,
+   * but across parks and estates here these are tarmac footpaths (see Street View), so only
+   * keep them as dirt where they run through woodland or scrub.
+   */
+  pavePathsOutsideWoods() {
+    const wild = this.features.areas.filter((a) => a.kind === 'wood' || a.kind === 'scrub');
+    for (const r of this.features.roads) {
+      if (r.kind !== 'dirt' || r.surface || r.highway !== 'path') continue;
+      const inWild = r.points.filter(([x, z]) => wild.some((a) => pointInPolygon(x, z, a.rings))).length;
+      if (inWild < r.points.length * 0.4) r.kind = 'path';
+    }
+  }
+
+  /** extras → { type: 'tree_row', from: [lat, lon], to: [lat, lon], count, species } */
+  treeRow(e) {
+    const a = this.projection.toLocal(e.from[0], e.from[1]), b = this.projection.toLocal(e.to[0], e.to[1]);
+    const n = Math.max(2, e.count || 2);
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      this.features.trees.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, scale: (e.scale || 1) * (0.9 + ((i * 7919) % 13) / 60), species: e.species });
+    }
+  }
+
+  /**
+   * location.config.json → "buildings": per-building corrections keyed by OSM id, for blocks
+   * Street View shows differently from what the footprint alone suggests (flats, shop parades).
+   */
+  /**
+   * location.config.json → "areas": correct mapped areas by OSM id, e.g. pitches that are now
+   * plain grass ({ "kind": "grass" }) or a pitch's sport and fence ({ "sport": "rugby", "fence": "security" }).
+   */
+  applyAreaOverrides() {
+    const ov = this.config.areas || {};
+    const gone = new Set();
+    for (const a of this.features.areas) {
+      const o = ov[a.id];
+      if (!o || typeof o !== 'object') continue;
+      if (o.kind && o.kind !== a.kind) {
+        if (a.name) gone.add(a.name);
+        a.kind = o.kind;
+        a.sport = o.sport;
+      } else if (o.sport) a.sport = o.sport;
+      if (o.fence) a.fence = o.fence;
+    }
+    // a pitch that's gone takes its map label with it
+    if (gone.size) this.features.labels = this.features.labels.filter((l) => !gone.has(l.name));
+  }
+
+  applyBuildingOverrides() {
+    const ov = this.config.buildings || {};
+    for (const b of this.features.buildings) {
+      const o = ov[b.id];
+      if (!o) continue;
+      b.override = o;
+      if (o.kind) b.kind = o.kind;
+      if (o.levels) { b.levels = o.levels; b.height = o.levels * 2.9; }
+    }
+  }
+
+  /**
+   * location.config.json → "roads": per-street corrections from Street View, keyed by OSM way
+   * ("w123") or street name: surface ("concrete"), verge (grass strip in metres between kerb and
+   * footway) and markings (["double_yellow"]).
+   */
+  applyRoadOverrides() {
+    const ov = this.config.roads || {};
+    for (const r of this.features.roads) {
+      const o = ov[`w${r.id}`] || (r.name && ov[r.name]);
+      if (!o || typeof o !== 'object') continue;
+      if (o.surface) r.surfaceOverride = o.surface;
+      if (o.verge) r.verge = o.verge;
+      if (o.markings) r.markings = o.markings;
+    }
+    // "barriers": per-way corrections for mapped fences, e.g. { "w123": { "height": 2, "style": "mesh" } }
+    const bo = this.config.barriers || {};
+    for (const b of this.features.barriers) {
+      const o = b.id !== undefined && bo[`w${b.id}`];
+      if (!o || typeof o !== 'object') continue;
+      if (o.height) b.h = o.height;
+      if (o.style) b.style = o.style;
+    }
+  }
+
+  /** Adds hand-placed items from location.config.json → "extras". */
+  applyExtras() {
+    this.groundShapes = [];
+    let pathId = 0;
+    for (const e of this.config.extras || []) {
+      if (e.type === 'footpath') {
+        // paths seen on the aerial / Street View but missing from OpenStreetMap
+        const points = e.points.map(([lat, lon]) => { const q = this.projection.toLocal(lat, lon); return [q.x, q.z]; });
+        this.features.roads.push({ id: `extra-path-${pathId++}`, points, nodeIds: null, kind: e.surface === 'gravel' ? 'dirt' : 'path', highway: 'footway', width: e.width || 1.6, name: null, surface: e.surface || 'asphalt', sidewalk: null, oneway: false, lanes: null, layer: 0 });
+        continue;
+      }
+      const p = this.projection.toLocal(e.lat, e.lon);
+      if (e.type === 'ground_shape') { this.groundShapes.push({ x: p.x, z: p.z, radius: e.radius || 8, height: e.height || 1 }); continue; }
+      if (e.type === 'poi') {
+        // a personal point of interest (e.g. a friend's house): pin on the maps + floating label, nothing built
+        (this.features.markers ||= []).push({ x: p.x, z: p.z, name: e.name || '', color: e.color || '#e53935' });
+        if (e.name) this.features.labels.push({ x: p.x, z: p.z, name: e.name, kind: 'pin' });
+        continue;
+      }
+      if (e.type === 'tree') this.features.trees.push({ x: p.x, z: p.z, scale: e.scale, species: e.species });
+      else if (e.type === 'tree_row') this.treeRow(e);
+      else if (LANDMARK_TYPES.has(e.type)) continue; // built in buildLandmarks()
+      else this.features.pois.push({ x: p.x, z: p.z, kind: e.type, rotation: e.rotation === undefined ? undefined : (e.rotation * Math.PI) / 180, name: e.name });
+      if (e.name) this.features.labels.push({ x: p.x, z: p.z, name: e.name, kind: e.type });
+    }
+  }
+
+  async build() {
+    // hand-made landmark models (Blender → public/models); anything missing falls back to the built-in version
+    this.onProgress('Loading park models', 0);
+    await models.load();
+    this.models = models;
+    const steps = [
+      ['Shaping the ground', () => this.buildGround()],
+      ['Laying roads, kerbs and pavements', () => this.buildRoads()],
+      ['Raising buildings', () => this.buildBuildings()],
+      ['Adding local landmarks', () => this.buildLandmarks()],
+      ['Laying out gardens, drives and fences', () => this.buildEstate()],
+      ['Fitting out the park', () => this.buildPark()],
+      ['Planting trees and hedges', () => this.buildVegetation()],
+      ['Placing street furniture', () => this.buildStreetFurniture()],
+      ['Building fences and walls', () => this.buildBarriers()],
+      ['Drawing the minimap', () => this.buildMinimap()],
+    ];
+    for (let i = 0; i < steps.length; i++) {
+      this.onProgress(steps[i][0], i / steps.length);
+      await new Promise((r) => setTimeout(r, 0)); // let the loading screen repaint
+      const t0 = performance.now();
+      steps[i][1]();
+      this.timings = { ...this.timings, [steps[i][0]]: Math.round(performance.now() - t0) };
+    }
+    // the Blender models placed above, one instanced mesh per model
+    this.add(models.buildMeshes());
+    models.setAnisotropy(this.anisotropy);
+    this.atlas.finalize(this.anisotropy);
+    for (const m of this.group.children) {
+      if (!m.isInstancedMesh && m.name !== 'trees') { m.matrixAutoUpdate = false; m.updateMatrix(); }
+    }
+    // split map-wide meshes into tiles so the camera and shadow camera can cull them
+    const t0 = performance.now();
+    this.chunks = chunkWorld(this.group, { cell: 128 });
+    this.culler = new DistanceCuller(this.chunks);
+    this.timings = { ...this.timings, 'Tiling meshes': Math.round(performance.now() - t0) };
+    // The world never moves: stop three.js recomputing ~4000 world matrices every frame.
+    this.group.matrixAutoUpdate = false;
+    this.group.updateMatrixWorld(true);
+    this.trees.group.traverse((o) => { o.matrixAutoUpdate = false; });
+    this.onProgress('Ready', 1);
+    return this;
+  }
+
+  add(meshes) {
+    for (const m of meshes) if (m) this.group.add(m);
+  }
+
+  buildGround() {
+    const ground = buildGround(this.features, { mapMin: this.mapMin, mapSize: this.mapSize, textures: this.textures, anisotropy: this.anisotropy, terrain: this.terrain });
+    this.groundSample = ground.sample;
+    this.add(ground.meshes);
+  }
+
+  buildRoads() {
+    const { meshes, props } = buildRoads(this.features, { textures: this.textures, atlas: this.atlas, bounds: this.bounds });
+    this.add(meshes);
+    this.props.push(...props);
+  }
+
+  buildBuildings() {
+    for (const b of this.features.buildings) this.collision.addPolygon(b.rings, b.height + 3);
+    const { meshes, props } = buildBuildings(this.features.buildings, {
+      textures: this.textures, roadIndex: this.roadIndex, atlas: this.atlas, shops: this.features.shops || [],
+    });
+    this.add(meshes);
+    this.props.push(...props);
+  }
+
+  buildEstate() {
+    const est = buildEstate(this.features, {
+      roadIndex: this.roadIndex, collision: this.collision, hardMask: this.hardMask, textures: this.textures, uniforms: this.uniforms, bounds: this.bounds, keepOut: this.landmarkMask,
+      extraFences: (this.config.fences || []).filter((r) => r.points).map((r) => ({ ...r, points: r.points.map(([lat, lon]) => { const p = this.projection.toLocal(lat, lon); return [p.x, p.z]; }) })),
+    });
+    this.add(est.meshes);
+    this.features.barriers.push(...est.hedges); // planted with the other hedges
+    for (const c of est.colliders) this.collision.addCircle(c.x, c.z, c.r);
+    this.estateStats = est.stats;
+  }
+
+  buildPark() {
+    const park = buildPark(this.features, {
+      roadIndex: this.roadIndex, collision: this.collision, hardMask: this.hardMask, textures: this.textures, config: this.config, projection: this.projection,
+    });
+    this.add(park.meshes);
+    this.props.push(...park.props);
+    this.features.trees.push(...park.trees);
+    for (const c of park.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h ?? 3);
+    this.cage = park.cage;
+    this.gates = new SwingGates(this.collision);
+    for (const g of park.swingGates) this.gates.add(g);
+  }
+
+  buildLandmarks() {
+    const lm = buildLandmarks(this.config, { projection: this.projection, collision: this.collision, hardMask: this.hardMask, keepOut: this.landmarkMask, textures: this.textures, atlas: this.atlas, terrain: this.terrain });
+    this.add(lm.meshes);
+    this.features.barriers.push(...lm.hedges);
+  }
+
+  buildVegetation() {
+    const rnd = mulberry32(42);
+    const trees = [];
+    const inBounds = (x, z, pad = 0) =>
+      x > this.mapMin.x + pad && x < -this.mapMin.x - pad && z > this.mapMin.z + pad && z < -this.mapMin.z - pad;
+    const blocked = (x, z, margin) => this.roadIndex.isNear(x, z, margin) || this.collision.insideBuilding(x, z) || this.nearBuilding(x, z, 2.5) || this.hardMask.test(x, z);
+    const avoidAreas = this.features.areas.filter((a) => ['pitch', 'playground', 'parking', 'water', 'plaza', 'commercial'].includes(a.kind));
+    const inAvoid = (x, z) => avoidAreas.some((a) => pointInPolygon(x, z, a.rings));
+
+    const scatter = (area, spacing, prob, setting, { bush = 0, margin = 1.4 } = {}) => {
+      const ring = area.rings[0];
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const [x, z] of ring) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
+      for (let gx = minX; gx < maxX; gx += spacing) {
+        for (let gz = minZ; gz < maxZ; gz += spacing) {
+          if (rnd() > prob) continue;
+          const x = gx + rnd() * spacing, z = gz + rnd() * spacing;
+          if (!inBounds(x, z) || !pointInPolygon(x, z, area.rings) || blocked(x, z, margin) || inAvoid(x, z)) continue;
+          const isBush = rnd() < bush;
+          trees.push({ x, z, species: isBush ? 'bush' : pickSpecies(setting, rnd()), scale: isBush ? 0.8 + rnd() * 0.7 : 1 });
+        }
+      }
+    };
+
+    const decorative = this.config.decorativeTrees !== false;
+    for (const a of this.features.areas) {
+      if (a.kind === 'wood') scatter(a, 6.5, 1, 'wood', { bush: 0.18 });
+      else if (a.kind === 'scrub') scatter(a, 4.5, 0.75, 'wood', { bush: 0.75 });
+      else if (decorative && (a.kind === 'park' || a.kind === 'grass' || a.kind === 'cemetery')) scatter(a, 22, 0.35, 'park', { bush: 0.2 });
+      else if (decorative && a.kind === 'residential') scatter(a, 16, 0.3, 'garden', { bush: 0.55, margin: 2.6 });
+    }
+    // Individually mapped trees: street trees if they stand by a road
+    for (const t of this.features.trees) {
+      if (!inBounds(t.x, t.z)) continue;
+      const setting = this.roadIndex.isNear(t.x, t.z, 6) ? 'street' : 'park';
+      trees.push({ x: t.x, z: t.z, scale: t.scale, species: t.species || pickSpecies(setting, rnd()) });
+    }
+
+    this.trees = new TreeField(trees, { textures: this.textures, uniforms: this.uniforms });
+    this.group.add(this.trees.group);
+    for (const t of trees) {
+      if (t.species !== 'bush') this.collision.addCircle(t.x, t.z, 0.32 * (t._scale || 1));
+    }
+    this.treeList = trees;
+    this.treeCount = trees.filter((t) => t.species !== 'bush').length;
+    this.hedges = buildHedges(this.features.barriers, this.trees.leafMat);
+
+    this.grass = new GrassField({ sample: (x, z) => (this.hardMask.test(x, z) ? null : this.groundSample(x, z)), height: (x, z) => this.terrain.heightAt(x, z), uniforms: this.uniforms });
+  }
+
+  /** Ground height at (x, z): 0 except on hand-placed mounds and dips. */
+  heightAt(x, z) {
+    return this.terrain ? this.terrain.heightAt(x, z) : 0;
+  }
+
+  /** True if (x, z) is within `d` metres of a building wall (keeps trees off houses). */
+  nearBuilding(x, z, d) {
+    for (const [ox, oz] of [[d, 0], [-d, 0], [0, d], [0, -d]]) if (this.collision.insideBuilding(x + ox, z + oz)) return true;
+    return false;
+  }
+
+  buildStreetFurniture() {
+    const list = [...this.props];
+    for (const p of this.features.pois) {
+      let kind = p.kind;
+      if (kind === 'bus_stop' && (p.tags?.shelter === 'yes')) kind = 'bus_shelter';
+      let rot = p.rotation;
+      if (rot === undefined) {
+        // Face the nearest road/path, like real benches and bus stops do.
+        const near = this.roadIndex.nearest(p.x, p.z, 25);
+        rot = near ? this.facingRoad(p, near.road) : 0;
+      }
+      let title = p.name;
+      if (kind === 'info_board' && !title) title = this.describe(p.x, p.z).area || this.config.name;
+      list.push({ kind, x: p.x, z: p.z, rot, title });
+    }
+    list.push(...this.streetLamps(list));
+    const { meshes, colliders } = buildProps(list, { atlas: this.atlas, uniforms: this.uniforms });
+    this.add(meshes);
+    for (const c of colliders) this.collision.addCircle(c.x, c.z, c.r);
+    this.propCount = list.length;
+  }
+
+  /**
+   * OpenStreetMap only has some of the area's lamp columns, but every street here is lit.
+   * Adds columns along the kerb every ~32 m, alternating sides, where none are mapped.
+   */
+  streetLamps(existing) {
+    const mapped = existing.filter((p) => p.kind === 'lamp');
+    const out = [];
+    const LIT = new Set(['residential', 'unclassified', 'tertiary', 'secondary', 'primary', 'living_street', 'tertiary_link', 'secondary_link']);
+    const near = (list, x, z, d) => list.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < d * d);
+    for (const road of this.features.roads) {
+      if (!LIT.has(road.highway)) continue;
+      const sw = sidewalks(road);
+      let side = 1, next = 12;
+      let dist = 0;
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const [ax, az] = road.points[i], [bx, bz] = road.points[i + 1];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.01) continue;
+        const dx = (bx - ax) / len, dz = (bz - az) / len;
+        while (next <= dist + len) {
+          const t = next - dist;
+          next += 32;
+          const lx = dz, lz = -dx; // left of travel
+          let s = side;
+          if (!(s === 1 ? sw.left : sw.right)) s = -s;
+          if (!(s === 1 ? sw.left : sw.right)) continue;
+          side = -side;
+          const off = road.width / 2 + 0.45;
+          const x = ax + dx * t + lx * off * s, z = az + dz * t + lz * off * s;
+          if (x < this.bounds.minX || x > this.bounds.maxX || z < this.bounds.minZ || z > this.bounds.maxZ) continue;
+          if (near(mapped, x, z, 18) || near(out, x, z, 14) || near(existing, x, z, 1.5)) continue;
+          // keep clear of junction mouths and buildings
+          const other = this.roadIndex.nearest(x, z, 4, (r) => r !== road && r.kind !== 'path' && r.kind !== 'dirt');
+          if (other && other.distance < 1.5) continue;
+          if (this.collision.insideBuilding(x, z) || this.nearBuilding(x, z, 0.6)) continue;
+          out.push({ kind: 'lamp', x, z, rot: Math.atan2(lx * s, lz * s) }); // -z (lantern side) towards the road
+        }
+        dist += len;
+      }
+    }
+    return out;
+  }
+
+  facingRoad(p, road) {
+    let best = null, bestD = Infinity;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const [ax, az] = road.points[i], [bx, bz] = road.points[i + 1];
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / l2));
+      const cx = ax + dx * t, cz = az + dz * t;
+      const d = Math.hypot(p.x - cx, p.z - cz);
+      if (d < bestD) { bestD = d; best = [cx, cz]; }
+    }
+    if (!best) return 0;
+    // models face -z, so rotate so that -z points from the prop toward the road
+    return Math.atan2(-(best[0] - p.x), -(best[1] - p.z));
+  }
+
+  buildBarriers() {
+    this.add(buildBarriers(this.features.barriers, { textures: this.textures, hedgeMesh: this.hedges }));
+    this.barrierCollision();
+  }
+
+  /**
+   * Mapped fences, walls and hedges are solid. Where a road or footpath runs through one,
+   * a gap is left (OpenStreetMap puts gates on the line as single points, which we don't
+   * draw), so routes through the park stay open.
+   */
+  barrierCollision() {
+    for (const b of this.features.barriers) {
+      if (b.collided) continue;
+      const H = b.kind === 'hedge' ? b.h || 1.15 : b.kind === 'fence' ? b.h || (b.style === 'mesh' ? 1.8 : 1.25) : b.kind === 'wall' ? 1.05 : 0.9;
+      const vault = canClimb(b.kind, H);
+      for (let i = 0; i < b.points.length - 1; i++) {
+        const [ax, az] = b.points[i], [bx, bz] = b.points[i + 1];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.05) continue;
+        const n = Math.max(1, Math.ceil(len / 0.5));
+        let start = null;
+        for (let k = 0; k <= n; k++) {
+          const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+          const near = this.roadIndex.nearest(x, z, 8);
+          const open = near && near.distance < near.road.width / 2 + 0.5;
+          if (!open && start === null) start = t;
+          if ((open || k === n) && start !== null) {
+            const t1 = open ? Math.max(start, (k - 1) / n) : 1;
+            if (t1 - start > 1e-3) this.collision.addSegment(ax + (bx - ax) * start, az + (bz - az) * start, ax + (bx - ax) * t1, az + (bz - az) * t1, { h: H, vault });
+            start = null;
+          }
+        }
+      }
+    }
+  }
+
+  buildMinimap() {
+    this.minimapCanvas = paintMap(this.features, {
+      minX: this.mapMin.x, minZ: this.mapMin.z, size: this.mapSize, pixels: 2048, roads: true, buildings: true,
+    });
+  }
+
+  /** Applies a graphics quality preset (grass radius, detailed-tree radius). */
+  setQuality(q) {
+    this.grass?.setRadius(q.grass, this.group);
+    this.trees?.setNearRadius(q.treeNear, q.shadowRange);
+    this.culler?.setScale(q.propDistance ?? 1);
+    // Smooth alpha-to-coverage edges for leaves/railings need MSAA; without it, plain cut-outs.
+    this.group.traverse((o) => {
+      const m = o.material;
+      if (m?.userData.a2c && m.alphaToCoverage !== q.msaa > 0) { m.alphaToCoverage = q.msaa > 0; m.needsUpdate = true; }
+    });
+  }
+
+  /** Per-frame: wind/animation clock, tree LOD and grass around the player. */
+  update(dt, focus) {
+    this.uniforms.uTime.value += dt;
+    this.trees?.update(focus);
+    this.grass?.update(focus);
+    this.culler?.update(focus);
+  }
+
+  /** Describes where (x, z) is: smallest named area containing it + nearest named street. */
+  describe(x, z) {
+    let area = null;
+    for (const a of this.features.areas) {
+      if (!a.name || (area && a.area > area.area)) continue;
+      if (pointInPolygon(x, z, a.rings)) area = a;
+    }
+    const near = this.roadIndex.nearest(x, z, 30, (r) => !!r.name);
+    return { area: area?.name || null, street: near?.road.name || null, streetDistance: near?.distance };
+  }
+}

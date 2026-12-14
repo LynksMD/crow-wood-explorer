@@ -1,0 +1,41 @@
+name: 🐛 Something's broken
+description: A bug, a crash, or something that doesn't work the way it should
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      placeholder: e.g. "I walked through the fence by the skate pad"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Start Free Roam
+        2. Walk to …
+        3. Press …
+  - type: input
+    id: where
+    attributes:
+      label: Where in the game?
+      description: Press P in the game to copy your lat/lon, then paste it here.
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: e.g. iPhone 15, Safari / Windows laptop, Chrome
+    validations:
+      required: true
+  - type: dropdown
+    id: graphics
+    attributes:
+      label: Graphics setting (bottom-left button)
+      options: ["High", "Medium", "Low", "Not sure"]
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshot or video (optional)
