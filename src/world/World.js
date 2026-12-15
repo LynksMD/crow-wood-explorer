@@ -274,7 +274,7 @@ export class World {
     this.playDefs.push(...park.play); // working play equipment (src/game/playground)
     this.props.push(...park.props);
     this.features.trees.push(...park.trees);
-    for (const c of park.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h ?? 3);
+    for (const c of park.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h ?? 3).see = !!c.see; // (see: the camera ignores it)
     this.cage = park.cage;
     this.gates = new SwingGates(this.collision);
     for (const g of park.swingGates) this.gates.add(g);

@@ -78,8 +78,43 @@ export class Character {
     this.object.add(blob);
   }
 
+  /**
+   * Fades the whole character (the follow camera does this when it's pulled in very close, so you
+   * never see inside the model). Below 1 the meshes swap to see-through copies of their materials,
+   * made once; at 1 they go back to the originals, so normally nothing about the materials changes.
+   */
+  setOpacity(o) {
+    o = Math.round(THREE.MathUtils.clamp(o, 0, 1) * 20) / 20;
+    if (o === (this.opacity ?? 1)) return;
+    this.opacity = o;
+    if (o < 1 && !this.fade) {
+      this.fade = [];
+      this.visual.traverse((m) => {
+        if (!m.isMesh) return;
+        const orig = m.material;
+        const faded = (Array.isArray(orig) ? orig : [orig]).map((mat) => {
+          const f = mat.clone();
+          f.transparent = true;
+          f.depthWrite = false;
+          f.userData.baseOpacity = mat.opacity;
+          return f;
+        });
+        this.fade.push({ mesh: m, orig, faded: Array.isArray(orig) ? faded : faded[0] });
+      });
+    }
+    this.visual.visible = o > 0.02;
+    for (const f of this.fade || []) {
+      f.mesh.material = o < 1 ? f.faded : f.orig;
+      if (o < 1) for (const mat of Array.isArray(f.faded) ? f.faded : [f.faded]) mat.opacity = mat.userData.baseOpacity * o;
+    }
+  }
+
   async setPhoto(src) {
     const img = await loadImage(src);
+    for (const f of this.fade || []) for (const mat of Array.isArray(f.faded) ? f.faded : [f.faded]) mat.dispose();
+    this.fade = null;
+    this.opacity = 1;
+    this.visual.visible = true;
     this.visual.clear();
     this.rig?.dispose();
     this.card = this.body = this.face = this.rig = null;

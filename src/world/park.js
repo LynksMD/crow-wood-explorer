@@ -542,7 +542,8 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
         const [x, z] = P(fu, fv);
         if (!pointInPolygon(x, z, a.rings)) return;
         fn(eq, frame(x, z, rot + r2), rot + r2, ...args);
-        colliders.push({ x, z, r: fn === roundabout ? 0.95 : fn === springer ? 0.3 : 0.35, h: fn === roundabout ? 0.4 : undefined });
+        // see: an open frame the camera can look through (it still stops you walking into it)
+        colliders.push({ x, z, r: fn === roundabout ? 0.95 : fn === springer ? 0.3 : 0.35, h: fn === roundabout ? 0.4 : undefined, see: true });
         const def = PLAY.get(fn);
         if (def) play.push({ ...def(...args), x, z, rot: rot + r2, area: String(a.id) });
       };

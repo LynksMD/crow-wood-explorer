@@ -79,12 +79,21 @@ export class Buddy {
     this.dismount();
     this.state = 'free';
     this.job = null;
+    const npc = this.npc;
+    if (!npc) return;
+    // out of any pose (pushing a swing, sat on a seat): otherwise he'd carry it round the court
+    npc.pose = null;
+    resetPose(npc.character);
+    // back to his own wandering, unless a match on this machine is playing him (an online match
+    // doesn't: left controlled, he'd stand frozen for good)
+    if (!this.kit.football?.plays?.(npc)) npc.controlled = false;
   }
 
   update(dt) {
     const npc = this.npc;
     if (!npc) return;
     this.lineCool -= dt;
+    if (npc.down) return; // knocked over by a car: picks up where they were once they're back up
     if (this.kit.football?.inMatch) { if (this.state !== 'free') this.release(); return; }
     if (this.state === 'free') return;
     npc.controlled = true;
