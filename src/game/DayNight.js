@@ -13,16 +13,18 @@ import { sfx } from './sfx.js';
 import { speak, hush } from './keeperVoice.js';
 import {
   CLOCK, NIGHT, WEEK, DAYS, sunAtClock, darknessAt, formatClock, formatWeek, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion,
-  sightBlocked, nearestNode, route, weekStart, keeperFor, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
+  sightBlocked, nearestNode, route, dayOf, keeperFor, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
   pointAlong, vanSpeed,
 } from './dayNightRules.js';
-import { clockNow, KEEPER_STATES } from '../../shared/protocol.js';
+import { clockNow, parkClock, CLOCK_SPEED, KEEPER_STATES } from '../../shared/protocol.js';
 
 /**
- * Day and night. The park's clock always runs: an hour goes by every 10 real minutes, starting at
- * 5 pm when you arrive, and the sun, sky and light follow the real sun over Widnes on a late-spring
- * day (sunset about 9 pm, dark by 10, light again about 5 am). Z, or the button, waits till dark
- * (or, at night, till morning).
+ * Day and night. The park's clock always runs, and it's the same for everyone: it's worked out
+ * from real time (shared/protocol.js parkClock), an hour going by every 10 real minutes, so a day
+ * every 4 real hours. The sun, sky and light follow the real sun over Widnes on a late-spring day
+ * (sunset about 9 pm, dark by 10, light again about 5 am). Playing on your own, Z or the button
+ * waits till dark (or, at night, till morning); online nobody can, so night comes for everyone at
+ * once, and the clock says how long till dark.
  *
  * As it gets dark the people in the park head home (each goes once you aren't looking; Lano goes
  * too). Once it's dark the park keeper's van pulls up by an entrance, and he walks the footpaths
@@ -37,21 +39,21 @@ import { clockNow, KEEPER_STATES } from '../../shared/protocol.js';
  * with its headlights on, and in the morning he walks back to it and drives away. Bushes round the
  * park's edge (src/world/bushes.js): the big ones you can push into and hide in.
  *
- * The clock counts through the week (shown as "Fri 21:05"; it starts on today's real weekday). On
+ * The clock counts through the week (shown as "Fri 21:05"; a week goes by every 28 real hours). On
  * Friday nights the keeper is Yusuf. Once he's locked the gates he goes to the football pitch, lays
  * out his prayer mat facing Mecca and says the night prayer (Isha) before he starts his rounds.
  *
  * The rules (clock, sun, what the torch sees, suspicion, path finding, the week, the prayer, the
  * van's route) are in dayNightRules.js, tested by npm test. Inside a shop Interiors.js owns the light.
  *
- * Online: a lobby has one clock, the server's (it starts from the creator's time; only the host
- * can wait, which moves it for everyone). The keeper is run by the host's game, like the cage
+ * Online: the clock comes from the server's time (welcome.clock), so every lobby has the same time
+ * of day, even with a browser whose own clock is wrong. The keeper is run by the host's game, like the cage
  * ball: he hunts everyone in the lobby and the host streams him (kp, 10 a second); the others
  * draw him from that. A catch is checked by the server and sent to whoever was caught (kc). If
  * the host leaves, the next host's game takes him over from where he was. What he says goes out
  * by number (l), and everyone near enough to him sees and hears it.
  *
- * Address bar: ?time=21:00 starts the clock there; ?day=fri starts on that day; ?clock=off keeps the park as it was built
+ * Address bar (on your own): ?time=21:00 starts the clock there; ?day=fri on that day; ?clock=off keeps the park as it was built
  * (late afternoon, no keeper); automated browsers get that by default so benchmarks stay
  * comparable (?clock=on runs it for them).
  */
@@ -120,6 +122,11 @@ const dirFrom = (el, az, out) => {
   return out.set(Math.sin(phi) * Math.sin(th), Math.cos(phi), -Math.sin(phi) * Math.cos(th));
 };
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+/** `m` minutes on the park's clock in real time: "40 min", "1 h 20 min". */
+const realTime = (m) => {
+  const r = Math.max(1, Math.round(m / CLOCK_SPEED));
+  return r < 60 ? `${r} min` : `${Math.floor(r / 60)} h${r % 60 ? ` ${r % 60} min` : ''}`;
+};
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const DRIVABLE = (r) => (r.kind === 'major' || r.kind === 'minor') && r.highway !== 'motorway' && !r.area;
 /** Keeper states where he's out of his van and on his feet (and his torch is on, bar praying). */
@@ -134,11 +141,13 @@ export class DayNight {
     const q = new URLSearchParams(location.search);
     const asked = q.get('clock');
     this.running = asked === 'on' || (asked !== 'off' && !navigator.webdriver);
+    // everyone's clock (from real time), or on your own ?time=21:00 / ?day=fri: kept as an offset from it
+    const shared = parkClock(Date.now());
     const at = /^(\d{1,2})(?::(\d{2}))?$/.exec(q.get('time') || '');
-    this.minutes = at ? ((+at[1] * 60 + +(at[2] || 0)) % 1440) : CLOCK.START;
-    // the week: today's real weekday, or ?day=fri
+    this.minutes = at ? ((+at[1] * 60 + +(at[2] || 0)) % 1440) : shared % 1440;
     const day = DAYS.findIndex((d) => d.toLowerCase() === String(q.get('day') || '').slice(0, 3).toLowerCase());
-    this.week = day >= 0 ? day * 1440 + this.minutes : weekStart(new Date(), this.minutes);
+    this.week = (day >= 0 ? day : dayOf(shared)) * 1440 + this.minutes;
+    this.offset = this.week - shared; // (minutes: 0 unless you've waited, or asked for a time)
     this.wasAuthority = true;
     this.lightDir = new THREE.Vector3();
     this.group = new THREE.Group();
@@ -463,11 +472,17 @@ export class DayNight {
     }
   }
 
-  /** Z / the button: wait till dark (by day) or till morning (at night). */
+  /** Z / the button: wait till dark (by day) or till morning (at night), on your own. */
   wait() {
     if (!this.running) { this.hud.toast('The clock is off (?clock=off).'); return; }
     if (this.hold) { this.hud.toast('Story Mode happens in the daytime.'); return; }
-    if (!this.authority) { this.hud.toast('In a lobby, only the host can make time pass (Z).', 3500); return; }
+    if (this.online?.active) {
+      // online the clock is everyone's: nobody can skip it
+      const night = this.phase === 'night' || this.dark > 0.5;
+      const m = minutesUntil(this.minutes, (k) => (night ? k <= CLOCK.OPEN_DARK : k >= CLOCK.CLOSE_DARK));
+      this.hud.toast(`Online, everyone shares the park's clock, so nobody can skip time. ${night ? 'Morning' : 'Dark'} in ${realTime(m)}.`, 4500);
+      return;
+    }
     if (this.phase === 'night' || this.dark > 0.5) {
       const m = minutesUntil(this.minutes, (k) => k <= CLOCK.OPEN_DARK);
       if (m > 0) this.setTime(this.week + m);
@@ -481,25 +496,28 @@ export class DayNight {
     this.hud.toast(m > 40 ? `You waited till dusk. ${formatClock(this.minutes)}: the park keeper locks up when it's dark.` : 'It\'s nearly dark already.', 4500);
   }
 
-  /** Moves the clock to `m` minutes since Monday 00:00 (waiting); in a lobby the host's wait moves it for everyone. */
+  /** Moves the clock to `m` minutes since Monday 00:00 (waiting, on your own: online it's everyone's). */
   setTime(m) {
+    if (this.online?.active) return;
     m = ((m % WEEK) + WEEK) % WEEK;
     this.week = m;
     this.minutes = m % 1440;
-    if (this.online?.active) {
-      this.lobby = { m, at: performance.now() };
-      this.online.send({ t: 'clk', m: Math.round(m * 100) / 100 });
-    }
+    this.offset = m - parkClock(Date.now());
   }
 
-  /** The lobby's clock: on joining (moved false), or the host waited (true). Ours follows it. */
-  onLobbyClock(m, moved = false) {
+  /** Joined a lobby: the server's time on the park clock (everyone's). Ours follows it while we're in. */
+  onLobbyClock(m) {
     if (!Number.isFinite(m)) return;
     this.lobby = { m, at: performance.now() };
     this.week = m;
     this.minutes = m % 1440;
-    if (moved) this.waited = true; // (a night someone waited through doesn't count)
-    else if (darknessAt(sunAtClock(m % 1440).elevation) >= CLOCK.CLOSE_DARK) this.lateJoin = true; // (nor one you joined halfway)
+    if (darknessAt(sunAtClock(m % 1440).elevation) >= CLOCK.CLOSE_DARK) this.lateJoin = true; // (a night you joined halfway doesn't count)
+  }
+
+  /** Left the lobby: carry on from its time on your own (so a browser whose clock is off doesn't jump). */
+  leftLobby() {
+    if (this.lobby) this.offset = this.week - parkClock(Date.now());
+    this.lobby = null;
   }
 
   /** Our game runs the keeper: always on your own; in a lobby, the host's game does. */
@@ -594,10 +612,12 @@ export class DayNight {
       for (const g of this.gates) this.lockGate(g, false);
     }
     if (!this.running) return;
-    if (this.online?.active && this.lobby) this.week = clockNow(this.lobby, performance.now()); // (the lobby's clock)
+    const shared = parkClock(Date.now());
+    if (this.online?.active && this.lobby) this.week = clockNow(this.lobby, performance.now()); // (the server's time: everyone's)
+    else if (this.hold) this.offset = this.week - shared; // (Story Mode: held in the day)
     else {
-      this.lobby = null;
-      if (!this.hold) this.week = (this.week + (dt * CLOCK.SPEED) / 60) % WEEK; // (Story Mode: held in the day)
+      if (this.lobby) this.leftLobby(); // (the connection went without leave())
+      this.week = (((shared + this.offset) % WEEK) + WEEK) % WEEK; // (real time, so it's right after a while in another tab)
     }
     this.minutes = this.week % 1440;
     this.sun = sunAtClock(this.minutes);
@@ -731,6 +751,12 @@ export class DayNight {
               : this.inBush ? 'Hidden in a bush' : 'Keep out of the torch till morning';
     } else if (st === 'leave' || st === 'away') what = `${who} is heading home`;
     else if (this.dark > 0.15 && this.minutes > 720) what = 'The park is locked at dark';
+    else {
+      // by day: how long till dark, in real time (worked out once a park minute)
+      const minute = Math.floor(this.week);
+      if (minute !== this.darkInAt) { this.darkInAt = minute; this.darkIn = minutesUntil(this.minutes, (k) => k >= CLOCK.CLOSE_DARK); }
+      if (this.darkIn > 0) what = `Dark in ${realTime(this.darkIn)}`;
+    }
     const icon = this.dark > 0.5 ? '☾' : '☀';
     const time = formatWeek(this.week);
     if (time !== this.shownTime) { this.$clock.textContent = time; this.shownTime = time; }

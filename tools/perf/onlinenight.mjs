@@ -1,10 +1,11 @@
-// Day and night online (src/game/DayNight.js, server/room.js clk / kp / kc): two separate headless Chromes
-// in one lobby against a real lobby server, with the park clock on.
-//   node onlinenight.mjs [url]   e.g. http://localhost:5199/ (vite preview of a build, with npm run server)
-// Covers: the lobby's clock starts from its creator's (A's) and B gets the same time → only the host can
-// wait (Z): B is refused, A's wait moves B's clock → at dark the host's keeper shows on B (van, then him on
+// Day and night online (src/game/DayNight.js, server/room.js welcome.clock / kp / kc): two separate headless
+// Chromes in one lobby against a real lobby server, with the park clock on.
+//   PARK_CLOCK_AT=22:20 npm run server   (the park clock is everyone's, from real time: this starts the
+//   node onlinenight.mjs [url]            dev server's at night)   url e.g. http://localhost:5199/ (vite preview)
+// Covers: both get the server's park clock, whatever their own (?time) → nobody can wait (Z) online, not
+// even the host → it's dark, so the host's keeper comes and shows on B (van, then him on
 // foot near where A's game has him, the gates as he locks them) → B in his torch: A's game chases B, the
-// server passes the catch on, and B is walked out of the park → no page errors. Exits 1 on any failed check.
+// server passes the catch on, and B is walked out of the park → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] || 'http://localhost:5199/');
@@ -51,7 +52,7 @@ try {
   await Promise.all([ready(A, aUrl.href), ready(B, bUrl.href)]);
   log('menus ready');
 
-  // A makes the lobby (its clock: 21:40); B joins with its own clock at 08:00
+  // A makes the lobby (its own clock: 21:40); B joins with its own at 08:00: online, both get the server's
   await A.page.click('#btn-online');
   await A.page.waitForSelector('#btn-pick', { visible: true });
   await A.page.click('#btn-pick');
@@ -75,22 +76,22 @@ try {
 
   const clocks = async () => [await A.ev(() => window.game.night.week), await B.ev(() => window.game.night.week)];
   const [ca, cb] = await clocks();
-  check("one clock for the lobby: B gets the creator's time, not its own", Math.abs(ca - cb) < 1 && Math.floor(ca % 1440 / 60) === 21, `A ${ca.toFixed(1)} B ${cb.toFixed(1)}`);
+  const hour = Math.floor((ca % 1440) / 60);
+  check("one park clock: both get the server's time, not their own", Math.abs(ca - cb) < 1 && (hour === 22 || hour === 23), `A ${ca.toFixed(1)} B ${cb.toFixed(1)} (run the server with PARK_CLOCK_AT=22:20)`);
 
-  // only the host waits
-  await B.ev(() => window.game.input.press('KeyZ'));
-  await sleep(300);
-  const bToast = await toast(B);
-  const [ca2, cb2] = await clocks();
-  check('B (not the host) can\'t make time pass', /only the host/i.test(bToast) && Math.abs(cb2 - cb) < 2, JSON.stringify({ bToast, moved: +(cb2 - cb).toFixed(2) }));
-  // A waits till dusk: B's clock moves too
-  await A.ev(() => window.game.input.press('KeyZ'));
-  await sleep(1500);
+  // nobody can make time pass online, not even the host
+  const waits = {};
+  for (const P of [B, A]) {
+    const before = await P.ev(() => window.game.night.week);
+    await P.ev(() => window.game.input.press('KeyZ'));
+    await sleep(400);
+    waits[P.tag] = { toast: await toast(P), moved: +((await P.ev(() => window.game.night.week)) - before).toFixed(2) };
+  }
+  check('Z is refused online, for the host too', Object.values(waits).every((w) => /nobody can skip/i.test(w.toast) && Math.abs(w.moved) < 2), JSON.stringify(waits));
   const [ca3, cb3] = await clocks();
-  check("the host's wait moves everyone's clock", Math.abs(ca3 - cb3) < 1, `A ${ca3.toFixed(1)} B ${cb3.toFixed(1)}`);
+  check('the clocks still agree', Math.abs(ca3 - cb3) < 1, `A ${ca3.toFixed(1)} B ${cb3.toFixed(1)}`);
 
-  // dark: A's game brings the keeper in (pushed on by setting the clock past dark)
-  await A.ev(() => { const n = window.game.night; n.setTime(n.week - n.minutes + 22 * 60 + 30); });
+  // dark: A's game brings the keeper in
   await waitFor(A, () => window.game.night.phase === 'night' && window.game.night.kp.state === 'van', null, 30000);
   const vanOnB = await waitFor(B, () => window.game.night.van.visible, null, 30000);
   check("the host's keeper's van shows on B", vanOnB);
@@ -151,6 +152,11 @@ try {
   await sleep(6000);
   const kc = await A.ev(() => ({ sent: window.__kc, state: window.game.night.kp.state }));
   check('the host\'s keeper catches B once, not over and over', kc.sent >= 1 && kc.sent <= 2 && kc.state !== 'chase', JSON.stringify(kc));
+  // B leaves: on its own again it carries on from the lobby's time (not back to its own ?time=08:00)
+  await B.ev(() => window.game.online.leave());
+  await sleep(1500);
+  const [ca5, cb5] = await clocks();
+  check('after leaving, B carries on from the lobby\'s time', Math.abs(ca5 - cb5) < 1 && !(await B.ev(() => window.game.online.active)), `A ${ca5.toFixed(1)} B ${cb5.toFixed(1)}`);
 } catch (e) {
   fail.push(`exception: ${e.stack || e}`);
   console.log('  FAIL exception', e);

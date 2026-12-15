@@ -3,8 +3,7 @@
  * Messages are small JSON objects with a `t` (type) field. See docs/online.md.
  *
  * client → server
- *   hello  { name, character, token?, create, clk? } join (create: make the lobby if it's empty; clk: the time on my
- *                                                     park clock in minutes since Monday 00:00, which a new lobby starts from)
+ *   hello  { name, character, token?, create }       join (create: make the lobby if it's empty)
  *   st     { p:[x,y,z], f, s, m?, v? }               my position, facing, speed, mode ('car' + v: the car's id while driving)
  *   car    { i, p:[x,y,z], r, u?:[vx,vz], k? }       I left car i here, facing r (u: still rolling; sent again when it stops; k:1 still locked: a parked car I shunted)
  *   tp     { p:[x,y,z] }                             I travelled (map click); rate-limited
@@ -16,7 +15,6 @@
  *   play   { id, s:[n…] }                            shared play-equipment state ('seesaw:0' tilt, 'roundabout:1' spin)
  *   (st also carries r?, ra?: what I'm on, e.g. r 'swing:2/1' (item/seat), 'p:Hang' (a pose), 'skate'; ra its angles)
  *   save   { progress, equipped }                    my saved progress (kept between sessions)
- *   clk    { m }                                     host only: set the lobby's clock to m minutes after Monday 00:00 (waiting till dark / morning)
  *   kp     { p:[x,z], f, h, s, g, v?, c?, u? }       host only, ≤ 10/s: the park keeper (src/game/DayNight.js): where he is, facing f,
  *                                                     torch heading h, state s (KEEPER_STATES index), g gates locked (bits),
  *                                                     v [x,z,r] his van while it's out, c the id he's chasing, u [[id, suspicion 0…1]…],
@@ -25,8 +23,8 @@
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
  * server → client
- *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: minutes now, keeper: last kp or null }
- *   clk { m } (the host moved the clock) · kp { … } (the keeper, from the host) · kc {} (the keeper caught you)
+ *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null }
+ *   kp { … } (the keeper, from the host) · kc {} (the keeper caught you)
  *   full { max } · nolobby {} · bad { why }
  *   join { player } · leave { id } · away { id } · back { id } · host { id }
  *   pl { id, p, f, s, m, v?, tp?, in? } (in: the building they're inside) · fix { p } · car { i, p, r, u?, k? } · carx { i } (someone else is driving car i) · kick { id, v, p } | { id, reset:1 } · ball { p, v } · say { id, text } · ch { id, character } · gate { i, open } · play { id, s }
@@ -46,12 +44,19 @@ export const MODE_SPEED = { walk: 13, car: 40 };
 // positions inside one are east of this line, and you leave one close to where you went in.
 export const ROOM_MIN_X = 575;
 
-// The park's clock (src/game/DayNight.js): an hour goes by every 10 real minutes, from 5 pm. It
-// counts minutes through the week (0 = Monday 00:00), so everyone also agrees which day it is. A
-// lobby keeps one clock for everyone (the server's), so day and night come at the same time for all.
+// The park's clock (src/game/DayNight.js): one clock for everyone, worked out from real time, so
+// day and night come at the same moment in every game and every lobby. An hour on it goes by every
+// 10 real minutes (a day every 4 real hours). It counts minutes through the week (0 = Monday 00:00),
+// so everyone also agrees which day it is (a week every 28 real hours). Online, the server's time is
+// the one that counts (welcome.clock), so a browser whose own clock is off still agrees.
 export const CLOCK_SPEED = 6; // game seconds per real second
-export const CLOCK_START = 17 * 60; // minutes after Monday 00:00 (a lobby whose creator sent no time)
+export const CLOCK_START = 17 * 60; // the late afternoon the park was built in (Story Mode holds it there)
 export const WEEK = 7 * 1440;
+const EPOCH_DAY = 3; // 1 Jan 1970 was a Thursday (Monday = 0)
+/** The park's clock at real time `ms` (Unix ms): minutes since Monday 00:00, the same for everyone. */
+export function parkClock(ms) {
+  return ((((ms / 60000) * CLOCK_SPEED + EPOCH_DAY * 1440) % WEEK) + WEEK) % WEEK;
+}
 /** Minutes since Monday 00:00 on a clock that read `m` at time `at` (ms), now (ms). */
 export function clockNow({ m, at }, now) {
   return ((m + ((now - at) / 1000) * CLOCK_SPEED / 60) % WEEK + WEEK) % WEEK;

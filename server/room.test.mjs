@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { GRACE_MS, MAX_PLAYERS, makeRoomCode, normaliseCode, ROOM_CODE } from '../shared/protocol.js';
+import { GRACE_MS, MAX_PLAYERS, makeRoomCode, normaliseCode, parkClock, ROOM_CODE, WEEK } from '../shared/protocol.js';
 
 /** Fake clock + timers so the 30 s grace period runs instantly. */
 function harness() {
@@ -298,27 +298,32 @@ test('going into a shop or pub and coming back out', async () => {
   assert.equal(b.last('pl').in, undefined);
 });
 
-test('one park clock for the lobby: from its creator, moved only by the host', async () => {
+test('the park clock: one for every lobby, from real time, and nobody can move it', async () => {
   const { room, clock, join } = harness();
-  const a = await join('Ann', { clk: 21 * 60 });
-  assert.equal(a.last('welcome').clock, 21 * 60);
+  const a = await join('Ann', { clk: 21 * 60 }); // (old clients sent their own time: it doesn't count)
+  const at = (c) => room.welcome(room.players.get(c.last('welcome').id)).clock;
+  assert.equal(a.last('welcome').clock, Math.round(parkClock(clock.now()) * 100) / 100);
   clock.advance(60000); // a real minute: six on the park clock
-  const b = await join('Ben', { clk: 3 * 60 }); // a joiner's own clock doesn't count
-  assert.equal(b.last('welcome').clock, 21 * 60 + 6);
-  await room.message(b, JSON.stringify({ t: 'clk', m: 300 })); // not the host
-  assert.equal(a.last('clk'), undefined);
-  await room.message(a, JSON.stringify({ t: 'clk', m: 4 * 60 + 50 }));
-  assert.equal(b.last('clk').m, 4 * 60 + 50);
-  await room.message(a, JSON.stringify({ t: 'clk', m: 99999 })); // nonsense (past the end of the week)
-  clock.advance(1000);
-  assert.equal(room.welcome(room.players.get(b.last('welcome').id)).clock, 4 * 60 + 50.1);
-  // the clock runs through the week (minutes since Monday 00:00), so everyone agrees what day it is
-  await room.message(a, JSON.stringify({ t: 'clk', m: 4 * 1440 + 21 * 60 })); // Friday, 9 pm
-  assert.equal(b.last('clk').m, 4 * 1440 + 21 * 60);
-  clock.advance(1000);
-  await room.message(a, JSON.stringify({ t: 'clk', m: 7 * 1440 - 1 })); // Sunday 23:59 ...
-  clock.advance(20000); // ... two park minutes later: Monday 00:01
-  assert.ok(Math.abs(room.welcome(room.players.get(b.last('welcome').id)).clock - 1) < 0.01);
+  const b = await join('Ben');
+  assert.ok(Math.abs(b.last('welcome').clock - a.last('welcome').clock - 6) < 0.02);
+  await room.message(a, JSON.stringify({ t: 'clk', m: 4 * 60 + 50 })); // not even the host can wait online
+  assert.equal(b.last('clk'), undefined);
+  assert.ok(Math.abs(at(b) - parkClock(clock.now())) < 0.01);
+  // another lobby at the same moment has the same time
+  const other = new Room('CROW-OTHR', { now: clock.now, timers: clock });
+  assert.equal(other.parkClock(), room.parkClock());
+  // a server started with PARK_CLOCK_AT (server/dev.mjs) is shifted, and still wraps round the week
+  const shifted = new Room('CROW-SHFT', { now: clock.now, timers: clock, clockShift: WEEK - 1 });
+  assert.ok(Math.abs(shifted.parkClock() - ((room.parkClock() - 1 + WEEK) % WEEK)) < 1e-9);
+});
+
+test('parkClock: an hour every 10 real minutes, in minutes since Monday 00:00', () => {
+  assert.equal(parkClock(0), 3 * 1440, '1 Jan 1970 was a Thursday');
+  assert.equal(parkClock(10 * 60000) - parkClock(0), 60);
+  assert.equal(parkClock(Date.UTC(2026, 4, 22, 12)) % 1440 >= 0, true);
+  const week = (7 * 1440 / 6) * 60000; // a park week is 28 real hours
+  assert.ok(Math.abs(parkClock(12345 + week) - parkClock(12345)) < 1e-6);
+  for (const ms of [0, 1, 1e12, 1.8e12, -5e9]) { const m = parkClock(ms); assert.ok(m >= 0 && m < WEEK, `${ms} -> ${m}`); }
 });
 
 test('the park keeper comes from the host, is passed on, and catches only someone next to him', async () => {

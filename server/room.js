@@ -2,7 +2,7 @@ import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED,
   cleanName, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
-  CLOCK_START, WEEK, clockNow, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX,
+  parkClock, WEEK, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
@@ -29,7 +29,7 @@ export class Room {
    * @param {{ profiles?: { load(token):Promise<object|null>, save(token, data):Promise<void> },
    *           now?: () => number, timers?: { setTimeout, clearTimeout }, log?: Function, onEmpty?: Function }} opts
    */
-  constructor(code, { profiles = null, now = () => Date.now(), timers = globalThis, log = () => {}, onEmpty = () => {} } = {}) {
+  constructor(code, { profiles = null, now = () => Date.now(), timers = globalThis, log = () => {}, onEmpty = () => {}, clockShift = 0 } = {}) {
     this.code = code;
     this.profiles = profiles;
     this.now = now;
@@ -43,8 +43,9 @@ export class Room {
     this.cars = new Map(); // car id → { p, r }: where someone last left it (late joiners get these)
     this.games = new Games(this); // the lobby games (server/games.js)
     this.lastBall = null; // the last ball position the ball host sent (cage goals are checked against it)
-    // the park's clock, one for everyone (set from the first player's own clock when they make the lobby)
-    this.clock = { m: CLOCK_START, at: now() };
+    // the park's clock is everyone's (shared/protocol.js parkClock, from this server's time); clockShift
+    // (minutes, the dev server only: PARK_CLOCK_AT) moves it so night can be tested without waiting for it
+    this.clockShift = clockShift;
     this.keeper = null; // the park keeper as the host last sent him (late joiners get it), and when
     this.keeperAt = 0;
   }
@@ -117,7 +118,6 @@ export class Room {
       case 'play': return this.onPlay(p, msg);
       case 'car': return this.onCarParked(p, msg);
       case 'in': return this.onSpace(p, msg);
-      case 'clk': return this.onClock(p, msg);
       case 'kp': return this.onKeeper(p, msg);
       case 'kc': return this.onCaught(p, msg);
       case 'g': return this.games.message(p, msg);
@@ -175,12 +175,7 @@ export class Room {
       p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], ballAt: 0, sayAt: 0,
       profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
     };
-    if (this.players.size === 0) {
-      // a new lobby: its clock starts from the time the creator's park was at
-      const m = Number(msg.clk);
-      this.clock = { m: Number.isFinite(m) && m >= 0 && m < WEEK ? m : CLOCK_START, at: this.now() };
-      this.keeper = null;
-    }
+    if (this.players.size === 0) this.keeper = null; // (a new lobby)
     this.players.set(p.id, p);
     c.player = p;
     if (this.hostId === null) this.hostId = p.id;
@@ -197,7 +192,7 @@ export class Room {
       profile: p.profile, you: p.p,
       cars: [...this.cars].map(([i, c]) => ({ i, ...c })),
       game: this.games.state(),
-      clock: Math.round(clockNow(this.clock, this.now()) * 100) / 100,
+      clock: Math.round(this.parkClock() * 100) / 100,
       keeper: this.keeper && this.now() - this.keeperAt < 5000 ? this.keeper : null,
     };
   }
@@ -384,14 +379,9 @@ export class Room {
     this.broadcast({ t: 'ball', p: pos, v }, p.id);
   }
 
-  /** The host waited till dark (or morning): the lobby's clock moves for everyone. */
-  onClock(p, msg) {
-    if (p.id !== this.hostId) return;
-    const m = Number(msg.m), t = this.now();
-    if (!Number.isFinite(m) || m < 0 || m >= WEEK || t - (p.clockAt || 0) < 1000) return;
-    p.clockAt = t;
-    this.clock = { m, at: t };
-    this.broadcast({ t: 'clk', m: Math.round(m * 100) / 100 }, p.id);
+  /** The park's clock now (everyone's: shared/protocol.js parkClock). */
+  parkClock() {
+    return (((parkClock(this.now()) + this.clockShift) % WEEK) + WEEK) % WEEK;
   }
 
   /** The park keeper, simulated by the host's game: checked for sense, kept, and passed on (≤ 10/s). */
