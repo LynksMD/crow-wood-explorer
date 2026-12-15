@@ -397,6 +397,13 @@ function compass(dx, dz) {
 function loadFriends() {
   try {
     const raw = JSON.parse(localStorage.getItem(FRIENDS_KEY) || '{}');
-    return raw && typeof raw === 'object' ? raw : {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    // only well-formed entries: a corrupt one would throw in the leaderboard every refresh
+    const out = {};
+    for (const [k, f] of Object.entries(raw)) {
+      if (!f || typeof f !== 'object' || typeof f.name !== 'string') continue;
+      out[k] = { name: f.name, rec: C.cleanRecords(f.rec), seen: Number(f.seen) || 0 };
+    }
+    return out;
   } catch { return {}; }
 }

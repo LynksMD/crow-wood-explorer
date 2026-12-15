@@ -24,7 +24,14 @@ export function inviteLink(code) {
 export class Profile {
   constructor() {
     this.data = { progress: {}, equipped: [] };
-    try { Object.assign(this.data, JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}')); } catch { /* ignore */ }
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'); } catch { /* ignore */ }
+    // keep only what has the right shape: hand-edited or corrupt data mustn't break the game at load
+    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (isObj(saved)) {
+      if (isObj(saved.progress)) this.data.progress = saved.progress;
+      if (Array.isArray(saved.equipped)) this.data.equipped = saved.equipped.filter((e) => typeof e === 'string');
+    }
     this.onChange = null;
   }
 

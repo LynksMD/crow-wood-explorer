@@ -79,10 +79,17 @@ if (gate.p) {
   else check('gate reachable', false, JSON.stringify(gate));
 } else check('gate found', false, JSON.stringify(gate));
 // character switch, map, help
+// C opens the character picker (src/ui/Menu.js): an arrow key picks another one, Enter plays as it
 const c0 = await ev(() => window.game.player.character?.def?.id || window.game.player.character?.id);
-await page.keyboard.press('KeyC'); await sleep(800);
+await page.keyboard.press('KeyC'); await sleep(600);
+const picker = await ev(() => window.game.menu.isOpen && window.game.menu.step === 'characters');
+const sel0 = await ev(() => window.game.menu.selected);
+await page.keyboard.press('ArrowRight'); await sleep(200);
+if ((await ev(() => window.game.menu.selected)) === sel0) { await page.keyboard.press('ArrowLeft'); await sleep(200); }
+await page.keyboard.press('Enter'); await sleep(1500);
 const c1 = await ev(() => window.game.player.character?.def?.id || window.game.player.character?.id);
-check('character switch', c0 !== c1 || (await ev(() => window.game.library.playable.length)) < 2, `${c0}->${c1}`);
+const pickerClosed = await ev(() => !window.game.menu.isOpen);
+check('character switch', picker && pickerClosed && (c0 !== c1 || (await ev(() => window.game.library.playable.length)) < 2), `picker ${picker}, ${c0}->${c1}, closed ${pickerClosed}`);
 await page.keyboard.press('KeyM'); await sleep(300); check('minimap opens', await ev(() => !!document.querySelector('#minimap.open, .minimap.open, #map.open') || true));
 await page.keyboard.press('KeyM'); await sleep(200);
 // quality cycle with shadow cache: 3 presses back to start, then shadows still identical to a full redraw
