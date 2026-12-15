@@ -52,7 +52,9 @@ export function load(name) {
   const p = fetch(`${BASE}${name}.mp3`)
     .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); })
     // the callback form: older Safari has no promise-returning decodeAudioData
-    .then((data) => new Promise((res, rej) => a.decodeAudioData(data, res, rej)))
+    // (newer browsers also return a promise that rejects alongside the callback: catch it too, or
+    // a file that won't decode, e.g. a missing one served as index.html, is an unhandled page error)
+    .then((data) => new Promise((res, rej) => { a.decodeAudioData(data, res, rej)?.catch?.(() => {}); }))
     .then((buf) => { buffers.set(name, buf); return buf; })
     .catch((e) => { console.warn(`[audio] ${name}: ${e?.message || e}`); return null; });
   pending.set(name, p);

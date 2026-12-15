@@ -491,6 +491,7 @@ async function main() {
         touchBtn('touch-f', 'Get out');
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
+        touchBtn('touch-l', ''); // (L does nothing while driving)
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         touchBtn('touch-f', onboarding.intro ? 'Next' : play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : '');
@@ -507,7 +508,6 @@ async function main() {
     world.update(dt, here);
     atmosphere.update(dt, player.position, camera);
 
-        touchBtn('touch-l', ''); // (L does nothing while driving)
     const ll = projection.toLatLon(here.x, here.z);
     hud.updatePosition(ll, player.facing);
     whereTimer -= dt;
