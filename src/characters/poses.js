@@ -14,6 +14,7 @@
  *   Crawl  on hands and knees (through the porthole panel)
  *   Push   arms straight out in front (Lano pushing a swing or the roundabout)
  *   Pull   leaning back, arms out, front foot braced (hauling a driver out of a car)
+ *   Fall   knocked over by a car: tipping back by `pitch` (about π/2 = flat out), arms flung wide
  *   Jiggle rattling a car door handle (breaking in)
  *   Skate  side-on on a board, knees bent, arms out
  *
@@ -50,7 +51,7 @@ export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t 
 
   if (character.card) {
     // a flat cut-out can't bend: it sinks to the seat and leans a little with the seat
-    root.rotation.set(pitch * 0.4, 0, 0, 'YXZ');
+    root.rotation.set(pose === 'Fall' ? pitch : pitch * 0.4, 0, 0, 'YXZ'); // (knocked over: all the way)
     character.visual.position.y = SEATED.has(pose) ? 0.08 - hip * 0.95 : pose === 'Crawl' ? -0.35 * s : 0;
     character.visual.scale.y = pose === 'Crawl' ? 0.6 : 1;
     const rock = pose === 'Climb' || pose === 'Crawl' ? 0.12 : pose === 'Jiggle' || pose === 'Pull' ? 0.06 : 0;
@@ -121,6 +122,12 @@ export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t 
       armR.rotation.set(1.2, 0, Math.sin(t * 18) * 0.2); // on the door handle, rattling it
       armL.rotation.set(2.2, 0, 0.3); // the other hand on the roof
       break;
+    case 'Fall': {
+      const k = Math.min(1, pitch / 1.4); // how far over they are
+      armL.rotation.set(0.3 + k * 0.5, 0, 0.25 + k * 1.05); armR.rotation.set(0.3 + k * 0.5, 0, -0.25 - k * 1.05);
+      legL.rotation.x = k * 0.55; legR.rotation.x = k * 0.15;
+      break;
+    }
     case 'Skate':
       body.rotation.y = Math.PI / 2; // side-on to the way the board rolls
       body.position.y = -0.07 * s;

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { headingToYaw } from '../core/geo.js';
+import { PERSON_SHOVES } from '../world/collision.js';
+import { applyPose, resetPose } from './poses.js';
+
+const FALL = 0.35, LIE = 2.2, GET_UP = 0.8; // s: knocked over by a car, flat out, back on their feet
 
 /**
  * A non-player character placed at a real lat/lon (from characters.json → "npcs").
@@ -26,6 +30,8 @@ export class Npc {
     this.controlled = false; // true while a mini-game moves this character (see Football)
     this.driveSpeed = 0;
     this.pose = null; // riding pose while a mini-game or the playground kit has them (see characters/poses.js)
+    this.down = null; // knocked over by a car: { t, vx, vz, face } (knockDown)
+    this.onUp = null; // (npc) => … when they're back on their feet
   }
 
   /** Back to the spot they hang about at. */
@@ -36,8 +42,49 @@ export class Npc {
     this.wait = 2;
   }
 
+  /**
+   * Hit by a car (src/game/life/Life.js carsVsCharacters) going (vx, vz): thrown along its way,
+   * on their back for a couple of seconds, then up again (onUp is called then). False if already down.
+   */
+  knockDown(vx, vz) {
+    if (this.down) return false;
+    this.down = { t: 0, vx: vx * 0.55, vz: vz * 0.55, face: Math.atan2(vx, vz) }; // facing the car, so they go over backwards
+    this.target = null;
+    this.speed = 0;
+    return true;
+  }
+
+  updateDown(dt, camera) {
+    const D = this.down, pos = this.object.position;
+    D.t += dt;
+    // thrown along the ground, scraping to a stop (walls still stop them)
+    const k = Math.exp(-5 * dt);
+    D.vx *= k; D.vz *= k;
+    if (Math.abs(D.vx) + Math.abs(D.vz) > 0.02) {
+      this.collider.disabled = true;
+      const r = this.world.collision.resolve(pos.x + D.vx * dt, pos.z + D.vz * dt, 0.35, PERSON_SHOVES);
+      this.collider.disabled = false;
+      pos.x = r.x; pos.z = r.z;
+    }
+    const ease = (x) => x * x * (3 - 2 * x);
+    const over = D.t < FALL ? ease(D.t / FALL) : D.t < FALL + LIE ? 1 : 1 - ease(Math.min(1, (D.t - FALL - LIE) / GET_UP));
+    pos.y = (this.world.heightAt ? this.world.heightAt(pos.x, pos.z) : 0) + 0.12 * over; // (so they lie on the ground, not in it)
+    this.facing = D.face;
+    this.collider.x = pos.x;
+    this.collider.z = pos.z;
+    this.character.update(dt, { speed: 0, camera, facing: D.face });
+    applyPose(this.character, 'Fall', { pitch: over * 1.45, facing: D.face, t: D.t });
+    if (D.t >= FALL + LIE + GET_UP) {
+      resetPose(this.character);
+      pos.y = this.world.heightAt ? this.world.heightAt(pos.x, pos.z) : 0;
+      this.down = null;
+      this.onUp?.(this);
+    }
+  }
+
   update(dt, camera, player) {
     const pos = this.object.position;
+    if (this.down) return this.updateDown(dt, camera);
     if (this.controlled) {
       this.collider.x = pos.x;
       this.collider.z = pos.z;
