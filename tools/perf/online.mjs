@@ -26,7 +26,13 @@ async function launch(tag) {
   page.setDefaultNavigationTimeout(LOAD_MS);
   page.setDefaultTimeout(LOAD_MS);
   page.on('pageerror', (e) => errors.push(`[${tag} pageerror] ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${tag} console.error] ${m.text()}`); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    // the sound files aren't committed yet (public/audio has only CREDITS.md; built by tools/audio/build.sh):
+    // their 404s are a known gap, not a failure of online play. Any other 404 still fails.
+    if (/\/audio\/[\w-]+\.mp3$/.test(m.location()?.url || '')) return;
+    errors.push(`[${tag} console.error] ${m.text()}`);
+  });
   await page.evaluateOnNewDocument((q) => {
     localStorage.setItem('explorer.quality', q);
     localStorage.setItem('explorer.drs', '0');
@@ -87,7 +93,11 @@ try {
   const remoteA = () => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r ? [r.object.position.x, r.object.position.z] : null; };
   const before = await B.ev(remoteA);
   const aBefore = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
-  await A.page.keyboard.down('KeyW'); await sleep(2000); await A.page.keyboard.up('KeyW'); await sleep(800);
+  // hold W until A has covered some ground (CI renders in software at a few frames a second, and the
+  // frame time is clamped, so a fixed 2 s may only be a step or two), then let the last update arrive
+  await A.page.keyboard.down('KeyW');
+  await waitFor(A, (a) => Math.hypot(window.game.player.position.x - a[0], window.game.player.position.z - a[1]) > 3, aBefore, 30000);
+  await A.page.keyboard.up('KeyW'); await sleep(1500);
   const aAfter = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   const after = await B.ev(remoteA);
   const walked = Math.hypot(aAfter[0] - aBefore[0], aAfter[1] - aBefore[1]);
