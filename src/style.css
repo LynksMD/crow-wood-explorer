@@ -76,6 +76,10 @@ button:hover { background: rgba(255, 255, 255, 0.22); }
 #loading-bar { height: 100%; width: 0; background: var(--accent); transition: width 0.25s; }
 #loading-text { margin-top: 8px; font-size: 13px; color: var(--muted); }
 #menu.ready #menu-loading { display: none; }
+/* the menu works while the park is still being built: keep the sky backdrop and a slim bar */
+#menu.building { background: linear-gradient(#6fa8dc, #dfe9f2); }
+#menu.ready.building #menu-loading { display: block; margin: 0 0 12px; }
+#menu.ready.building[data-step="characters"] #menu-loading { margin: 0 0 10px; }
 #menu.error #loading-text { color: #ff8a80; font-weight: 600; }
 .menu-buttons { display: grid; gap: 10px; margin: 16px 0 14px; }
 .menu-btn {
