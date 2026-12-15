@@ -1,20 +1,36 @@
 import * as THREE from 'three';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
-  VignetteEffect, HueSaturationEffect, BrightnessContrastEffect, SMAAEffect, SMAAPreset,
+  VignetteEffect, SMAAEffect, SMAAPreset,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { ShadowCache } from './ShadowCache.js';
+import { patchN8AO, tagMaterials } from './aoIndirect.js';
+import { CinematicGradeEffect } from './CinematicGrade.js';
+import { FrameGovernor } from './frameGovernor.js';
 
 /**
  * Renderer + post-processing (ambient occlusion, bloom, filmic tone mapping, colour grade)
  * with three quality levels. Quality starts from a saved choice or a guess from the
- * device, and steps down automatically if the frame rate is poor.
+ * device. While playing, the render scale moves in small steps between `pixelRatio` and
+ * `pixelRatio × minScale` to hold the frame rate (FrameGovernor); only if that isn't enough
+ * does the level itself step down, once, and never over a level the player picked.
+ *
+ * High computes ambient occlusion at half resolution with depth-aware upsampling: at High's
+ * render size (2520×1575 on a Retina laptop) the full-resolution AO was about half of the
+ * frame, and the soft occlusion looks the same at half size (see docs/roadmap.md §6).
+ *
+ * High keeps 4× MSAA on purpose, although it's High's largest single cost: the scene render
+ * takes ~28 ms with it and ~20 ms without at 2520×1575 on an M4 Air (fenced pass timing, park
+ * view, Dec 2026). MSAA is what makes alpha-to-coverage work (World.setQuality turns it on for
+ * leaves, railings, fences and nets only when msaa > 0). With SMAA instead, distant fences broke
+ * into dashes, goal nets went moiré and gate railings striped, visibly, even in a still frame.
+ * Don't swap it for SMAA without a replacement for those edges.
  */
 export const QUALITY = {
-  high: { label: 'High', pixelRatio: 1.75, shadow: 4096, shadowRange: 80, ao: true, aoHalf: false, aoMode: 'Medium', msaa: 4, grass: 34, treeNear: 180, bloom: true, propDistance: 1 },
-  medium: { label: 'Medium', pixelRatio: 1.25, shadow: 2048, shadowRange: 65, ao: true, aoHalf: true, aoMode: 'Low', msaa: 0, grass: 22, treeNear: 120, bloom: true, propDistance: 0.8 },
-  low: { label: 'Low', pixelRatio: 1, shadow: 1024, shadowRange: 50, ao: false, aoHalf: true, msaa: 0, grass: 0, treeNear: 70, bloom: false, propDistance: 0.6 },
+  high: { label: 'High', pixelRatio: 1.75, minScale: 0.72, shadow: 4096, shadowRange: 80, ao: true, aoHalf: true, aoMode: 'Medium', msaa: 4, grass: 34, treeNear: 180, bloom: true, propDistance: 1 },
+  medium: { label: 'Medium', pixelRatio: 1.25, minScale: 0.8, shadow: 2048, shadowRange: 65, ao: true, aoHalf: true, aoMode: 'Low', msaa: 0, grass: 22, treeNear: 120, bloom: true, propDistance: 0.8 },
+  low: { label: 'Low', pixelRatio: 1, minScale: 0.75, shadow: 1024, shadowRange: 50, ao: false, aoHalf: true, msaa: 0, grass: 0, treeNear: 70, bloom: false, propDistance: 0.6 },
 };
 const ORDER = ['low', 'medium', 'high'];
 const STORAGE_KEY = 'explorer.quality';
@@ -36,8 +52,20 @@ export class Graphics {
     this.userChoseQuality = !!(saved && QUALITY[saved]);
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 1100);
     this.level = this.userChoseQuality ? saved : isMobile ? 'low' : 'high';
-    this.fpsSamples = [];
-    this.autoWindowEnds = performance.now() + 25000;
+    // dynamic resolution (?drs=0 or localStorage explorer.drs = "0" turns it off, e.g. for benchmarks)
+    let drs = null;
+    try { drs = localStorage.getItem('explorer.drs'); } catch { /* private mode */ }
+    this.drsEnabled = new URLSearchParams(location.search).get('drs') !== '0' && drs !== '0';
+    this.governor = new FrameGovernor({ min: 1, max: 1 });
+    this.autoLevelChanges = 0;
+    this.setGovernorBounds();
+  }
+
+  /** Render-scale range for the current level on this display. */
+  setGovernorBounds() {
+    const q = this.q;
+    const max = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
+    this.governor.setBounds(this.drsEnabled ? Math.max(0.6, max * q.minScale) : max, max);
   }
 
   get q() {
@@ -58,15 +86,20 @@ export class Graphics {
         gammaCorrection: false, color: new THREE.Color(0.05, 0.06, 0.08),
       });
       this.composer.addPass(this.ao);
+      // Occlusion darkens only the sky/bounce share of each pixel (aoIndirect.js); ?aoindirect=0 turns it off for A/B.
+      this.aoIndirect = new URLSearchParams(location.search).get('aoindirect') !== '0';
+      if (this.aoIndirect) patchN8AO(this.ao);
       // Two versions of the colour pass, so turning bloom off actually skips its blur passes
       // (hiding it with opacity 0 still paid for them every frame).
+      // The grade (CinematicGrade.js, in scene light), filmic tone mapping and a soft vignette,
+      // all merged into the same full-screen pass.
       const grading = () => [
+        new CinematicGradeEffect(),
         new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }),
-        new HueSaturationEffect({ saturation: 0.05 }),
-        new BrightnessContrastEffect({ brightness: -0.02, contrast: 0.14 }),
-        new VignetteEffect({ darkness: 0.38, offset: 0.32 }),
+        new VignetteEffect({ darkness: 0.4, offset: 0.3 }),
       ];
-      this.bloom = new BloomEffect({ intensity: 0.07, luminanceThreshold: 0.95, luminanceSmoothing: 0.2, mipmapBlur: true });
+      // a soft glow on sunlit glass, white paint and the sky near the sun
+      this.bloom = new BloomEffect({ intensity: 0.11, luminanceThreshold: 0.88, luminanceSmoothing: 0.28, mipmapBlur: true, radius: 0.7 });
       this.bloomPass = new EffectPass(camera, this.bloom, ...grading());
       this.plainPass = new EffectPass(camera, ...grading());
       this.mainPass = this.q.bloom ? this.bloomPass : this.plainPass;
@@ -100,6 +133,7 @@ export class Graphics {
   async warmUp() {
     const r = this.renderer, scene = this.scene, camera = this.camera;
     const saved = [];
+    if (this.aoIndirect) tagMaterials(scene); // AO on indirect light only (aoIndirect.js); before compiling, so no recompiles later
     scene.traverse((o) => { saved.push(o, o.visible, o.frustumCulled); o.visible = true; o.frustumCulled = false; });
     try {
       const prev = r.getRenderTarget();
@@ -118,7 +152,8 @@ export class Graphics {
   apply() {
     const q = this.q;
     const r = this.renderer;
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    this.setGovernorBounds();
+    r.setPixelRatio(this.governor.scale);
     if (this.composer) {
       this.composer.multisampling = q.msaa;
       this.ao.enabled = q.ao;
@@ -171,14 +206,21 @@ export class Graphics {
     }
   }
 
-  /** Returns a message if quality was lowered automatically. */
+  /**
+   * Feeds the frame time to the resolution governor. Returns a message if the quality level
+   * was lowered automatically (at most once a session, never over a level the player chose).
+   */
   trackPerformance(dt) {
-    if (this.userChoseQuality || performance.now() > this.autoWindowEnds || this.level === 'low') return null;
-    this.fpsSamples.push(dt);
-    if (this.fpsSamples.length < 120) return null;
-    const avg = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length;
-    this.fpsSamples.length = 0;
-    if (1 / avg < 40) {
+    if (!this.drsEnabled && this.userChoseQuality) return null;
+    const d = this.governor.sample(dt * 1000);
+    if (!d) return null;
+    if (d.scale && this.drsEnabled) {
+      this.renderer.setPixelRatio(d.scale);
+      this.resize();
+      return null;
+    }
+    if (d.level && !this.userChoseQuality && this.level !== 'low' && this.autoLevelChanges < 1) {
+      this.autoLevelChanges++;
       const lower = ORDER[ORDER.indexOf(this.level) - 1];
       this.setLevel(lower);
       return `Graphics set to ${QUALITY[lower].label} for smoother movement (press G to change)`;
@@ -202,7 +244,7 @@ export class Graphics {
     return {
       ...this.lastFrame,
       quality: this.q.label,
-      width: size.x, height: size.y, pixelRatio: r.getPixelRatio(),
+      width: size.x, height: size.y, pixelRatio: r.getPixelRatio(), maxPixelRatio: this.governor.max, drs: this.drsEnabled,
       geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0,
     };
   }

@@ -16,6 +16,7 @@ page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
 await page.evaluateOnNewDocument((q) => {
   localStorage.setItem('explorer.quality', q);
+  localStorage.setItem('explorer.drs', '0'); // fixed render size, so builds are compared like for like
   window.__longTasks = [];
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__longTasks.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true }); } catch {}
 }, quality);

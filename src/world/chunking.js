@@ -15,6 +15,13 @@ import * as THREE from 'three';
 
 const MIN_TRIS = 1500; // smaller merged meshes aren't worth splitting
 const SCREEN_FACTOR = 500; // draw distance = object radius × this: a wheelie bin goes at ~330 m, when it's ~4 px tall
+// Instanced parts that are fine detail on a bigger object (wheels, mirrors, window trim): their
+// draw distance comes from the whole object's size but they vanish much sooner (~2 px).
+const DETAIL_PART = /(-trim|-wheels)$/;
+const DETAIL_FACTOR = 130;
+// Merged meshes made only of small parts. Each tile goes when the parts in it would be a pixel
+// or two wide; walls, roofs, hedges and roads stay to the horizon.
+export const MERGED_DRAW_DISTANCE = { 'fence-posts': 220, 'barrier-trim': 220, 'building-trims': 320, 'play-equipment': 380 };
 
 export function chunkWorld(group, { cell = 96, skip = new Set(['grass']) } = {}) {
   group.updateMatrixWorld(true);
@@ -23,6 +30,7 @@ export function chunkWorld(group, { cell = 96, skip = new Set(['grass']) } = {})
     if (!m.isMesh || skip.has(m.name) || m.frustumCulled === false || Array.isArray(m.material) || m.geometry.groups.length > 1) continue;
     const parts = m.isInstancedMesh ? splitInstanced(m, cell) : splitMerged(m, cell);
     if (!parts) continue;
+    if (!m.isInstancedMesh && MERGED_DRAW_DISTANCE[m.name]) for (const p of parts) p.userData.drawDistance = MERGED_DRAW_DISTANCE[m.name];
     const at = group.children.indexOf(m);
     group.remove(m);
     for (const p of parts) {
@@ -42,7 +50,9 @@ function copyProps(src, dst) {
   dst.renderOrder = src.renderOrder;
   dst.customDepthMaterial = src.customDepthMaterial;
   dst.customDistanceMaterial = src.customDistanceMaterial;
-  dst.userData = { ...src.userData };
+  // keep what the split set on the tile (drawDistance, sharedGeometry): copying over it
+  // used to wipe drawDistance, so the DistanceCuller never hid any prop tile
+  dst.userData = { ...src.userData, ...dst.userData };
   dst.matrix.copy(src.matrix);
   dst.matrix.decompose(dst.position, dst.quaternion, dst.scale);
   dst.matrixAutoUpdate = false;
@@ -118,7 +128,7 @@ function splitInstanced(mesh, cell) {
     sc.setFromMatrixScale(m4);
     maxScale = Math.max(maxScale, sc.x, sc.y, sc.z);
   }
-  const drawDistance = Math.max(90, g.boundingSphere.radius * maxScale * SCREEN_FACTOR);
+  const drawDistance = Math.max(90, g.boundingSphere.radius * maxScale * (DETAIL_PART.test(mesh.name) ? DETAIL_FACTOR : SCREEN_FACTOR));
   const out = [];
   for (const list of cells.values()) {
     let geo = g;
@@ -155,7 +165,9 @@ function splitInstanced(mesh, cell) {
  */
 export class DistanceCuller {
   constructor(chunks, { scale = 1 } = {}) {
-    this.items = chunks.filter((c) => c.userData.drawDistance).map((c) => ({ mesh: c, sphere: c.boundingSphere.clone().applyMatrix4(c.matrixWorld), d: c.userData.drawDistance }));
+    // instanced tiles carry their own bounding sphere; merged tiles have it on the geometry
+    const sphereOf = (c) => c.boundingSphere || c.geometry.boundingSphere || (c.geometry.computeBoundingSphere(), c.geometry.boundingSphere);
+    this.items = chunks.filter((c) => c.userData.drawDistance).map((c) => ({ mesh: c, sphere: sphereOf(c).clone().applyMatrix4(c.matrixWorld), d: c.userData.drawDistance }));
     this.scale = scale;
     this.last = null;
   }

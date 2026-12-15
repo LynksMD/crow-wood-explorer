@@ -12,14 +12,26 @@ import * as THREE from 'three';
  *
  * - Moving objects are found automatically: any caster whose world matrix changed in the
  *   last second counts as dynamic, so nothing has to be tagged.
- * - The cache is rebuilt whenever the shadow camera moves (that frame is drawn the normal
- *   way, so walking costs no more than before), or when the static set changes in any way
+ * - The cache is rebuilt whenever the shadow camera moves or when the static set changes in any way
  *   (an object shown/hidden by distance culling, a tree swapping detail level, an instanced
  *   mesh being rewritten, a quality change).
  * - three.js also redraws the shadow map on every extra `renderer.render` call in a frame
  *   (N8AO's transparency pass makes two); only the first call per frame draws it.
+ * - Only the parts of the map the moving casters drew into last frame are copied back (their
+ *   bounds projected into the map, a few small rectangles), not the whole map: a full copy of
+ *   a 4096² depth map is ~128 MB of memory traffic, about 1.3 ms a frame on an M4 Air. If the
+ *   rectangles would cover most of the map, or a caster has no usable bounds, it copies it all.
  */
 const STILL_FRAMES = 60; // a caster that moved within this many frames is treated as dynamic
+const MAX_RECTS = 128;
+const PAD = 3; // texels around each rectangle (rasterisation rounding)
+const BONE_PAD = 0.6; // metres around a skinned mesh's bones (skin, hair, clothes)
+// Crowd shadows use three.js' plain depth material, so their vertex-shader limb motion is not
+// present in the shadow pass. The instance matrices still give the exact rest-pose bounds.
+const INSTANCE_RADIUS_SCALE = 1;
+
+const _s = new THREE.Sphere();
+const _m = new THREE.Matrix4();
 
 export class ShadowCache {
   constructor(renderer, light) {
@@ -39,7 +51,12 @@ export class ShadowCache {
     this.dynamic = [];
     this.statics = [];
     this.noop = () => {};
-    this.stats = { full: 0, rebuild: 0, cached: 0, skipped: 0 };
+    this.stats = { full: 0, rebuild: 0, cached: 0, skipped: 0, partial: 0 };
+    // texel rectangles the moving casters drew into last frame: [x0, y0, x1, y1] each
+    this.dirty = { n: 0, full: true, r: new Int32Array(MAX_RECTS * 4) };
+    this.cur = { n: 0, full: false, r: new Int32Array(MAX_RECTS * 4) };
+    this.region = new THREE.Box2();
+    this.dstPos = new THREE.Vector2();
   }
 
   /** Call once per frame before rendering. */
@@ -59,7 +76,12 @@ export class ShadowCache {
 
   render(lights, scene, camera) {
     const sm = this.shadowMap;
-    if (!this.enabled || lights.length !== 1 || lights[0] !== this.light || sm.enabled === false) return this.original.call(sm, lights, scene, camera);
+    if (!this.enabled || lights.length !== 1 || lights[0] !== this.light || sm.enabled === false) {
+      // The un-cached path may overwrite the map without keeping our saved copy in sync.
+      this.valid = false;
+      this.dirty.full = true;
+      return this.original.call(sm, lights, scene, camera);
+    }
     if (sm.autoUpdate === false && sm.needsUpdate === false) return;
     // only the first render call of a frame draws the shadow map
     if (this.drawnFrame === this.frame) { this.stats.skipped++; return; }
@@ -68,11 +90,17 @@ export class ShadowCache {
     const lightMoved = this.updateLightSig();
     const staticHash = this.scan(scene, camera);
     const shadow = this.light.shadow;
-    if (lightMoved || !shadow.map) {
-      // shadow camera moved (walking): draw normally, cache later once it settles
+    if (lightMoved) {
+      // Rebuild the static cache at the new shadow-camera position in this same call.
       this.valid = false;
-      this.staticHash = staticHash;
       this.stats.full++;
+      this.dirty.full = true;
+    }
+    if (!shadow.map) {
+      // First shadow render creates the map; it will be split into static/dynamic next frame.
+      this.valid = false;
+      if (!lightMoved) this.stats.full++;
+      this.dirty.full = true;
       return this.original.call(sm, lights, scene, camera);
     }
     const r = this.renderer;
@@ -97,10 +125,23 @@ export class ShadowCache {
       this.cacheMap = map;
       this.stats.rebuild++;
     } else {
-      r.copyTextureToTexture(this.cache.depthTexture, map.depthTexture);
+      const d = this.dirty;
+      if (d.full) r.copyTextureToTexture(this.cache.depthTexture, map.depthTexture);
+      else {
+        // put back only where last frame's moving casters drew
+        const box = this.region, pos = this.dstPos, a = d.r;
+        for (let i = 0; i < d.n; i++) {
+          const k = i * 4;
+          box.min.set(a[k], a[k + 1]); box.max.set(a[k + 2], a[k + 3]);
+          pos.set(a[k], a[k + 1]);
+          r.copyTextureToTexture(this.cache.depthTexture, map.depthTexture, box, pos);
+        }
+        this.stats.partial++;
+      }
       this.stats.cached++;
     }
     r.setRenderTarget(target, face, level);
+    this.markDirty(map.width, map.height);
     if (!this.dynamic.length) return;
     // moving casters on top of the static map, without clearing it
     this.setCast(this.statics, false);
@@ -112,6 +153,88 @@ export class ShadowCache {
       r.clear = clear;
       this.setCast(this.statics, true);
     }
+  }
+
+  /**
+   * Where this frame's moving casters land in the map, as merged texel rectangles; becomes
+   * the region to restore next frame. Uses the shadow matrix from the last shadow render,
+   * which is current: this only runs when the light hasn't moved.
+   */
+  markDirty(W, H) {
+    const cur = this.cur, dyn = this.dynamic;
+    cur.n = 0; cur.full = false;
+    const S = this.light.shadow.matrix.elements; // world → [0,1] map coordinates
+    const ax = Math.abs(S[0]) * W, ay = Math.abs(S[4]) * W, az = Math.abs(S[8]) * W;
+    const bx = Math.abs(S[1]) * H, by = Math.abs(S[5]) * H, bz = Math.abs(S[9]) * H;
+    // a world-space box (centre, half extents) → a texel rectangle
+    const add = (x, y, z, hx, hy, hz) => {
+      if (cur.full) return;
+      const u = (S[0] * x + S[4] * y + S[8] * z + S[12]) * W, v = (S[1] * x + S[5] * y + S[9] * z + S[13]) * H;
+      const hu = ax * hx + ay * hy + az * hz + PAD, hv = bx * hx + by * hy + bz * hz + PAD;
+      if (!(Number.isFinite(u) && Number.isFinite(v) && Number.isFinite(hu) && Number.isFinite(hv))) { cur.full = true; return; }
+      let x0 = Math.max(0, Math.floor(u - hu)), y0 = Math.max(0, Math.floor(v - hv));
+      let x1 = Math.min(W, Math.ceil(u + hu)), y1 = Math.min(H, Math.ceil(v + hv));
+      if (x1 <= x0 || y1 <= y0) return; // outside the map
+      const a = cur.r;
+      for (let i = 0; i < cur.n; i++) {
+        const k = i * 4;
+        if (x0 <= a[k + 2] + 16 && x1 >= a[k] - 16 && y0 <= a[k + 3] + 16 && y1 >= a[k + 1] - 16) {
+          if (x0 < a[k]) a[k] = x0; if (y0 < a[k + 1]) a[k + 1] = y0;
+          if (x1 > a[k + 2]) a[k + 2] = x1; if (y1 > a[k + 3]) a[k + 3] = y1;
+          return;
+        }
+      }
+      if (cur.n === MAX_RECTS) { cur.full = true; return; }
+      const k = cur.n++ * 4;
+      a[k] = x0; a[k + 1] = y0; a[k + 2] = x1; a[k + 3] = y1;
+    };
+    for (let i = 0; i < dyn.length && !cur.full; i++) {
+      const o = dyn[i];
+      if (o.isSkinnedMesh && o.skeleton) {
+        // the bind-pose bounds don't follow the animation; the bones do
+        const bones = o.skeleton.bones;
+        if (!bones.length) { cur.full = true; break; }
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+        for (let j = 0; j < bones.length; j++) {
+          const e = bones[j].matrixWorld.elements;
+          if (e[12] < x0) x0 = e[12]; if (e[12] > x1) x1 = e[12];
+          if (e[13] < y0) y0 = e[13]; if (e[13] > y1) y1 = e[13];
+          if (e[14] < z0) z0 = e[14]; if (e[14] > z1) z1 = e[14];
+        }
+        add((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, (x1 - x0) / 2 + BONE_PAD, (y1 - y0) / 2 + BONE_PAD, (z1 - z0) / 2 + BONE_PAD);
+        continue;
+      }
+      const g = o.geometry, pa = g?.attributes?.position;
+      if (!pa) { cur.full = true; break; }
+      if (!g.boundingSphere || g.userData.__bsVersion !== pa.version) { g.computeBoundingSphere(); g.userData.__bsVersion = pa.version; }
+      if (o.isInstancedMesh) {
+        // one sphere per instance: crowds rewrite their instances every frame
+        const im = o.instanceMatrix.array, gs = g.boundingSphere, n = Math.min(o.count, im.length / 16);
+        if (n > 512) { cur.full = true; break; }
+        for (let j = 0; j < n && !cur.full; j++) {
+          const k = j * 16;
+          // Unused crowd and vehicle slots have zero-scale matrices and cast no shadow.
+          if (Math.hypot(im[k], im[k + 1], im[k + 2]) === 0
+            || Math.hypot(im[k + 4], im[k + 5], im[k + 6]) === 0
+            || Math.hypot(im[k + 8], im[k + 9], im[k + 10]) === 0) continue;
+          _m.fromArray(im, k).premultiply(o.matrixWorld);
+          _s.copy(gs).applyMatrix4(_m);
+          const rad = _s.radius * INSTANCE_RADIUS_SCALE;
+          add(_s.center.x, _s.center.y, _s.center.z, rad, rad, rad);
+        }
+        continue;
+      }
+      _s.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+      add(_s.center.x, _s.center.y, _s.center.z, _s.radius, _s.radius, _s.radius);
+    }
+    // mostly covered anyway: one full copy is cheaper than many blits
+    if (!cur.full) {
+      let area = 0;
+      for (let i = 0; i < cur.n; i++) { const k = i * 4; area += (cur.r[k + 2] - cur.r[k]) * (cur.r[k + 3] - cur.r[k + 1]); }
+      if (area > W * H * 0.5) cur.full = true;
+    }
+    // swap: this frame's rectangles are next frame's restore region
+    const t = this.dirty; this.dirty = cur; this.cur = t;
   }
 
   setCast(list, on) {
@@ -153,7 +276,7 @@ export class ShadowCache {
           const m = t.m;
           for (let i = 0; i < 16; i++) if (m[i] !== Math.fround(e[i])) { m.set(e); t.moved = frame; break; }
         }
-        if (frame - t.moved < STILL_FRAMES || o.isSkinnedMesh) dyn.push(o);
+        if (frame - t.moved < STILL_FRAMES || o.isSkinnedMesh || o.userData.shadowDynamic) dyn.push(o); // shadowDynamic: instanced crowds (src/game/life) rewrite their instances every frame
         else {
           sta.push(o);
           const g = o.geometry;
