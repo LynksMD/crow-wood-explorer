@@ -1,18 +1,27 @@
 import { Character } from './Character.js';
+import { normaliseStats, validateCharacters } from './stats.js';
 
 const BASE = `${import.meta.env.BASE_URL}characters/`;
 
 /**
- * Reads public/characters/characters.json — the one file you edit to add people.
- * Photo paths are relative to public/characters/.
+ * Reads public/characters/characters.json — the one file you edit to add people
+ * (see docs/characters.md). Photo, portrait and model paths are relative to public/characters/.
  */
 export class CharacterLibrary {
   constructor(data) {
     this.data = data;
+    const url = (p) => (p ? (/^(https?:|data:|\/)/.test(p) ? p : BASE + p) : null);
+    // photo / portrait / model paths are relative to public/characters/
     this.defs = (data.characters || []).map((c) => ({
       ...c,
-      photo: c.photo ? (/^(https?:|data:|\/)/.test(c.photo) ? c.photo : BASE + c.photo) : null,
+      photo: url(c.photo),
+      portrait: url(c.portrait),
+      model: url(c.model),
+      stats: normaliseStats(c.stats),
     }));
+    const { errors, warnings } = validateCharacters(data);
+    for (const e of errors) console.error(`[characters] ${e}`);
+    for (const w of warnings) console.info(`[characters] ${w}`);
     if (!this.defs.length) this.defs.push({ id: 'explorer', name: 'Explorer', style: 'standee' });
   }
 

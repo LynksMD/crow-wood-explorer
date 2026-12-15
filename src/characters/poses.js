@@ -1,0 +1,147 @@
+/**
+ * Riding poses for play equipment (swings, see-saw, slide, monkey bars, skateboard…).
+ *
+ * Call applyPose() right after character.update() while someone is on a piece of equipment,
+ * and resetPose() once when they get off. The pose turns the character's root object (yaw
+ * `facing`, then `pitch` forwards/back and `roll` sideways, about the anchor point the
+ * equipment puts it at) and bends the limbs:
+ *
+ *   Sit    hips at the anchor, thighs forward; hands up on the chains ('chains'), on
+ *          handles in front ('handles') or in the lap ('lap')
+ *   Slide  sitting, leaning back, arms out
+ *   Hang   arms straight up (monkey bars); the anchor is the feet, dangling
+ *   Climb  hands and feet working up a ladder or net
+ *   Crawl  on hands and knees (through the porthole panel)
+ *   Push   arms straight out in front (Lano pushing a swing or the roundabout)
+ *   Pull   leaning back, arms out, front foot braced (hauling a driver out of a car)
+ *   Jiggle rattling a car door handle (breaking in)
+ *   Skate  side-on on a board, knees bent, arms out
+ *
+ * The cartoon and photo-head styles are posed limb by limb here. A rigged model (character.rig)
+ * plays the matching clip (model.js poseClip(): Climb → the Ladder loop, Hang while moving →
+ * Bars; see docs/characters.md), falling back to the nearest clip it has. A photo cut-out
+ * (standee) sinks to seat height, lies down to crawl and rocks as it climbs.
+ */
+
+const SEATED = new Set(['Sit', 'Slide']);
+
+/** Height of the monkey bars, and where a hanging character's feet end up below them (BarsRide). */
+export const BAR = 2.2;
+export const hangFeet = (height = 1.75) => Math.max(0.3, BAR - 1.2 * height);
+
+// A rigged model is authored standing on y = 0. Its file says where the seat and the hands are in each
+// pose (root extras crow.poses: Sit/Slide { seat }, Hang { grip }, model units), so the model can be
+// dropped onto the seat or hung from the bar exactly. A model without them gets a guess.
+function rigOffset(character, pose, hip) {
+  const rig = character.rig;
+  if (!rig.actions?.[pose] || !(SEATED.has(pose) || pose === 'Hang')) return 0;
+  const meta = rig.model?.meta?.poses?.[pose];
+  const scale = (character.def?.height || 1.75) / (rig.model?.height || 1.75);
+  if (pose === 'Hang') return meta?.grip ? BAR - meta.grip * scale - hangFeet(character.def?.height) : 0;
+  return meta?.seat ? -meta.seat * scale : 0.06 - hip * 0.92;
+}
+
+export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t = 0, hands = 'chains', moving = 0 } = {}) {
+  const root = character.object;
+  if (!pose) return resetPose(character);
+  const s = (character.def?.height || 1.75) / 1.75;
+  const hip = 0.8 * s;
+  character.posed = true;
+
+  if (character.card) {
+    // a flat cut-out can't bend: it sinks to the seat and leans a little with the seat
+    root.rotation.set(pitch * 0.4, 0, 0, 'YXZ');
+    character.visual.position.y = SEATED.has(pose) ? 0.08 - hip * 0.95 : pose === 'Crawl' ? -0.35 * s : 0;
+    character.visual.scale.y = pose === 'Crawl' ? 0.6 : 1;
+    const rock = pose === 'Climb' || pose === 'Crawl' ? 0.12 : pose === 'Jiggle' || pose === 'Pull' ? 0.06 : 0;
+    character.visual.rotation.z = rock * Math.sin(t * (pose === 'Jiggle' ? 18 : 6));
+    return;
+  }
+
+  // a model with its own Crawl clip is already on hands and knees: no tipping it forward
+  root.rotation.set(pose === 'Crawl' && character.rig?.actions?.Crawl ? 0 : pitch, facing, roll, 'YXZ');
+  if (character.rig) {
+    character.rig.object.rotation.y = 0;
+    // a model with a matching clip is authored standing on y = 0: drop its hips onto the seat
+    character.rig.object.position.y = rigOffset(character, pose, hip);
+    return;
+  }
+  const body = character.body;
+  if (!body) return;
+  const [legL, legR] = character.legs, [armL, armR] = character.arms;
+  const oldY = body.position.y;
+  body.rotation.order = 'YXZ';
+  body.rotation.set(0, 0, 0);
+  body.position.set(0, 0, 0);
+  for (const l of [legL, legR, armL, armR]) l.rotation.set(0, 0, 0);
+  const w = Math.sin(t * 7);
+
+  switch (pose) {
+    case 'Sit':
+      body.position.y = 0.06 - hip;
+      legL.rotation.x = legR.rotation.x = 1.45;
+      if (hands === 'chains') { armL.rotation.set(2.75, 0, 0.18); armR.rotation.set(2.75, 0, -0.18); }
+      else if (hands === 'handles') { armL.rotation.x = armR.rotation.x = 1.25; }
+      else { armL.rotation.x = armR.rotation.x = 0.55; }
+      break;
+    case 'Slide':
+      body.position.y = 0.06 - hip;
+      body.rotation.x = 0.35;
+      legL.rotation.x = legR.rotation.x = 1.3;
+      armL.rotation.z = -1.1; armR.rotation.z = 1.1;
+      break;
+    case 'Hang':
+      armL.rotation.set(Math.PI - 0.05, 0, 0.12); armR.rotation.set(Math.PI - 0.05, 0, -0.12);
+      if (moving) { armL.rotation.x += w * 0.25; armR.rotation.x -= w * 0.25; }
+      legL.rotation.x = 0.15 + Math.sin(t * 3.1) * 0.18;
+      legR.rotation.x = 0.1 - Math.sin(t * 3.1) * 0.18;
+      break;
+    case 'Climb':
+      armL.rotation.x = 2.5 + w * 0.45; armR.rotation.x = 2.5 - w * 0.45;
+      legL.rotation.x = 0.55 - w * 0.4; legR.rotation.x = 0.55 + w * 0.4;
+      body.rotation.x = -0.12;
+      break;
+    case 'Crawl':
+      body.position.y = -0.05;
+      armL.rotation.x = 1.25 + w * 0.3; armR.rotation.x = 1.25 - w * 0.3;
+      legL.rotation.x = -0.25 - w * 0.25; legR.rotation.x = -0.25 + w * 0.25;
+      break;
+    case 'Push':
+      body.rotation.x = -0.18;
+      armL.rotation.x = armR.rotation.x = 1.45;
+      legL.rotation.x = 0.35; legR.rotation.x = -0.35;
+      break;
+    case 'Pull':
+      body.rotation.x = 0.22 + Math.max(0, w) * 0.08; // leaning back, yanking
+      armL.rotation.x = armR.rotation.x = 1.2 - Math.max(0, w) * 0.2;
+      legL.rotation.x = 0.45; legR.rotation.x = -0.3;
+      break;
+    case 'Jiggle':
+      body.rotation.x = -0.1;
+      armR.rotation.set(1.2, 0, Math.sin(t * 18) * 0.2); // on the door handle, rattling it
+      armL.rotation.set(2.2, 0, 0.3); // the other hand on the roof
+      break;
+    case 'Skate':
+      body.rotation.y = Math.PI / 2; // side-on to the way the board rolls
+      body.position.y = -0.07 * s;
+      legL.rotation.set(0.25, 0, -0.22); legR.rotation.set(-0.25, 0, 0.22);
+      armL.rotation.set(0.1 + roll * 0.5, 0, -1.05); armR.rotation.set(0.1 - roll * 0.5, 0, 1.05);
+      break;
+    default:
+  }
+  if (character.face) character.face.position.y += body.position.y - oldY;
+}
+
+/** Back to a normal standing character (the walk cycle takes over again). */
+export function resetPose(character) {
+  if (!character?.posed) return;
+  character.posed = false;
+  character.object.rotation.set(0, 0, 0);
+  if (character.visual) { character.visual.position.y = 0; character.visual.scale.y = 1; }
+  if (character.rig) character.rig.object.position.y = 0;
+  if (character.body) {
+    character.body.rotation.x = character.body.rotation.z = 0;
+    character.body.position.set(0, 0, 0);
+    for (const l of [...(character.legs || []), ...(character.arms || [])]) l.rotation.set(0, 0, 0);
+  }
+}

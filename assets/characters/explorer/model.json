@@ -1,0 +1,28 @@
+{
+  "id": "explorer",
+  "name": "Explorer",
+  "height": 1.75,
+  "build": "average",
+  "headScale": 1.0,
+  "look": {
+    "skin": "#e8b896",
+    "eyes": "#5b4636",
+    "brows": "#4a3020",
+    "hair": { "style": "short", "color": "#5a3a24", "volume": 1.0 },
+    "beard": null,
+    "glasses": null,
+    "hat": null,
+    "outfit": {
+      "top": "hoodie",
+      "jacket": "#e4572e",
+      "shirt": "#f2efe8",
+      "badge": null,
+      "legs": "trousers",
+      "trousers": "#3b5b8c",
+      "footwear": "trainers",
+      "shoes": "#f2f2f2",
+      "soles": "#d9d9d6"
+    }
+  },
+  "notes": "Generic default player: orange-red hoodie, jeans, white trainers, short brown hair."
+}

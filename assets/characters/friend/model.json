@@ -1,0 +1,28 @@
+{
+  "id": "friend",
+  "name": "Lano",
+  "height": 1.85,
+  "build": "average",
+  "headScale": 1.0,
+  "look": {
+    "skin": "#efc6ab",
+    "eyes": "#7590a0",
+    "brows": "#5a3a26",
+    "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0 },
+    "beard": null,
+    "glasses": { "color": "#2c2c31", "shape": "square" },
+    "hat": null,
+    "outfit": {
+      "top": "blazer",
+      "jacket": "#1f2438",
+      "shirt": "#a9cbee",
+      "tie": "#7e1f2e",
+      "badge": "#8a2432",
+      "legs": "trousers",
+      "trousers": "#2d2f33",
+      "footwear": "shoes",
+      "shoes": "#18181a"
+    }
+  },
+  "notes": "Translated from his cartoon look in public/characters/characters.json: curly brown hair, dark rectangular glasses, navy school-style blazer with a crest, light-blue shirt, maroon tie, grey trousers, black shoes."
+}

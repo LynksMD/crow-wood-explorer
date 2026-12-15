@@ -4,6 +4,17 @@
     {
       "id": "explorer",
       "name": "Explorer",
+      "tagline": "New to the area",
+      "bio": "Just moved in round the corner and wants to see every bit of the park. Good at nothing in particular, bad at nothing either.",
+      "stats": {
+        "pace": 6,
+        "stamina": 6,
+        "hops": 6,
+        "touch": 6,
+        "power": 6
+      },
+      "portrait": "explorer/portrait.png",
+      "model": "explorer/model.glb",
       "photo": null,
       "style": "standee",
       "height": 1.75,
@@ -12,6 +23,17 @@
     {
       "id": "friend",
       "name": "Lano",
+      "tagline": "Once Bounce regular",
+      "bio": "Always in the cage with a ball. Not the quickest, but the first touch is silk and the ball never drops.",
+      "stats": {
+        "pace": 5,
+        "stamina": 6,
+        "hops": 5,
+        "touch": 8,
+        "power": 6
+      },
+      "portrait": "friend/portrait.png",
+      "model": "friend/model.glb",
       "photo": null,
       "style": "cartoon",
       "height": 1.85,
