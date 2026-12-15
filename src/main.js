@@ -66,11 +66,33 @@ async function main() {
   const atmosphere = new Atmosphere(scene, renderer);
 
   const projection = new Projection(config.center.lat, config.center.lon);
-  // The surface textures (13 MB) keep downloading while the world is built from the map: their
+  // The surface textures (7 MB) keep downloading while the world is built from the map: their
   // texture objects exist already, and the images only have to be in before the first render.
   const textures = new TextureLibrary(renderer);
   let texturesDone = 0;
   const texturesReady = textures.load((p) => { texturesDone = p; });
+
+  // The menu works straight away (it only needs characters.json): pick a mode and a character
+  // while the park is built behind it. "Play" pressed early starts the moment it's ready.
+  const library = await libraryReady;
+  const CHAR_KEY = 'explorer.character';
+  let savedChar = null;
+  try { savedChar = localStorage.getItem(CHAR_KEY); } catch { /* private mode */ }
+  let playerCharId = library.playable.some((d) => d.id === savedChar) ? savedChar : library.playerId;
+  const menu = new Menu({ library, getCharacterId: () => playerCharId });
+  let pendingPick = null; // a pick made before the park was ready
+  menu.onPick = (pick) => { pendingPick = pick; menu.setWaiting(true); };
+  menu.setBuilding(true);
+  menu.open('modes');
+  await menu.ready();
+  const invited = normaliseCode(new URLSearchParams(location.search).get('room'));
+  if (invited) {
+    // an invite link: pick a character, then the lobby form is filled in
+    menu.showCharacters('online', `You've been invited to lobby ${invited}. Pick who you'll play as, then join.`);
+    document.getElementById('online-code').value = invited;
+    document.getElementById('online-status').textContent = `You've been invited to lobby ${invited}. Enter your name and press Join.`;
+  }
+
   const osm = await mapReady;
   const world = await new World({
     config, projection, osm, textures,
@@ -81,16 +103,11 @@ async function main() {
   if (world.gates) scene.add(world.gates.group);
 
   hud.setLoading('Getting characters ready', 0.9);
-  const library = await libraryReady;
   const characterCache = new Map();
   const getCharacter = async (id) => {
     if (!characterCache.has(id)) characterCache.set(id, await library.create(id));
     return characterCache.get(id);
   };
-  const CHAR_KEY = 'explorer.character';
-  let savedChar = null;
-  try { savedChar = localStorage.getItem(CHAR_KEY); } catch { /* private mode */ }
-  let playerCharId = library.playable.some((d) => d.id === savedChar) ? savedChar : library.playerId;
   const player = new Player({ world, character: await getCharacter(playerCharId) });
   scene.add(player.object);
   const spawn = config.spawn ? projection.toLocal(config.spawn.lat, config.spawn.lon) : { x: 0, z: 0 };
@@ -229,8 +246,8 @@ async function main() {
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
-  // --- menus: pick a mode (Free Roam / Story Mode / Online), then a character (src/ui/Menu.js)
-  const menu = new Menu({ library, getCharacterId: () => playerCharId });
+  // --- menus: pick a mode (Free Roam / Story Mode / Online), then a character (src/ui/Menu.js;
+  // made at the start of main(), so it works while the park is built)
   // Sound: ambience by zone, footsteps, other players' cars, menu music + clicks; N mutes (src/audio)
   const sound = new Soundscape({ world, player, camera, weather, online, npcs, vehicles, interiors, menu, hud, input });
   mountSoundSettings();
@@ -257,12 +274,13 @@ async function main() {
   };
   document.getElementById('char-switch').addEventListener('click', (e) => { e.currentTarget.blur(); openCharacterPicker(); });
   menu.onResume = () => { if (started) startPlaying(); };
-  menu.onPick = async ({ mode: m, characterId }) => {
+  const handlePick = async ({ mode: m, characterId }) => {
     await useCharacter(characterId);
     if (m === 'online') return showOnlinePanel(true); // the lobby form (or, already in one: back / leave)
     if (m === 'freeroam' && online.active) { online.leave(); hud.toast('You left the lobby.'); }
     startPlaying(m === 'switch' ? mode : m);
   };
+  menu.onPick = handlePick;
 
   // Online: create a lobby or join one with a code / invite link (?room=CROW-XXXXX)
   const $ = (id) => document.getElementById(id);
@@ -307,7 +325,6 @@ async function main() {
   $('btn-join').addEventListener('click', joinFromForm);
   $('online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinFromForm(); });
   $('online-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') ($('online-code').value ? joinFromForm() : online.create($('online-name').value.trim() || 'Player')); });
-  const invited = normaliseCode(new URLSearchParams(location.search).get('room'));
 
   // Chat (online): T to type, Enter to send
   const chat = $('chat');
@@ -322,14 +339,13 @@ async function main() {
   document.getElementById('btn-menu').addEventListener('click', (e) => { e.currentTarget.blur(); setMenu(true); });
 
   hud.setLoading('Ready', 1);
-  setMenu(true);
-  await menu.ready();
-  if (invited) {
-    // an invite link: pick a character, then the lobby form is filled in
-    menu.showCharacters('online', `You've been invited to lobby ${invited}. Pick who you'll play as, then join.`);
-    $('online-code').value = invited;
-    onlineStatus(`You've been invited to lobby ${invited}. Enter your name and press Join.`);
-  }
+  // The menu has been open all along (on whatever screen you're on); now the park is behind it.
+  follow.setAttract(!started);
+  input.enabled = false;
+  input.pressed.clear();
+  player.frozen = true;
+  menu.setBuilding(false);
+  if (pendingPick) handlePick(pendingPick); // "Play" was pressed while it was building
 
   // Expose for tinkering in the browser console.
   /**
@@ -341,7 +357,7 @@ async function main() {
     for (const npc of npcs) {
       const q = npc.object.position;
       const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
-      if (d >= MIN || d < 1e-4 || !npc.object.visible) continue;
+      if (d >= MIN || d < 1e-4 || !npc.object.visible || npc.down) continue; // (lying down: step over them)
       const ux = dx / d, uz = dz / d, half = (MIN - d) / 2;
       let moved = 0;
       // a match or a ride holds them where the game puts them; walking (even led by the buddy script) they give way
@@ -433,7 +449,7 @@ async function main() {
     for (const npc of npcs) {
       npc.update(dt, camera, player);
       const d = npc.object.position.distanceTo(player.position);
-      if (!npc.controlled && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
+      if (!npc.controlled && !npc.down && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
     }
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });

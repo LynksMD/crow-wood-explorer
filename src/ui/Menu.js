@@ -57,7 +57,24 @@ export class Menu {
     return this.el.dataset.step;
   }
 
-  /** The world is built: enable the buttons and fill in the character grid. */
+  /**
+   * While the park is still being built behind it the menu already works: a slim progress bar
+   * shows, and a mode + character picked in the meantime waits (setWaiting) until it's ready.
+   */
+  setBuilding(on) {
+    this.building = on;
+    this.el.classList.toggle('building', on);
+    if (!on) this.setWaiting(false);
+  }
+
+  /** "Play" was pressed before the park was ready: say so, and don't take another press. */
+  setWaiting(on) {
+    this.waiting = on;
+    this.$('btn-pick').disabled = on;
+    if (on) this.$('btn-pick-sub').textContent = 'Starting as soon as the park is built…';
+  }
+
+  /** Characters are known: enable the buttons and fill in the character grid. */
   async ready() {
     this.el.classList.remove('loading');
     this.el.classList.add('ready');
@@ -194,7 +211,7 @@ export class Menu {
   }
 
   pick() {
-    if (!this.selected) return;
+    if (!this.selected || this.waiting) return;
     this.onPick({ mode: this.mode, characterId: this.selected });
   }
 
