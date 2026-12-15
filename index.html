@@ -160,6 +160,20 @@
     </div>
     <div id="hs-blind" hidden aria-live="assertive"><div class="hs-blind-title">Eyes shut!</div><div class="hs-blind-count"></div><div class="hs-blind-sub"></div></div>
 
+    <!-- 20p John (src/game/John.js): his cutscene, and the name and anger meter over his head -->
+    <div id="john-scene" role="dialog" aria-label="20p John" hidden>
+      <div class="john-talk panel" aria-live="polite">
+        <strong></strong>
+        <p></p>
+        <div class="john-picks">
+          <button type="button" data-pick="0"><kbd class="on-keys">1</kbd><span></span></button>
+          <button type="button" data-pick="1"><kbd class="on-keys">2</kbd><span></span></button>
+          <button type="button" data-pick="2"><kbd class="on-keys">3</kbd><span></span></button>
+        </div>
+      </div>
+    </div>
+    <div id="john-plate" hidden><q></q><b>20p John</b><div class="john-meter"><i></i></div></div>
+
     <!-- Top-left: where am I -->
     <div id="place" class="panel">
       <div id="place-name"></div>

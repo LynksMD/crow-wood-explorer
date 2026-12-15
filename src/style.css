@@ -650,3 +650,27 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 
 /* "?" / "!" / 📞 over someone who's noticed you */
 .label-alert { color: #ffd54a; font-size: 24px; font-weight: 900; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
+
+/* 20p John (src/game/John.js): the cutscene (everything else on the screen goes), and the plate over his head */
+body.in-cutscene > :not(#app, #menu, #help, #john-scene, #john-plate) { visibility: hidden; }
+#john-scene { position: fixed; inset: 0; z-index: 21; pointer-events: none; }
+#john-scene[hidden], #john-plate[hidden] { display: none; }
+#john-scene::before, #john-scene::after { content: ''; position: absolute; left: 0; right: 0; height: 7vh; background: #000; }
+#john-scene::before { top: 0; }
+#john-scene::after { bottom: 0; }
+.john-talk { position: absolute; left: 50%; bottom: calc(7vh + 12px); transform: translateX(-50%); width: min(620px, calc(100vw - 24px)); padding: 12px 16px; pointer-events: auto; }
+.john-talk strong { color: var(--accent); font-size: 13px; }
+.john-talk p { margin: 2px 0 0; font-size: 18px; line-height: 1.35; }
+.john-picks { display: grid; gap: 6px; }
+.john-picks button { margin-top: 4px; padding: 9px 12px; font-size: 14px; text-align: left; }
+.john-picks button + button { margin-top: 0; }
+.john-picks button:first-child { margin-top: 10px; }
+.john-picks button[hidden] { display: none; }
+.john-picks kbd { margin-right: 9px; }
+#john-plate { position: fixed; left: 0; top: 0; z-index: 22; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; font-size: 12px; white-space: nowrap; }
+#john-plate q { quotes: none; font-weight: 700; background: rgba(20, 26, 22, 0.8); padding: 3px 9px; border-radius: 10px; }
+#john-plate q:empty { display: none; }
+#john-plate b { background: rgba(20, 26, 22, 0.7); padding: 2px 8px; border-radius: 10px; }
+/* green to red; the dark part on the right is what's still to go */
+.john-meter { position: relative; width: 92px; height: 10px; border-radius: 5px; overflow: hidden; border: 1.5px solid rgba(0, 0, 0, 0.65); background: linear-gradient(90deg, #39c24a, #e8d533 50%, #e02b20); }
+.john-meter i { position: absolute; inset: 0 0 0 auto; width: 100%; background: rgba(18, 22, 20, 0.88); }

@@ -36,6 +36,7 @@ import { Pcsos } from './game/story/Pcso.js';
 import { Story } from './game/story/Story.js';
 import { STORY_ON } from './game/story/enabled.js';
 import { HideSeek } from './game/hide/HideSeek.js';
+import { John } from './game/John.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
 
@@ -49,6 +50,7 @@ let lobbyGames = null; // games for everyone in an online lobby (src/game/lobby)
 let pavilion = null; // the pavilion roof you can climb onto (src/game/story)
 let pcsos = null; // whoever sees you up there, and the PCSOs they ring
 let hideSeek = null; // hide and seek with Lano in free roam (src/game/hide)
+let john = null; // 20p John, after your change (src/game/John.js)
 
 async function loadMapData() {
   hud.setLoading('Downloading map data', 0.02);
@@ -277,6 +279,9 @@ async function main() {
   await night.init();
   online.dayNight = night; // (one clock for a lobby; the keeper from the host's game)
   document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.wait(); });
+  // 20p John wanders the park in every mode, asking for change; online, everyone has their own
+  john = new John({ world, scene, player, follow, camera, pcsos });
+  await john.load();
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
@@ -415,7 +420,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, john, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -425,6 +430,7 @@ async function main() {
     const realDt = timer.getDelta();
     const dt = Math.min(realDt, 0.05);
     perf.update(realDt);
+    if (!menu.isOpen) john.grabKeys(input); // in his cutscene, 1/2/3 answer him and nothing else does
 
     if (input.wasPressed('KeyM')) minimap.toggle();
     if (input.wasPressed('KeyH')) hud.toggleHelp();
@@ -490,6 +496,13 @@ async function main() {
       vehicles.shoveBins(player.position); // you push a wheelie bin along; it doesn't stop you dead
       shovePeople();
     }
+    john.update(dt, {
+      // (on foot, with nothing else on: he waits until you're free)
+      ready: !driving && !vehicles.active && !play.riding && !interiors.inside && !interiors.busy && !football.inMatch && !hideSeek.active
+        && !lobbyGames.playing && !onboarding.intro && !story.busy && !pavilion.busy && !pcsos.wanted && !pcsos.held
+        && !night.chasingMe() && !(night.active && night.inBush),
+      paused: menu.isOpen,
+    });
     follow.update(dt, player, input);
     // after the cars and the player have moved (it shunts traffic you ram); inside a shop the
     // street centres on its door
@@ -617,6 +630,7 @@ async function main() {
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
     const shownNpcs = npcLabels.filter((l) => l.npc.object.visible); // (Lano hiding in a den: no name giving him away)
     hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels(), ...pcsos.labels(), ...story.labels()], camera, player.position);
+    john.updatePlate(dt, menu.isOpen || !!interiors.inside);
 
     weather.update(dt, camera);
     sound.update(dt);
