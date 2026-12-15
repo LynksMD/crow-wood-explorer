@@ -8,6 +8,24 @@ import { pointInRing } from './osm.js';
 export const CLIMB_MAX = 2.0;
 export const canClimb = (kind, h) => kind !== 'hedge' && h <= CLIMB_MAX;
 
+/**
+ * What a circle is (circle.kind), heaviest first: a mover passes through the kinds it outweighs
+ * and shoves them itself (resolve's `ignore`). No kind: a fixed thing (post, trunk, bollard).
+ *   car     parked, loose or traffic cars and vans (~1–1.6 t): shoved by cars, never by people
+ *   npc     people simulated here (the characters you can talk to, pedestrians near you): people
+ *           shove each other evenly (main.js shovePeople, Life.pushWalkersOffPlayer)
+ *   person  other players online (moved by their own game, so a wall here)
+ *   bin     wheelie bins (~15 kg, on wheels): shoved by people, knocked flying by cars
+ * Relative masses for sharing a push: MASS.
+ */
+export const MASS = { car: 1, van: 1.6, npc: 0.075, person: 0.075, dog: 0.025, bin: 0.015, ball: 0.0004 };
+/** What someone on foot passes through and shoves instead: bins, and people simulated here (npc). */
+export const PERSON_SHOVES = { bin: true, npc: true };
+/** What a car passes through (and shoves or knocks over itself): everything lighter than a car. */
+export const CAR_IGNORES = { npc: true, person: true, bin: true };
+/** …and also other cars, when car-against-car is settled by mass instead (vehicleSim carContact). */
+export const CAR_IGNORES_CARS = { npc: true, person: true, bin: true, car: true };
+
 export class CollisionWorld {
   constructor(cellSize = 16) {
     this.cell = cellSize;
@@ -108,9 +126,12 @@ export class CollisionWorld {
     return hit;
   }
 
-  /** A circle that can move (update its x/z directly); set `disabled` to ignore it temporarily. */
-  addDynamicCircle(x, z, r) {
-    const c = { x, z, r, disabled: false };
+  /**
+   * A circle that can move (update its x/z directly); set `disabled` to ignore it temporarily.
+   * kind (see KINDS): what it is, so heavier things can pass through and shove it instead.
+   */
+  addDynamicCircle(x, z, r, { kind = null } = {}) {
+    const c = { x, z, r, disabled: false, kind };
     this.dynamic.push(c);
     return c;
   }
@@ -123,9 +144,10 @@ export class CollisionWorld {
 
   /**
    * Pushes a circle at (x, z) with radius r out of any overlapping walls/circles.
-   * Returns the corrected position.
+   * Returns the corrected position. ignore: { kind: true } for the kinds of circle (KINDS) the
+   * mover is heavy enough to shove rather than be stopped by (it then shoves them itself).
    */
-  resolve(x, z, r) {
+  resolve(x, z, r, ignore = null) {
     for (let iter = 0; iter < 3; iter++) {
       let moved = false;
       const seen = new Set();
@@ -151,7 +173,7 @@ export class CollisionWorld {
           }
         }
         for (const c of b.circles) {
-          if (seen.has(c) || c.disabled) continue;
+          if (seen.has(c) || c.disabled || (ignore && c.kind && ignore[c.kind])) continue;
           seen.add(c);
           const ox = x - c.x, oz = z - c.z;
           const rr = r + c.r;
@@ -165,7 +187,7 @@ export class CollisionWorld {
         }
       });
       for (const c of this.dynamic) {
-        if (c.disabled) continue;
+        if (c.disabled || (ignore && c.kind && ignore[c.kind])) continue;
         const ox = x - c.x, oz = z - c.z;
         const rr = r + c.r;
         const d2 = ox * ox + oz * oz;
@@ -210,13 +232,13 @@ export class CollisionWorld {
    * True if a small sphere (radius pad) at (x, y, z) would intersect a building, tree trunk or
    * tall prop. Used by the camera so it never ends up inside scenery.
    */
-  blocksCamera(x, y, z, pad = 0.3) {
+  blocksCamera(x, y, z, pad = 0.3, minR = 0) {
     if (this.insideBuilding(x, z, y - pad)) return true;
     for (const [ox, oz] of [[pad, 0], [-pad, 0], [0, pad], [0, -pad]]) if (this.insideBuilding(x + ox, z + oz, y - pad)) return true;
     const b = this.bucket(Math.floor(x / this.cell), Math.floor(z / this.cell), false);
     if (b) {
       for (const c of b.circles) {
-        if (y - pad > c.height) continue;
+        if (c.disabled || y - pad > c.height || c.r < minR) continue;
         const rr = c.r + pad;
         if ((x - c.x) ** 2 + (z - c.z) ** 2 < rr * rr) return true;
       }
