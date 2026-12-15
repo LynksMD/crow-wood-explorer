@@ -12,7 +12,7 @@ The immediate priority is a **stable, playable Online Mode**. Everything below i
 |---|---|
 | **Technology** | Static web app: Vite 8, three.js 0.187, `postprocessing` + N8AO (ambient occlusion), no framework. Builds to plain files (`npm run build` → `dist/`). Online lobby: `server/` (Node `ws` locally, Cloudflare Worker + Durable Objects for hosting). Landmark props modelled in Blender (`tools/blender/`, GLB in `public/models/`). |
 | **World data** | OpenStreetMap extract (`public/data/map.osm.json`) for a ~1.1 km square centred on the park, plus hand-placed corrections and landmarks in `location.config.json`. The whole 3D world (≈2,000 buildings, roads, gardens, park kit, trees) is generated in the browser at load (≈5–10 s on an M4 MacBook). |
-| **Modes** | Main menu on load: **Free Roam** (playable) and **Story Mode** (marked *Coming soon*, not selectable). `Esc` / **Menu** button returns to the menu. |
+| **Modes** | Main menu on load: pick a mode (**Free Roam**, **Story Mode** *Coming soon*, **Online**), then a character on the character screen (3D preview, bio, five stats that change movement and football). `Esc` / **Menu** returns to the menu, `C` to the character screen. Characters can be rigged Blender models (see [`characters.md`](characters.md)). |
 | **Controls** | `WASD`/arrows walk, `Shift` run, `Space` jump (next to a low fence: climb over it), mouse drag or `Q`/`E` look, wheel zoom, `F`/`Enter` kick the ball, open a gate or talk, `T` chat online, `B` Once Bounce (in a match: `F` keepy-uppy, `Space` return, `A`/`D` aim), `R` restart match / return ball, `M` map, `C` switch character, `G` graphics quality, `H` help, `` ` `` FPS readout, `Esc` menu. Touch joystick plus contextual Jump/Climb, Kick/Open/Talk, Once Bounce and Reset buttons on touch screens. |
 | **Movement** | `src/player/Player.js`: kinematic character, camera-relative, walk 4.2 m/s, run 8.5 m/s, jump ≈0.75 m, sub-stepped collision so it can't tunnel; climbs fences up to 2 m (not hedges) only when there's a free landing spot. Third-person follow camera that stays out of buildings. |
 | **Map boundary** | The wider streets are kept (your call). The playable area is the generated square; collision clamps you to it. Rear-garden fences now follow the real park boundary. |
@@ -139,7 +139,7 @@ Legend: **NOW** = build next; **LATER** = after Online Mode is stable.
 
 ### Phase 4 — Multiplayer correctness for shared activities  *(PARTLY BUILT)*
 
-**Status:** server-side speed and bounds checks with corrections, one map-travel teleport per 3 s, rate limits for every message type, kicks accepted only near the kicker's last position, ball host hand-over. Not built: Once Bounce between players (online it's single-player), latency compensation. The ball is host-simulated, not server-simulated (see §3).
+**Status:** server-side speed and bounds checks with corrections, one map-travel teleport per 3 s, rate limits for every message type, kicks accepted only near the kicker's last position, ball host hand-over. Once Bounce between players is built: the server runs the rules, keeps the score and turn order, and queues the rest, winner staying on (`server/games.js`). There are also lobby games: tag, a car race and cage football (see [`docs/online.md`](online.md#lobby-games)). Not built: latency compensation. The ball is host-simulated, not server-simulated (see §3).
 
 
 **Goal:** everyone sees the same football, the same Once Bounce score and consistent positions, with basic cheat resistance but no over-engineering.
@@ -171,7 +171,19 @@ Legend: **NOW** = build next; **LATER** = after Online Mode is stable.
 - A modified client sending teleports or super-speed is corrected by the server.
 - With 150 ms simulated latency, kicking still feels responsive and no point is scored differently on two screens.
 
-### Phase 5a — Enterable shops and pubs, more detailed exteriors  *(NEXT — part of your first version)*
+### Phase 5a — Enterable shops and pubs, more detailed exteriors  *(BUILT — single-player and online)*
+
+**Status (December 2026):** walk up to the door of a pub, a takeaway or a corner shop and press `F`: a short fade and you're inside; `F` at the door inside brings you back out on the pavement by the same door.
+
+- **Which doors:** every mapped pub / bar / social club, takeaway / café / restaurant and convenience-type shop on the map with a street front (the four named pubs, Cam Lee, Budgens, Morrisons Daily, Spar…), plus the Bancroft Road parade units marked `"enter"` in `location.config.json` (two pale-fascia units, guessed as a corner shop and a chippy because their fascias aren't legible, and KHL Domestics). The purple roller-shutter unit is marked `"shut"` and says so. Hairdressers, the bookies, pharmacies and so on stay shut. 20 doors in all (19 open). There's one room per kind, so restaurants and cafés (Saffron, Ireland's deli) use the chippy room, and Aldi and Waterfields (a bakery) the corner shop.
+- **Exteriors** (`src/world/shopfronts.js`): door surrounds, glazed or panelled door leaves, steps, sills over the stall risers, mullions and transoms, A-boards on the pavement, an "open" light in takeaway windows; pubs get a hanging sign with their mapped name on both faces, carriage lanterns, hanging baskets and picnic benches where the forecourt has room (solid). Procedural rather than Blender models for now: one merged mesh plus the shared sign atlas, so 2 draw calls for all of them.
+- **Interiors** (`src/game/interiors/rooms.js`): one original room per kind, built at start-up (compiled in the warm-up, so nothing loads or hitches on entry), placed past the map's east edge (x ≈ 600). Corner shop: aisles of packets, chillers, a freezer chest, the counter with the till and the gantry behind, a newspaper rack. Chippy: the red counter with a lit hot cabinet, fryer range and hood, a menu board, a bench, a drinks fridge, stools at a ledge. Pub: the bar with pumps, a mirror and bottles, bar stools, a fire, banquettes, tables, a pool table, a dartboard, a carpet. The building's name goes on a sign inside. Someone behind each counter (Raj, Bev, Mick); `F` at the counter buys something (chips and curry sauce, a can of pop, a pint of lemonade…).
+- **How it works** (`src/game/interiors/Interiors.js`): inside, the player and camera use the room's own collision (walls, counters, tables; the camera stays under the ceiling); the street is hidden from the renderer but keeps running (cars, the ball, other players); the sun is turned off and the sky fill turned warm, with the room's lamps baked into its vertex colours, so no lights are added and nothing recompiles. Grass/tree streaming, the minimap and the position readout stay on the door. Lano waits by the door if he was with you. Map travel takes you straight out.
+- **Online:** a new `in` message tells the lobby which building you're in; the server checks inside positions are in the rooms zone and that you come out near where you went in (else puts you back at that door), and refuses it during a lobby game that holds you in place. Others see you only if they're in the same building; from the street your name hangs by the door, "(inside)".
+- **Tests:** `npm test` (lobby rules for `in`), `tools/perf/shoptest.mjs` (real key presses in headless Chrome: a door of each kind, in, walk, buy, camera stays in the room, out by the same door, a shut unit stays shut).
+- **Not built yet:** Blender models for the exteriors; NPC customers; sitting on the pub seats; playing pool or darts.
+
+The original plan follows.
 
 **Goal:** walk into the shop parade units and the pub; their outsides read as real shopfronts.
 
@@ -180,7 +192,19 @@ Legend: **NOW** = build next; **LATER** = after Online Mode is stable.
 - **Online:** players inside a building are shown as "inside" to others; the server tracks which space each player is in.
 - **Risks:** draw calls and memory for interiors (load on demand, unload on exit); reference photos for interiors don't exist, so they are generic and original.
 
-### Phase 5b — Vehicles: driving and taking cars  *(NEXT — part of your first version)*
+### Phase 5b — Vehicles: driving and taking cars  *(BUILT — single-player and online, without Rough play)*
+
+**Status (December 2026):** all 574 parked cars and 79 vans on the estate can be taken. Walk up to one and press `F`: a 1.3 s "jiggle the door" (about one in three set the alarm off), then you're in. `W`/`S` accelerate / brake then reverse, `A`/`D` steer, `Space` handbrake, `X` horn, `R` back onto the nearest road, `F` get out (below about 15 mph; the car rolls on without you). Speedo in mph. The camera pulls back, swings in behind the car and widens a little with speed.
+
+- **Physics** (`src/game/vehicleSim.js`, Node-tested): a two-axle tyre model (slip angles, weight transfer, friction circle) tuned for arcade fun: 0–60 in about 5 s, turn-in in under a quarter of a second, "smart" steering so full lock on a keyboard gives the most grip rather than a plough. A stability assist stops ordinary cornering spinning the car; a handbrake flick switches on "drift mode" for a moment, where the throttle keeps the tail out and a drift-angle limiter holds the slide at about 50° (less if you countersteer), so flick + `W` + steer carries ~17 m/s round a 90° junction. Less grip and more drag on grass; a 3-circle body against the collision grid in sub-steps (can't tunnel through a fence at top speed, even at 20 fps); hits bounce and turn the car, scraping along a wall swings it parallel. Cars can't climb onto raised platforms (terrace, café floor, skate ramps). Top speed about 80 mph for cars, 65 for vans.
+- **Feel and feedback** (playtest, December 2026: the first version was a slow boat with no feedback and nothing to do). Now: skid marks (black on tarmac, brown ruts on grass; a 2,400-quad ring buffer), tyre smoke / grass dust, sparks on hits and wall scrapes, brake and reversing lights (`src/game/carFx.js`, all precompiled at warm-up); parked cars you hit get shoved (they wake up as loose, still-locked cars, with momentum swapped, vans heavier); wheelie bins go flying and lie where they land (the 30 most recent; local only); the park's mounds launch you at speed (landing thump, dust, camera shake); drift points count up under the speedo and bank when the slide ends ("Drift 1,240 · new best!", best kept in localStorage; crashing loses it), plus "Air 0.8 s" pop-ups. In a car the camera looks partly along a slide and ignores lamp posts and thin trunks flashing past.
+- **Rendering:** a taken car's parked instance is hidden and it's redrawn as count-1 InstancedMeshes sharing the parked cars' geometry and materials, so no new shaders compile mid-game; wheels spin and steer, the body dips under braking and rolls in corners.
+- **After you get out:** the car stays where you left it, solid (people and the ball bump into it), unlocked (get straight back in). With nobody within 30 m for 2 minutes it goes back to its parking spot.
+- **Online** (deviation from the plan below, for the free-tier budget): the driver's own game simulates the car and sends it as their position (`st` with `m:'car', v:<car id>`, speed-checked at 40 m/s by the server); others draw it interpolated like a player. The server locks each car to one driver (a second gets `carx`), and remembers where cars were left (`car` messages; late joiners get them in `welcome`). Cars push the ball for everyone. Not built: *Rough play* swap, damage.
+- **Tests:** `npm test` (physics + lobby rules), `tools/perf/cartest.mjs` (real key presses in headless Chrome: break in, drive, steer, crash into a house, back on the road, get out, get back in).
+
+The original plan follows.
+
 
 **Goal:** drive the parked cars on the estate, and take one that someone else is in (a fictional game rule, cartoony, no injury).
 
@@ -241,7 +265,7 @@ Your answer: GTA-style, with only **one gun**. It will be one original, cartoony
 | Phase 3 — online lobbies ✅ (deploy pending) | Phase 7 — one-gun combat (opt-in) |
 | Phase 4 — shared-state correctness (partly) | Phase 8 — Story Mode |
 | Phase 5a — shops and pubs (interiors, exteriors) | Phase 2 — headless split (only if the server ever simulates) |
-| Phase 5b — driving and taking cars | |
+| Phase 5b — driving and taking cars ✅ (Rough play swap not yet) | |
 
 ---
 
@@ -284,3 +308,36 @@ What changed:
 - **Grass rebuilds** (`grass.js`). The per-cell ground lookups are cached in a ring buffer, so a rebuild after walking 5 m only samples the new cells. Spikes over 8 ms went from about 15 to 1 per 15 s walk on High.
 
 Not changed: on High, N8AO ambient occlusion is about half the frame (≈ 25 of 52 ms), and the shadow map about a fifth. Making High much faster needs half-resolution AO or a lower render scale, which are visible trade-offs. N8AO's transparency mode stays on: turning it off speckles the bus-shelter glass with AO from the grass behind it. Differences of 2–5% in standing-view averages are within the run-to-run noise. GPU memory wasn't measurable in this setup.
+
+### Performance and visuals pass 3 (December 2026)
+
+Measured with `tools/perf/run.sh` (results in `tools/perf/results/20261214-1655`), on the same machine and setup as pass 2: 1440×900 at 2× scaling, frame rate uncapped, ABBA order, two runs each. The "before" build is the tree as it stood before this pass; the "after" build adds only this pass's files. Dynamic resolution is off in both (`explorer.drs=0`), so they render at the same resolution. **Caveat:** other sessions were using the machine heavily during the A/B (load averages 140–466), so absolute numbers are well below pass 2's. Compare before and after only within this table.
+
+| | Before | After |
+|---|---|---|
+| High, standing views: average fps / 1%-low / p95 frame | 12.5 / 7.3 / 100 ms | 16.8 / 8.6 / 85 ms |
+| High, walk: average fps / 1%-low / p95 frame / worst frame | 12.9 / 5.6 / 142 ms / 191 ms | 19.4 / 7.6 / 84 ms / 137 ms |
+| High, walk: frames over 50 ms | 178 | 153 |
+| High, first visit to an area: worst frame (quiet machine, 2 runs each) | 53–67 ms | 44–56 ms |
+| Medium, standing / walk average fps | 31.2 / 27.1 | 32.5 / 28.8 |
+| Low, standing / walk average fps | 103.5 / 96.5 | 103.1 / 95.6 |
+| Draw calls, park view (High / Low) | 839 / 795 | 720 / 661 |
+| Triangles drawn, park view (High) | 1.19 M | 0.98 M |
+| Geometries / JS heap (High) | 2018 / 248 MB | 2018 / 232 MB |
+
+Medium's bad-frame numbers came out worse in the "after" runs (standing 1%-low 16.4 → 12.1 fps, worst arrival frame 130 → 319 ms), while its averages and frames over 50 ms improved. With the contention this is probably noise, but it hasn't been confirmed. Low is within the noise. The GPU and CPU shares couldn't be separated (timer queries don't work on ANGLE/Metal), so `tools/perf/ablate.mjs` toggles one feature at a time in adjacent frame pairs instead. On the old High at the park view, half-resolution AO was 35–59% faster and render scale 1.25 about 50% faster; MSAA, the shadow redraw, grass and bloom were within the noise.
+
+What changed:
+
+- **Half-resolution AO on High** (`Graphics.js`). N8AO's own depth-aware upsampling, with transparency mode still on. This was the largest single cost found by ablation, and the change is hard to see at 2× scaling.
+- **Dynamic resolution** (`src/core/frameGovernor.js`, with tests). Uses 1.5 s median frame windows. It lowers the render scale quickly when frames are slow and raises it only after four good windows. A scale that failed is held off for 20 s, doubling each time up to 160 s, so it doesn't oscillate. It never goes below 0.72× on High, 0.8× on Medium or 0.75× on Low, and never above the user's chosen level. It makes at most one automatic level drop, and none if the user picked the level. It replaces the old "40 fps for 25 s" rule. `?drs=0` turns it off; the perf overlay shows the current scale.
+- **Distance culling repaired** (`chunking.js`). Merged tiles lost their `drawDistance` when copied, so the culler never hid them. Fine detail parts (bin wheels, car and fence trim) now also stop drawing sooner: wheelie-bin wheels drawn at the park view went from 359 k to 38 k triangles, fence posts from 352 k to 99 k.
+- **Atmosphere** (`Atmosphere.js`, `heightFog.js`). Late-afternoon sun (31° up). The fog thins with height and picks up sun colour toward the sun, done as a fog shader-chunk override with no new uniforms or shader variants. The horizon has a haze band. Sky fill is lower and the sun brighter, so lit and shaded areas read apart. The shadow camera's depth range is fitted to 150–450 m, so the depth bias is about 6 cm rather than 15 cm.
+- **Grade** (`CinematicGrade.js`). One effect before tone mapping: gentle contrast in log space, a cool-shadow and warm-highlight split, and limited vibrance. It replaces the old hue/saturation and brightness/contrast passes. ACES and the vignette come after it.
+- **Camera** (`FollowCamera.js`). On foot the camera frames from over the shoulder; the offset narrows on portrait screens, and the camera centres when it's against a wall or in a vehicle. Framing leads slightly in the direction of travel, and the FOV widens slightly when sprinting. The title menu shows a slow orbit. The locked Once Bounce view is unchanged.
+
+Trade-offs: half-resolution AO softens contact darkening slightly on High. Dynamic resolution can lower High to 0.72× when the GPU is busy, and `?drs=0` keeps full resolution. Lit to shaded grass is about 2.2:1. A clear sky would be nearer 5–6:1, but shade that dark reads badly after ACES, so it was left there.
+
+Not measured: GPU memory, real phones (only a 390×844 touch emulation was checked, on Low), and a quiet-machine A/B of the whole table.
+
+Next opportunities: frustum-cull tree instances per tile (`vegetation.js`); the grass mesh has `frustumCulled = false`; look into Medium's arrival frames; rerun the full A/B on a quiet machine.

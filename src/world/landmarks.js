@@ -402,26 +402,40 @@ function timberSwing(b, x, z, rot, e, collision) {
     for (const lz of [-sp, sp]) { const p = T(lx, 0, lz); collision.addCircle(p[0], p[2], 0.1, H); }
   }
   log(b, T(-L / 2 - 0.15, H, 0), T(L / 2 + 0.15, H, 0), 0.1);
-  for (const [lx, cradle] of [[-L / 4, false], [L / 4, true]]) {
-    b.set(0.4, 0.6);
-    for (const s of [-1, 1]) tube(b, T(lx + s * 0.22, H, 0), T(lx + s * 0.22, 0.48, 0), 0.01, C('#7d8285'), 4);
-    b.set(0.7, 0);
-    const p = T(lx, 0, 0);
-    addBox(b, p[0], 0.42, p[2], 0.5, 0.06, 0.2, rot, C('#2a2a2a'));
-    if (cradle) for (const s of [-1, 1]) { const q = T(lx, 0, s * 0.12); addBox(b, q[0], 0.42, q[2], 0.5, 0.25, 0.04, rot, C('#2a2a2a')); }
-  }
+  // the seats (a flat one and a cradle) swing, so the playground kit draws them (src/game/playground)
+  return { type: 'swing', x, z, rot, H, color: '#7d8285', timber: true, seats: [{ lx: -L / 4, kind: 'flat' }, { lx: L / 4, kind: 'cradle' }] };
 }
 
-/** Timber climbing trail: log posts with rails, a small deck, a sloping log, a leaning A-frame and a net. */
-function timberClimber(b, x, z, rot, e, collision) {
+/**
+ * Timber climbing trail: log posts with rails, a plank deck, a sloping log, a leaning A-frame and a net.
+ * The deck and the log are walkable (terrain platforms); you get up by walking up the log or
+ * climbing the A-frame or the net (src/game/playground), and down by jumping off.
+ */
+function timberClimber(b, x, z, rot, e, collision, terrain, hardMask) {
   const T = frame(x, z, rot);
   b.set(0.85, 0);
   const posts = [[-2.4, -0.9, 2.3], [-2.4, 0.9, 2.5], [0, -0.9, 2.6], [0, 0.9, 2.2], [2.4, -0.9, 2.0], [2.4, 0.9, 2.4]];
   for (const [lx, lz, h] of posts) { log(b, T(lx, 0, lz), T(lx, h, lz)); const p = T(lx, 0, lz); collision.addCircle(p[0], p[2], 0.12, h); }
   for (const lz of [-0.9, 0.9]) for (const y of [0.55, 1.75]) log(b, T(-2.4, y, lz), T(2.4, y, lz), 0.055);
   for (const lx of [-2.4, 0, 2.4]) log(b, T(lx, 1.15, -0.9), T(lx, 1.15, 0.9), 0.055);
-  // plank deck between the first pair of bays
-  for (let i = 0; i < 9; i++) { const p = T(-2.25 + i * 0.27, 0, 0); addBox(b, p[0], 1.15, p[2], 0.22, 0.05, 1.8, rot, PALE_TIMBER); }
+  // plank deck along both bays
+  for (let i = 0; i < 18; i++) { const p = T(-2.25 + i * 0.27, 0, 0); addBox(b, p[0], 1.15, p[2], 0.22, 0.05, 1.8, rot, PALE_TIMBER); }
+  const pt = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
+  const deck = [pt(-2.45, -0.95), pt(2.45, -0.95), pt(2.45, 0.95), pt(-2.45, 0.95)];
+  terrain?.addPlatform(deck, 1.2);
+  hardMask?.polygon(deck);
+  // the long rails keep you on the deck (and off it from the ground); the ends are open
+  for (const lz of [-0.95, 0.95]) collision.addSegment(...pt(-2.4, lz), ...pt(2.4, lz), { h: 1.9 });
+  // walk up (or down) the sloping log: 1.2 m at the deck down to its foot
+  const c = Math.cos(rot), s = Math.sin(rot);
+  const ax = 2.42, az = 0, bx = 5.6, bz = 0.3, len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
+  const beam = [pt(ax - uz * 0.27, az + ux * 0.27), pt(bx - uz * 0.27, bz + ux * 0.27), pt(bx + uz * 0.27, bz - ux * 0.27), pt(ax + uz * 0.27, az - ux * 0.27)];
+  terrain?.addPlatform(beam, (wx, wz) => {
+    const lx = (wx - x) * c - (wz - z) * s, lz = (wx - x) * s + (wz - z) * c;
+    const t = Math.max(0, Math.min(1, ((lx - ax) * ux + (lz - az) * uz) / len));
+    return 1.2 + (0.2 - 1.2) * t;
+  });
+  hardMask?.polygon(beam);
   // long sloping log down from the deck, and a leaning A-frame with rungs at the far end
   log(b, T(2.4, 1.15, 0), T(5.6, 0.05, 0.3), 0.13);
   const a = (lz) => [T(-2.4, 0, lz), T(-4.2, 0, lz)];
@@ -511,6 +525,17 @@ function skateRamp(b, x, z, rot, e, collision, terrain) {
 }
 
 /** Youth shelter: blue octagonal roof on dark-green posts, perforated back panels and a bench. */
+/** Places to sit on the youth shelter's bench (round the five closed sides), facing the middle. */
+function shelterSeats(x, z, rot, e) {
+  const T = frame(x, z, rot), R = (e.radius || 2.4) - 0.5, n = 8, out = [];
+  for (let k = 3; k < n; k++) {
+    const a = ((k + 0.5) / n) * Math.PI * 2 + Math.PI / n, r = R * Math.cos(Math.PI / n);
+    const p = T(Math.cos(a) * r, 0, Math.sin(a) * r);
+    out.push({ x: p[0], z: p[2], y: 0.47, facing: Math.atan2(-(x - p[0]), -(z - p[2])) });
+  }
+  return out;
+}
+
 function shelter(b, x, z, rot, e, collision) {
   const M = models.get('youth_shelter');
   if (M) {
@@ -608,6 +633,8 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
   const islands = [];
   const glass = new MeshBuilder(), paving = new MeshBuilder(), face = new MeshBuilder();
   const tinted = new Map();
+  const play = []; // working play equipment and seats for the playground kit (src/game/playground)
+  const ramps = [];
 
   for (const e of config.extras || []) {
     const rot = ((e.rotation || 0) * Math.PI) / 180;
@@ -668,14 +695,16 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
         break;
       }
       case 'timber_swing':
-        timberSwing(b, here.x, here.z, rot, e, collision);
+        play.push(timberSwing(b, here.x, here.z, rot, e, collision));
         keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), 2.4, 2);
         break;
       case 'timber_climber':
-        timberClimber(b, here.x, here.z, rot, e, collision);
+        timberClimber(b, here.x, here.z, rot, e, collision, terrain, hardMask);
+        play.push({ type: 'climber', x: here.x, z: here.z, rot });
         keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), 5.2, 2.2);
         break;
       case 'skate_ramp': {
+        ramps.push(here);
         const c = skateRamp(b, here.x, here.z, rot, e, collision, terrain);
         hardMask?.polygon(c);
         keepOut?.polygon(c);
@@ -683,6 +712,7 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
       }
       case 'shelter':
         shelter(b, here.x, here.z, rot, e, collision);
+        play.push({ type: 'seats', name: 'the bench in the shelter', seats: shelterSeats(here.x, here.z, rot, e) });
         hardMask?.polygon(ellipse(here.x, here.z, (e.radius || 2.4) - 0.2, (e.radius || 2.4) - 0.2, 0, 8));
         keepOut?.polygon(ellipse(here.x, here.z, (e.radius || 2.4) + 0.6, (e.radius || 2.4) + 0.6, 0, 8));
         break;
@@ -710,6 +740,11 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
         break;
       default:
     }
+  }
+  // a skateboard waits on the flat between the mini ramp's two sides
+  if (ramps.length >= 2) {
+    const [r0, r1] = ramps;
+    play.push({ type: 'skateboard', x: (r0.x + r1.x) / 2, z: (r0.z + r1.z) / 2, rot: Math.atan2(r1.x - r0.x, r1.z - r0.z) });
   }
   // islands go after the tarmac so their lawns aren't masked off
   for (const [x, z, a, bb, rot] of islands) {
@@ -741,5 +776,5 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
     meshes.push(Object.assign(new THREE.Mesh(glass.build(), gm), { name: 'landmark-glass', renderOrder: 2 }));
   }
   if (!face.empty && atlas) meshes.push(Object.assign(new THREE.Mesh(face.build(), atlas.useIn(new THREE.MeshStandardMaterial({ roughness: 0.45 }))), { name: 'landmark-signs' }));
-  return { meshes, hedges };
+  return { meshes, hedges, play };
 }

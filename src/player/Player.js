@@ -1,14 +1,19 @@
 import * as THREE from 'three';
-import { CollisionWorld } from '../world/collision.js';
+import { CollisionWorld, PERSON_SHOVES } from '../world/collision.js';
+import { modifiers } from '../characters/stats.js';
+import { applyPose, resetPose } from '../characters/poses.js';
 
+// The numbers below are for an average character; their stats scale them (see characters/stats.js).
 const WALK_SPEED = 4.2; // m/s — a brisk walk
 const RUN_SPEED = 8.5;
+const WINDED_UNTIL = 0.3; // after running out of stamina you can't sprint again until it's back to 30%
 const ACCEL = 12;
 const JUMP_SPEED = 5.2;
 const GRAVITY = 18;
 const RADIUS = 0.4;
 const VAULT_TIME = 0.62; // seconds to climb over a waist-high fence (taller ones take longer)
 const VAULT_REACH = 1.15; // how close (centre to fence) you need to be
+const STEP_UP = 0.45; // highest ledge you can walk up onto (a play deck or a ramp's side is a wall)
 
 /** Third-person walker: camera-relative movement, collisions, jumping. */
 export class Player {
@@ -27,7 +32,35 @@ export class Player {
     this.frozen = false; // menus: no movement
     this.bounds = null; // mini-games: (x, z) => [x, z] keeps the player inside an area
     this.noJump = false; // mini-games that use Space for something else (no jumping or climbing)
+    this.stamina = 1; // 0–1: sprinting uses it up, it refills when you're not sprinting
+    this.winded = false; // ran out: no sprinting until it's back to WINDED_UNTIL
+    this.sprinting = false;
+    this.attached = null; // { pose, pitch, roll, hands, speed } while on play equipment: the PlayKit moves us
+    this.launched = null; // { onLand } flung off a swing or roundabout: keep the momentum until we land
     this.setCharacter(character);
+  }
+
+  /** On play equipment: no walking or jumping, the equipment sets position and facing each frame. */
+  attach(pose) {
+    this.vault = null;
+    this.launched = null;
+    this.velocity.set(0, 0, 0);
+    this.attached = { pose, pitch: 0, roll: 0, speed: 0, t: 0 };
+    return this.attached;
+  }
+
+  detach() {
+    this.attached = null;
+    this.grounded = true;
+    resetPose(this.character);
+  }
+
+  /** Off the equipment with a velocity (jumping off a swing): flies until it lands, then onLand(position). */
+  launch(vx, vy, vz, onLand = null) {
+    if (this.attached) this.detach();
+    this.velocity.set(vx, vy, vz);
+    this.grounded = false;
+    this.launched = { onLand };
   }
 
   /**
@@ -74,15 +107,35 @@ export class Player {
     return { blocked: true };
   }
 
+  /** Swaps the visual and the stats that come with it (characters.json "stats"). */
   setCharacter(character) {
-    if (this.character) this.object.remove(this.character.object);
+    if (this.character) { resetPose(this.character); this.object.remove(this.character.object); }
     this.character = character;
     this.object.add(character.object);
+    this.setStats(character.def?.stats);
+  }
+
+  setStats(stats) {
+    this.stats = stats || null;
+    this.mods = modifiers(stats);
+  }
+
+  /** Sprinting drains stamina; anything else refills it. */
+  updateStamina(dt, wantsToRun, moving) {
+    this.sprinting = wantsToRun && moving && !this.winded && this.grounded;
+    if (this.sprinting) {
+      this.stamina = Math.max(0, this.stamina - dt / this.mods.sprintTime);
+      if (this.stamina === 0) this.winded = true;
+    } else if (this.grounded || !wantsToRun) {
+      this.stamina = Math.min(1, this.stamina + dt / this.mods.recoverTime);
+      if (this.winded && this.stamina >= WINDED_UNTIL) this.winded = false;
+    }
   }
 
   teleport(x, z, facing = this.facing) {
     const free = this.world.collision.findFreeSpot(x, z, RADIUS);
     this.vault = null;
+    this.launched = null;
     this.position.set(free.x, this.world.heightAt(free.x, free.z), free.z);
     this.velocity.set(0, 0, 0);
     this.facing = facing;
@@ -90,21 +143,25 @@ export class Player {
 
   update(dt, input, cameraYaw, camera) {
     if (this.vault) return this.updateVault(dt, camera);
+    if (this.attached) return this.updateAttached(dt, camera);
     const move = this.frozen ? { x: 0, y: 0 } : input.move;
-    const run = input.run;
+    const mods = this.mods;
     // Camera-relative direction: forward is where the camera looks (on the ground plane).
     const fx = -Math.sin(cameraYaw), fz = -Math.cos(cameraYaw);
     const rx = Math.cos(cameraYaw), rz = -Math.sin(cameraYaw);
     let dx = fx * move.y + rx * move.x;
     let dz = fz * move.y + rz * move.x;
     const mag = Math.hypot(dx, dz);
-    const target = mag > 0.01 ? (run ? RUN_SPEED : WALK_SPEED) * Math.min(1, mag) : 0;
+    this.updateStamina(dt, input.run && !this.frozen, mag > 0.01);
+    const target = mag > 0.01 ? (this.sprinting ? RUN_SPEED : WALK_SPEED) * mods.speed * Math.min(1, mag) : 0;
     if (mag > 0.01) { dx /= mag; dz /= mag; }
 
     // Smoothly accelerate horizontal velocity towards the target.
-    const k = 1 - Math.exp(-ACCEL * dt);
+    // (Flung off play equipment: keep flying, with only a little steering in the air.)
+    const k = this.launched && !this.grounded ? 0 : 1 - Math.exp(-ACCEL * dt);
     this.velocity.x += (dx * target - this.velocity.x) * k;
     this.velocity.z += (dz * target - this.velocity.z) * k;
+    if (this.launched && !this.grounded) { this.velocity.x += dx * target * 0.6 * dt; this.velocity.z += dz * target * 0.6 * dt; }
 
     // Space next to a low fence climbs over it (if there's room to land); otherwise a jump.
     const hdx = mag > 0.01 ? dx : -Math.sin(this.facing), hdz = mag > 0.01 ? dz : -Math.cos(this.facing);
@@ -117,7 +174,7 @@ export class Player {
         this.facing = Math.atan2(-(v.to.x - this.position.x), -(v.to.z - this.position.z));
         return this.updateVault(0, camera);
       }
-      this.velocity.y = JUMP_SPEED;
+      this.velocity.y = JUMP_SPEED * mods.jump;
       this.grounded = false;
     }
     this.velocity.y -= GRAVITY * dt;
@@ -128,8 +185,10 @@ export class Player {
     const startX = this.position.x, startZ = this.position.z;
     let x = startX, z = startZ;
     for (let i = 0; i < steps; i++) {
-      const res = this.world.collision.resolve(x + stepX / steps, z + stepZ / steps, RADIUS);
+      // (bins and the people around you aren't walls: you shove them, main.js / Vehicles.shoveBins)
+      const res = this.world.collision.resolve(x + stepX / steps, z + stepZ / steps, RADIUS, PERSON_SHOVES);
       if (this.world.collision.insideBuilding(res.x, res.z)) break; // never end up inside a building
+      if (this.world.heightAt && this.world.heightAt(res.x, res.z) - this.position.y > STEP_UP) break; // a ledge too high to step onto
       x = res.x;
       z = res.z;
     }
@@ -148,6 +207,7 @@ export class Player {
       this.position.y = gy;
       this.velocity.y = 0;
       this.grounded = true;
+      if (this.launched) { const { onLand } = this.launched; this.launched = null; onLand?.(this.position); }
     }
 
     this.speed = Math.hypot(this.velocity.x, this.velocity.z);
@@ -162,13 +222,26 @@ export class Player {
       this.screenDirX = 0;
     }
 
-    this.character.update(dt, { speed: this.speed, camera, facing: this.facing, screenDirX: this.screenDirX });
+    this.character.update(dt, { speed: this.speed, camera, facing: this.facing, screenDirX: this.screenDirX, airborne: !this.grounded, vy: this.velocity.y });
+  }
+
+  /** Sitting on a swing, hanging from the bars…: the PlayKit has put us in place, we just strike the pose. */
+  updateAttached(dt, camera) {
+    const a = this.attached;
+    a.t += dt;
+    this.velocity.set(0, 0, 0);
+    this.grounded = true;
+    this.vaultHint = null;
+    this.speed = a.speed || 0;
+    // pose null: walking to the foot of a ladder (the walk cycle at this speed); rate: climbing speed, - = down
+    this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: a.pose, rate: a.rate ?? 1 });
+    applyPose(this.character, a.pose, { pitch: a.pitch, roll: a.roll, facing: this.facing, t: a.t, hands: a.hands, moving: a.speed });
   }
 
   /** Hands on the rail, legs over: a quick arc from one side of the fence to the other. */
   updateVault(dt, camera) {
     const v = this.vault;
-    v.t = Math.min(1, v.t + dt / (VAULT_TIME * Math.max(1, 0.55 + v.h * 0.4)));
+    v.t = Math.min(1, v.t + dt / (VAULT_TIME * this.mods.climbTime * Math.max(1, 0.55 + v.h * 0.4)));
     const e = v.t * v.t * (3 - 2 * v.t);
     this.position.lerpVectors(v.from, v.to, e);
     this.position.y = THREE.MathUtils.lerp(v.from.y, v.to.y, e) + (v.h + 0.2) * Math.sin(Math.PI * v.t);
@@ -180,7 +253,7 @@ export class Player {
       this.velocity.set(0, 0, 0);
     }
     this.speed = 3;
-    this.character.update(dt, { speed: this.speed, camera, facing: this.facing, screenDirX: 0 });
+    this.character.update(dt, { speed: this.speed, camera, facing: this.facing, screenDirX: 0, vaulting: true });
   }
 }
 

@@ -9,30 +9,79 @@
   <body>
     <div id="app"></div>
 
-    <!-- Main menu (also the loading screen) -->
-    <div id="menu" class="loading">
+    <!-- Main menu (also the loading screen): pick a mode, then a character (src/ui/Menu.js) -->
+    <div id="menu" class="loading" data-step="modes">
       <div class="menu-card">
-        <div class="menu-kicker">Widnes · built from real map data</div>
-        <h1 class="menu-title">Crow Wood Explorer</h1>
+        <div class="menu-head">
+          <div class="menu-kicker">Widnes · built from real map data</div>
+          <h1 class="menu-title">Crow Wood Explorer</h1>
+        </div>
         <div id="menu-loading">
           <div class="loading-track"><div id="loading-bar"></div></div>
           <div id="loading-text">Starting</div>
         </div>
-        <div class="menu-buttons">
-          <button id="btn-freeroam" class="menu-btn primary" disabled>
-            <span class="menu-btn-title">Free Roam</span>
-            <span class="menu-btn-sub" id="freeroam-sub">Building the park…</span>
+
+        <section id="step-modes" class="menu-step" aria-label="Choose a game mode">
+          <button id="btn-resume" class="menu-btn primary resume" hidden>
+            <span class="menu-btn-title">Resume</span>
+            <span class="menu-btn-sub" id="resume-sub"></span>
           </button>
-          <button id="btn-online" class="menu-btn" disabled>
-            <span class="menu-btn-title">Online</span>
-            <span class="menu-btn-sub">Play with up to 3 friends · create a lobby or join with a code</span>
+          <div class="menu-buttons">
+            <button id="btn-freeroam" class="menu-btn primary" disabled>
+              <span class="menu-btn-title">Free Roam</span>
+              <span class="menu-btn-sub" id="freeroam-sub">Building the park…</span>
+            </button>
+            <button id="btn-story" class="menu-btn" disabled aria-disabled="true" title="Story Mode isn't available yet">
+              <span class="menu-btn-title">Story Mode</span>
+              <span class="menu-btn-sub"><span class="soon">Coming soon</span> · missions around the park with Lano and the locals</span>
+            </button>
+            <button id="btn-online" class="menu-btn" disabled>
+              <span class="menu-btn-title">Online</span>
+              <span class="menu-btn-sub">Play with up to 3 friends · create a lobby or join with a code</span>
+            </button>
+          </div>
+          <!-- What's new (src/ui/whatsNew.js) -->
+          <details id="whats-new">
+            <summary>What's new</summary>
+            <div class="news-body"></div>
+            <p class="news-ideas">Got an idea or found a bug? <a href="https://github.com/patrickballard/crow-wood-explorer/issues/new/choose" target="_blank" rel="noopener">Tell us on GitHub</a></p>
+          </details>
+          <div class="menu-keys">
+            <span><kbd>W A S D</kbd> walk</span><span>drag to look</span><span><kbd>F</kbd> use / talk</span><span><kbd>H</kbd> all controls</span><span>the rest comes up as you need it</span>
+          </div>
+          <p class="menu-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>
+        </section>
+
+        <section id="step-characters" class="menu-step" aria-labelledby="chars-title">
+          <div class="chars-head">
+            <button id="chars-back" class="link-btn" type="button">‹ Back</button>
+            <h2 id="chars-title">Choose your character</h2>
+            <span id="chars-mode" class="mode-chip"></span>
+          </div>
+          <div id="chars-note" class="chars-note" hidden></div>
+          <div class="chars-body">
+            <div class="chars-list">
+              <div id="char-grid" role="listbox" aria-label="Characters"></div>
+              <div id="chars-count" class="chars-count"></div>
+            </div>
+            <div id="char-detail">
+              <canvas id="char-preview" title="Drag to turn"></canvas>
+              <div class="char-info">
+                <div id="cd-name"></div>
+                <div id="cd-tagline"></div>
+                <p id="cd-bio"></p>
+                <ul id="cd-stats" aria-label="Stats"></ul>
+              </div>
+            </div>
+          </div>
+          <button id="btn-pick" class="menu-btn primary pick" type="button">
+            <span class="menu-btn-title" id="btn-pick-label">Play</span>
+            <span class="menu-btn-sub" id="btn-pick-sub"></span>
           </button>
-          <button id="btn-story" class="menu-btn" disabled aria-disabled="true" title="Story Mode isn't available yet">
-            <span class="menu-btn-title">Story Mode</span>
-            <span class="menu-btn-sub"><span class="soon">Coming soon</span> · not playable yet</span>
-          </button>
-        </div>
-        <div id="online-panel">
+          <div class="menu-keys"><span><kbd>← →</kbd> choose</span><span><kbd>Enter</kbd> play</span><span>drag the model to turn it</span><span><kbd>Esc</kbd> back</span></div>
+        </section>
+
+        <section id="online-panel" class="menu-step" aria-label="Online lobby">
           <div id="online-forms">
             <label class="online-label" for="online-name">Your name</label>
             <input id="online-name" maxlength="16" autocomplete="nickname" placeholder="What your friends see" spellcheck="false">
@@ -50,11 +99,7 @@
           </div>
           <div id="online-status" role="status"></div>
           <button id="btn-online-back" class="link-btn">‹ Back</button>
-        </div>
-        <div class="menu-keys">
-          <span><kbd>W A S D</kbd> walk</span><span><kbd>Shift</kbd> run</span><span><kbd>Space</kbd> jump / climb a low fence</span>
-          <span><kbd>F</kbd> talk / kick</span><span><kbd>B</kbd> Once Bounce</span><span><kbd>Esc</kbd> this menu</span><span><kbd>H</kbd> all controls</span>
-        </div>
+        </section>
       </div>
     </div>
 
@@ -64,7 +109,13 @@
       <ul id="lobby-players"></ul>
       <div id="lobby-state"></div>
       <div class="lobby-btns"><button id="lobby-copy">Copy link</button><button id="lobby-leave">Leave</button></div>
+      <div id="lobby-games"></div>
       <div class="lobby-hint"><kbd>T</kbd> chat</div>
+    </div>
+    <!-- a lobby game in progress (src/game/lobby/LobbyGames.js): what it is, the clock, who's where -->
+    <div id="lgame" class="panel" hidden aria-live="polite">
+      <div class="lg-head"><span class="lg-name"></span><span class="lg-clock"></span></div>
+      <div class="lg-lines"></div>
     </div>
     <div id="chat" hidden><input id="chat-input" maxlength="140" placeholder="Say something… (Enter to send, Esc to cancel)" autocomplete="off"></div>
 
@@ -119,10 +170,26 @@
     <!-- Bottom-left: character + help -->
     <div id="character" class="panel">
       <span id="char-name"></span>
-      <button id="char-switch" title="Switch character (C)">Switch (C)</button>
+      <div id="stamina" title="Stamina: sprinting uses it up"><i id="stamina-fill"></i></div>
+      <button id="char-switch" title="Change character (C)">Change (C)</button>
       <button id="btn-quality" title="Graphics quality (G)">Graphics: <span id="quality-label">High</span></button>
+      <button id="btn-board" title="Challenges, crows, wardrobe and friends' records (J)">★ Challenges</button>
       <button id="btn-help" title="Controls (H)">?</button>
       <button id="btn-menu" title="Main menu (Esc)">Menu</button>
+    </div>
+
+    <!-- Top-right under the minimap: today's challenges; J opens the board (src/game/ChallengeBoard.js) -->
+    <div id="goals" class="panel" title="Challenge board (J)"></div>
+    <div id="board" class="panel" role="dialog" aria-labelledby="board-title">
+      <button id="board-close" aria-label="Close">×</button>
+      <h3 id="board-title">Challenge board</h3>
+      <div id="board-tabs" role="tablist">
+        <button type="button" data-tab="challenges">Challenges</button>
+        <button type="button" data-tab="crows">Hidden crows</button>
+        <button type="button" data-tab="wardrobe">Wardrobe</button>
+        <button type="button" data-tab="friends">Friends</button>
+      </div>
+      <div id="board-body"></div>
     </div>
 
     <div id="help" class="panel">
@@ -130,17 +197,28 @@
       <h3>Controls</h3>
       <table>
         <tr><td><kbd>W A S D</kbd> / arrows</td><td>Walk</td></tr>
-        <tr><td><kbd>Shift</kbd></td><td>Run</td></tr>
+        <tr><td><kbd>Shift</kbd></td><td>Sprint (uses stamina: the bar under your character's name)</td></tr>
         <tr><td><kbd>Space</kbd></td><td>Jump · next to a low fence or railing: climb over it (only if there's room to land)</td></tr>
         <tr><td>Drag mouse / <kbd>Q</kbd> <kbd>E</kbd></td><td>Look around (also aims your kicks)</td></tr>
         <tr><td>Mouse wheel</td><td>Zoom</td></tr>
         <tr><td><kbd>F</kbd> / <kbd>Enter</kbd></td><td>Kick the ball when you're next to it · otherwise talk to someone nearby</td></tr>
+        <tr><td><kbd>F</kbd> at the playground</td><td>Use what's in front of you: swings, see-saw, roundabout, springers, slide, monkey bars, climbing wall, the porthole, the rope frame and its nest swing, the log climbing trail, any bench, the skateboard on the mini ramp. <kbd>F</kbd> again to get off</td></tr>
+        <tr><td>On a swing</td><td><kbd>W</kbd> swing higher · <kbd>S</kbd> slow down · <kbd>Space</kbd> let go at the top and fly (your best jump is kept)</td></tr>
+        <tr><td>See-saw · roundabout · springer</td><td><kbd>Space</kbd> push off when your end is down · <kbd>W</kbd> push the roundabout round, <kbd>S</kbd> brake · <kbd>W</kbd>/<kbd>S</kbd> <kbd>A</kbd>/<kbd>D</kbd> rock the springer</td></tr>
+        <tr><td>Slide · monkey bars</td><td><kbd>Space</kbd> push off at the top, hold <kbd>W</kbd> to lie back and go faster · <kbd>W</kbd> hand over hand, <kbd>Space</kbd> let go (watch your grip)</td></tr>
+        <tr><td>Skateboard</td><td><kbd>W</kbd> push · <kbd>S</kbd> brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> ollie, <kbd>A</kbd>/<kbd>D</kbd> in the air to spin (land straight or you bail) · <kbd>F</kbd> step off</td></tr>
+        <tr><td><kbd>L</kbd></td><td>Ask Lano to come and play (he pushes your swing, takes the other end of the see-saw, spins the roundabout, sits with you) · <kbd>L</kbd> again sends him home</td></tr>
         <tr><td><kbd>B</kbd></td><td>Start / stop Once Bounce (at the football cage)</td></tr>
         <tr><td><kbd>R</kbd></td><td>Once Bounce: restart the match (0–0) · otherwise bring the ball back to the cage</td></tr>
+        <tr><td><kbd>F</kbd> next to a parked car</td><td>Break into it (jiggle the door; sometimes the alarm goes off) · get in a car you've already taken</td></tr>
+        <tr><td>In a car</td><td><kbd>W</kbd>/<kbd>S</kbd> accelerate / brake and reverse · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> handbrake · <kbd>X</kbd> horn · <kbd>R</kbd> back onto the road · <kbd>F</kbd> get out (slow down first)</td></tr>
+        <tr><td>Drifting</td><td>At speed, tap <kbd>Space</kbd> while steering into a corner, then hold <kbd>W</kbd> to keep the tail out (steer the other way to straighten up). Slides score drift points; crash and you lose them. Hit a mound in the park fast to get air.</td></tr>
         <tr><td><kbd>M</kbd></td><td>Full map (click to travel)</td></tr>
-        <tr><td><kbd>C</kbd></td><td>Switch character</td></tr>
+        <tr><td><kbd>C</kbd></td><td>Change character (each one has different stats)</td></tr>
         <tr><td><kbd>P</kbd></td><td>Copy current lat/lon</td></tr>
         <tr><td><kbd>G</kbd></td><td>Graphics quality (High / Medium / Low)</td></tr>
+        <tr><td><kbd>U</kbd></td><td>Weather: showers come and go / rain / dry</td></tr>
+        <tr><td><kbd>J</kbd></td><td>Challenge board: daily and weekly challenges, hidden crows, things to wear, friends' records</td></tr>
         <tr><td><kbd>H</kbd></td><td>Show / hide this help</td></tr>
         <tr><td><kbd>`</kbd></td><td>Frame-rate (FPS) readout</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>Close the map / help, stop Once Bounce, or open the main menu</td></tr>
@@ -149,10 +227,16 @@
       <p>The cage: walk in through the goal openings at either end, or climb the low railing with <kbd>Space</kbd>.</p>
       <p>On a phone: left thumb to walk, right thumb to look, pinch to zoom.</p>
       <p>Drop a photo onto the page to preview it on your character.</p>
+      <p>New here? Lano shows you round the first time you play. <button id="btn-guide-replay" type="button">Run the guide again</button></p>
     </div>
+
+    <!-- First visit (src/ui/Onboarding.js): Lano's list top-left, one control hint at a time bottom-left -->
+    <div id="guide" class="panel" hidden aria-live="polite"></div>
+    <div id="coach" class="panel" aria-live="polite"></div>
 
     <div id="labels"></div>
     <div id="prompt"></div>
+    <div id="dash" aria-live="off"></div>
     <div id="speech"></div>
     <div id="toast"></div>
 
@@ -163,11 +247,11 @@
     <div id="touch-actions">
       <button id="touch-r" data-key="KeyR" hidden>Reset</button>
       <button id="touch-b" data-key="KeyB" hidden>Once Bounce</button>
+      <button id="touch-l" data-key="KeyL" hidden>Lano</button>
       <button id="touch-f" data-key="KeyF" hidden>Kick</button>
       <button id="touch-jump" data-key="Space">Jump</button>
     </div>
 
-    <div id="attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -9,17 +9,37 @@ import { Graphics } from './core/Graphics.js';
 import { Player } from './player/Player.js';
 import { FollowCamera } from './player/FollowCamera.js';
 import { CharacterLibrary } from './characters/CharacterLibrary.js';
+import { loadCharacterModel } from './characters/model.js';
+import { models } from './world/models.js';
 import { Npc } from './characters/Npc.js';
 import { Hud } from './ui/Hud.js';
+import { Menu } from './ui/Menu.js';
 import { Minimap } from './ui/Minimap.js';
+import { Onboarding } from './ui/Onboarding.js';
 import { PerfOverlay } from './ui/PerfOverlay.js';
 import { Football } from './game/Football.js';
+import { Vehicles } from './game/Vehicles.js';
+import { PlayKit } from './game/playground/PlayKit.js';
+import { PERSON_SHOVES } from './world/collision.js';
+import { Life } from './game/life/Life.js';
+import { Interiors } from './game/interiors/Interiors.js';
+import { ChallengeBoard } from './game/ChallengeBoard.js';
+import { feel } from './game/feel.js';
+import { Weather } from './world/weather.js';
+import { Soundscape } from './audio/Soundscape.js';
+import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
+import { LobbyGames } from './game/lobby/LobbyGames.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
 
 const hud = new Hud({ config });
 let online = null;
+let vehicles = null;
+let play = null; // the parks' play equipment, benches and the skateboard (src/game/playground)
+let life = null; // pedestrians, dog walkers, traffic and crows near the player (src/game/life)
+let interiors = null; // shops, the chippy and the pub you can walk into (src/game/interiors)
+let lobbyGames = null; // games for everyone in an online lobby (src/game/lobby)
 
 async function loadMapData() {
   hud.setLoading('Downloading map data', 0.02);
@@ -27,6 +47,15 @@ async function loadMapData() {
   if (!res.ok) throw new Error('Map data not found. Run "npm run fetch-map" first.');
   return res.json();
 }
+
+// Start every download at page load, side by side, instead of one after another as each loading
+// step reaches it: the map, the park models and the characters (their .glb files) all at once.
+const mapReady = loadMapData();
+models.load();
+const libraryReady = CharacterLibrary.load().then((lib) => {
+  for (const d of lib.defs) if (d.model) loadCharacterModel(d.model).catch(() => {}); // (Character.create reports failures)
+  return lib;
+});
 
 async function main() {
   const graphics = new Graphics(document.getElementById('app'));
@@ -37,20 +66,22 @@ async function main() {
   const atmosphere = new Atmosphere(scene, renderer);
 
   const projection = new Projection(config.center.lat, config.center.lon);
-  const [osm, textures] = await Promise.all([
-    loadMapData(),
-    new TextureLibrary(renderer).load((p) => hud.setLoading('Loading surface textures', 0.02 + p * 0.18)),
-  ]);
+  // The surface textures (13 MB) keep downloading while the world is built from the map: their
+  // texture objects exist already, and the images only have to be in before the first render.
+  const textures = new TextureLibrary(renderer);
+  let texturesDone = 0;
+  const texturesReady = textures.load((p) => { texturesDone = p; });
+  const osm = await mapReady;
   const world = await new World({
     config, projection, osm, textures,
     anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-    onProgress: (t, p) => hud.setLoading(t, 0.2 + p * 0.65),
+    onProgress: (t, p) => hud.setLoading(t, 0.03 + p * 0.82),
   }).build();
   scene.add(world.group);
   if (world.gates) scene.add(world.gates.group);
 
   hud.setLoading('Getting characters ready', 0.9);
-  const library = await CharacterLibrary.load();
+  const library = await libraryReady;
   const characterCache = new Map();
   const getCharacter = async (id) => {
     if (!characterCache.has(id)) characterCache.set(id, await library.create(id));
@@ -65,14 +96,13 @@ async function main() {
   const spawn = config.spawn ? projection.toLocal(config.spawn.lat, config.spawn.lon) : { x: 0, z: 0 };
   player.teleport(spawn.x, spawn.z, headingToYaw(config.spawn?.heading || 0));
 
-  const npcs = [];
-  for (const def of library.npcs) {
-    // NPCs get their own instance (a character can't be in two places at once)
-    const character = await library.create(def.character);
-    const npc = new Npc({ def, character, world, projection });
+  // NPCs get their own instance (a character can't be in two places at once)
+  const npcCharacters = await Promise.all(library.npcs.map((def) => library.create(def.character)));
+  const npcs = library.npcs.map((def, i) => {
+    const npc = new Npc({ def, character: npcCharacters[i], world, projection });
     scene.add(npc.object);
-    npcs.push(npc);
-  }
+    return npc;
+  });
 
   const input = new Input(renderer.domElement);
   // touch screens: on-screen buttons press the same keys
@@ -90,24 +120,25 @@ async function main() {
   const minimap = new Minimap({
     world,
     onTravel: (x, z) => {
-      player.teleport(x, z);
+      if (lobbyGames?.blocksTravel) { hud.toast('No map travel during a lobby game. Sit it out first (B).'); return; }
+      interiors?.leaveNow(); // out of the shop first
+      play?.leave(); // off the swing first
+      if (!vehicles?.travel(x, z)) player.teleport(x, z); // driving: the car comes too
       online?.travelled();
       hud.toast('Travelled!');
     },
   });
 
-  hud.setCharacterName(library.get(playerCharId).name, library.playable.length > 1);
-  const switchCharacter = async () => {
-    const list = library.playable;
-    if (list.length < 2) return;
-    const i = list.findIndex((d) => d.id === playerCharId);
-    playerCharId = list[(i + 1) % list.length].id;
-    player.setCharacter(await getCharacter(playerCharId));
+  hud.setCharacterName(library.get(playerCharId).name);
+  /** Play as another character: its look and its stats (see characters/stats.js). */
+  const useCharacter = async (id) => {
+    if (id === playerCharId || !library.get(id)) return;
+    playerCharId = id;
+    player.setCharacter(await getCharacter(id));
     online?.characterChanged();
-    hud.setCharacterName(library.get(playerCharId).name, true);
-    try { localStorage.setItem(CHAR_KEY, playerCharId); } catch { /* ignore */ }
+    hud.setCharacterName(library.get(id).name);
+    try { localStorage.setItem(CHAR_KEY, id); } catch { /* ignore */ }
   };
-  document.getElementById('char-switch').addEventListener('click', switchCharacter);
 
   // Drag a photo onto the page to preview it on your character (not saved).
   window.addEventListener('dragover', (e) => e.preventDefault());
@@ -128,6 +159,11 @@ async function main() {
   }));
   const npcLabels = npcs.map((n, i) => ({ id: `npc-${i}`, text: n.name, kind: 'npc', position: new THREE.Vector3(), maxDist: 30, npc: n }));
 
+  if (texturesDone < 1) {
+    hud.setLoading('Loading surface textures', 0.9);
+    await texturesReady; // (nothing has been drawn yet; the warm-up below uploads them)
+  }
+
   // Post-processing + quality presets (G cycles High / Medium / Low)
   hud.setLoading('Compiling shaders', 0.95);
   graphics.init(scene, camera);
@@ -135,6 +171,7 @@ async function main() {
     atmosphere.setShadowQuality(q.shadow, q.shadowRange);
     world.setQuality(q);
     hud.setQuality?.(q.label, level);
+    life?.setQuality(q);
   });
   const perf = new PerfOverlay(graphics);
   const cycleQuality = () => hud.toast(`Graphics quality: ${graphics.cycle()}`);
@@ -152,32 +189,87 @@ async function main() {
   const profile = new Profile();
   football.onResult = (won) => { profile.add('onceBounceGames'); if (won) profile.add('onceBounceWins'); };
   online = new Online({ scene, world, player, library, hud, football, profile, getCharacterId: () => playerCharId });
+  // Parked cars and vans you can break into and drive (src/game/Vehicles.js)
+  vehicles = new Vehicles({ world, scene, player, hud, follow, renderer });
+  vehicles.online = online;
+  online.vehicles = vehicles;
+  football.extraBodies = () => vehicles.ballBodies();
+  // Swings, see-saw, roundabout, springers, slide, climbing frames, benches, the skateboard; Lano joins in with L
+  play = new PlayKit({ world, scene, player, hud, profile, football, lano, vehicles });
+  online.playKit = play;
+  // Games for everyone in a lobby, started by the host from the lobby box: Once Bounce player v
+  // player, tag in The Bongs, a car race, cage football (src/game/lobby; refereed by server/games.js)
+  lobbyGames = new LobbyGames({ online, world, scene, player, hud, football, vehicles, play, profile });
+  online.games = lobbyGames;
+  // The first five minutes: control hints as they become useful, places on the map, Lano's intro + list
+  const onboarding = new Onboarding({
+    world, projection, config, player, follow, input, hud, minimap, football, play, lano,
+    isOnline: () => online.active, isTouch: () => document.body.classList.contains('touch'),
+  });
+  // Goals: daily/weekly challenges from your records, hidden crows, cosmetics, friends' records (J)
+  const board = new ChallengeBoard({ hud, profile, world, scene, player, online, minimap });
+  play.onRecord = (key, value) => board.note(key, value);
+  vehicles.onDrift = (pts) => board.note('drift', pts);
+  const onResult = football.onResult;
+  football.onResult = (won) => { onResult?.(won); board.note('onceBounceGame'); if (won) board.note('onceBounceWin'); };
+  document.getElementById('btn-guide-replay')?.addEventListener('click', (e) => { e.currentTarget.blur(); hud.toggleHelp(false); onboarding.replay(); });
+  const weather = new Weather({ scene, world, graphics, hud, input }); // showers, wet roads, puddles (src/world/weather.js)
+  // Shops, takeaways and pubs you can walk into: F at the door (src/game/interiors)
+  interiors = new Interiors({ world, scene, player, follow, hud, atmosphere, graphics });
+  await interiors.loadStaff();
+  interiors.play = play;
+  interiors.online = online;
+  online.interiors = interiors;
+  // Ambient life: people on the pavements, dog walkers in the park, traffic, crows (src/game/life)
+  // a character can be shoved about unless a match or a ride is placing them exactly
+  const canShove = (n) => !n.pose && !(n.controlled && football.inMatch);
+  life = new Life({ world, scene, player, vehicles, follow, camera, online, npcs, canShove });
+  vehicles.ambient = life; // F by a traffic car: pull the driver out (Vehicles.startJack)
+  life.setQuality(graphics.q);
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
-  // --- main menu: Free Roam (Story Mode is "coming soon")
+  // --- menus: pick a mode (Free Roam / Story Mode / Online), then a character (src/ui/Menu.js)
+  const menu = new Menu({ library, getCharacterId: () => playerCharId });
+  // Sound: ambience by zone, footsteps, other players' cars, menu music + clicks; N mutes (src/audio)
+  const sound = new Soundscape({ world, player, camera, weather, online, npcs, vehicles, interiors, menu, hud, input });
+  mountSoundSettings();
   let started = false;
-  const setMenu = (open) => {
-    hud.showMenu(open, started);
+  let mode = 'freeroam'; // what you're playing now: 'freeroam' | 'online'
+  const setMenu = (open, step = 'modes', opts) => {
+    if (open) menu.open(step, opts); else menu.close();
+    follow.setAttract(open && !started); // slow cinematic turn behind the title menu
     input.enabled = !open;
     input.pressed.clear(); // the key that closed the menu mustn't also act in the game
     player.frozen = open;
   };
-  const startFreeRoam = () => {
-    if (!started) {
-      started = true;
-      hud.toast(`Welcome to ${config.name}! WASD / arrows to walk, drag to look around, H for all controls.`, 5000);
-    }
+  const startPlaying = (m = mode) => {
+    mode = m;
+    started = true;
+    menu.setPlaying(true, { mode, lobby: online.code });
     setMenu(false);
+    onboarding.start(); // (the first time: welcome, face Lano, first hint)
   };
-  document.getElementById('btn-freeroam').addEventListener('click', startFreeRoam);
+  const startFreeRoam = () => startPlaying('freeroam'); // (perf tools call this to skip the menus)
+  const openCharacterPicker = () => {
+    if (football.inMatch) { hud.toast('Finish or leave Once Bounce (B) before changing character.'); return; }
+    setMenu(true, 'characters', { mode: 'switch' });
+  };
+  document.getElementById('char-switch').addEventListener('click', (e) => { e.currentTarget.blur(); openCharacterPicker(); });
+  menu.onResume = () => { if (started) startPlaying(); };
+  menu.onPick = async ({ mode: m, characterId }) => {
+    await useCharacter(characterId);
+    if (m === 'online') return showOnlinePanel(true); // the lobby form (or, already in one: back / leave)
+    if (m === 'freeroam' && online.active) { online.leave(); hud.toast('You left the lobby.'); }
+    startPlaying(m === 'switch' ? mode : m);
+  };
 
   // Online: create a lobby or join one with a code / invite link (?room=CROW-XXXXX)
   const $ = (id) => document.getElementById(id);
   const onlineStatus = (text, bad = false) => { $('online-status').textContent = text || ''; $('online-status').classList.toggle('bad', bad); };
   const showOnlinePanel = (open) => {
-    $('menu').classList.toggle('online-open', open);
-    if (!open) return;
+    if (!open) return menu.show(online.active ? 'modes' : 'characters');
+    menu.show('online');
     $('online-name').value ||= online.savedName;
     const inLobby = online.active;
     $('online-forms').hidden = inLobby;
@@ -192,13 +284,15 @@ async function main() {
     return name;
   };
   online.onStatus = (state, why) => {
-    if (state === 'online' && hud.menuOpen && $('menu').classList.contains('online-open')) { showOnlinePanel(false); startFreeRoam(); }
+    if (state === 'online' && menu.isOpen && menu.step === 'online') startPlaying('online');
     if (state === 'connecting') onlineStatus('Connecting…');
-    if (state === 'closed' && hud.menuOpen) onlineStatus(why || 'Disconnected.', true);
+    if (state === 'closed' && menu.isOpen) onlineStatus(why || 'Disconnected.', true);
+    if (state === 'closed' && mode === 'online') { mode = 'freeroam'; menu.setPlaying(started, { mode }); }
   };
-  $('btn-online').addEventListener('click', () => showOnlinePanel(true));
+  // (the Online button itself goes through the character screen first: Menu.js)
+  menu.onOnlineBack = () => showOnlinePanel(false);
   $('btn-online-back').addEventListener('click', () => showOnlinePanel(false));
-  $('btn-online-resume').addEventListener('click', () => { showOnlinePanel(false); startFreeRoam(); });
+  $('btn-online-resume').addEventListener('click', () => startPlaying('online'));
   $('btn-online-leave').addEventListener('click', () => { online.leave(); showOnlinePanel(true); });
   $('btn-create').addEventListener('click', () => {
     const name = nameOrComplain();
@@ -219,33 +313,53 @@ async function main() {
   const chat = $('chat');
   const chatInput = $('chat-input');
   const openChat = () => { chat.hidden = false; chatInput.value = ''; chatInput.focus(); input.enabled = false; };
-  const closeChat = () => { chat.hidden = true; chatInput.blur(); input.enabled = !hud.menuOpen; };
+  const closeChat = () => { chat.hidden = true; chatInput.blur(); input.enabled = !menu.isOpen; };
   chatInput.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') { online.say(chatInput.value); hud.say('You', chatInput.value); closeChat(); }
     if (e.key === 'Escape') closeChat();
   });
-  document.getElementById('btn-menu').addEventListener('click', () => setMenu(true));
-  window.addEventListener('keydown', (e) => {
-    if (!hud.menuOpen || document.getElementById('btn-freeroam').disabled) return;
-    if (e.target instanceof HTMLInputElement) return;
-    if ($('menu').classList.contains('online-open')) { if (e.code === 'Escape') showOnlinePanel(false); return; }
-    if (e.code === 'Enter' || (e.code === 'Escape' && started)) { e.preventDefault(); startFreeRoam(); }
-  });
+  document.getElementById('btn-menu').addEventListener('click', (e) => { e.currentTarget.blur(); setMenu(true); });
 
   hud.setLoading('Ready', 1);
   setMenu(true);
-  hud.menuReady();
-  $('btn-online').disabled = false;
+  await menu.ready();
   if (invited) {
-    showOnlinePanel(true);
+    // an invite link: pick a character, then the lobby form is filled in
+    menu.showCharacters('online', `You've been invited to lobby ${invited}. Pick who you'll play as, then join.`);
     $('online-code').value = invited;
     onlineStatus(`You've been invited to lobby ${invited}. Enter your name and press Join.`);
-    if (online.savedName) $('btn-join').focus();
   }
 
   // Expose for tinkering in the browser console.
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, profile, startFreeRoam, openMenu: () => setMenu(true) };
+  /**
+   * You on foot against the characters (src/characters/Npc.js): people weigh about the same, so
+   * each gives half the way (one held by a wall, mid-match or on a ride gives none: you take it all).
+   */
+  function shovePeople() {
+    const p = player.position, col = world.collision, MIN = 0.75;
+    for (const npc of npcs) {
+      const q = npc.object.position;
+      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
+      if (d >= MIN || d < 1e-4 || !npc.object.visible) continue;
+      const ux = dx / d, uz = dz / d, half = (MIN - d) / 2;
+      let moved = 0;
+      // a match or a ride holds them where the game puts them; walking (even led by the buddy script) they give way
+      if (canShove(npc)) {
+        npc.collider.disabled = true;
+        const r = col.resolve(q.x + ux * half, q.z + uz * half, 0.35, PERSON_SHOVES);
+        npc.collider.disabled = false;
+        moved = Math.max(0, (r.x - q.x) * ux + (r.z - q.z) * uz);
+        q.x += ux * moved; q.z += uz * moved;
+        npc.collider.x = q.x; npc.collider.z = q.z;
+      }
+      const rest = MIN - d - moved;
+      const r = col.resolve(p.x - ux * rest, p.z - uz * rest, 0.4, PERSON_SHOVES);
+      p.x = r.x; p.z = r.z;
+    }
+  }
+
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, vehicles, play, interiors, life, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -258,39 +372,55 @@ async function main() {
 
     if (input.wasPressed('KeyM')) minimap.toggle();
     if (input.wasPressed('KeyH')) hud.toggleHelp();
-    if (input.wasPressed('KeyC') && !football.inMatch) switchCharacter();
+    if (input.wasPressed('KeyJ')) board.toggle();
+    const driving = vehicles.active; // in a car (or breaking into one)
+    if (input.wasPressed('KeyC') && !driving) openCharacterPicker();
     if (input.wasPressed('KeyP')) hud.copyPosition();
     if (input.wasPressed('KeyG')) cycleQuality();
     if (input.wasPressed('Backquote')) perf.toggle();
     if (input.wasPressed('Escape')) {
       // close whatever is open; with nothing open, stop the game or go to the menu
-      const panels = minimap.open || document.getElementById('help').classList.contains('open');
-      minimap.toggle(false); hud.toggleHelp(false);
+      const panels = minimap.open || document.getElementById('help').classList.contains('open') || board.open;
+      minimap.toggle(false); hud.toggleHelp(false); board.toggle(false);
       if (!panels) {
-        if (football.inMatch) football.endMatch();
+        if (football.inMatch && !football.link) football.endMatch(); // (online Once Bounce: B sits out)
         else setMenu(true);
       }
     }
     if (input.wasPressed('KeyT') && online.active) openChat();
-    if (input.wasPressed('KeyB')) {
-      if (online.active) hud.toast('Once Bounce against Lano is single-player for now. In a lobby the ball is shared, so have a kickabout.', 4500);
+    if (input.wasPressed('KeyL') && !driving && !interiors.inside) play.toggleBuddy(); // Lano: come and play / go home
+    if (input.wasPressed('KeyB') && !driving) {
+      if (online.active && lobbyGames.playing) lobbyGames.quit(); // sit out the lobby game
+      else if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, Once Bounce is player v player: start it from the lobby box (top left).' : 'In a lobby, Once Bounce is player v player: the lobby host starts it from the lobby box.', 4500);
       else if (football.inMatch) { football.endMatch(); hud.toast('You left Once Bounce. The ball is yours to kick about.'); }
-      else if (football.nearCage(player.position, 6) || football.canReach(player.position)) football.startMatch();
+      else if (football.nearCage(player.position, 6) || football.canReach(player.position)) { play.leave(); football.startMatch(); }
       else hud.toast('Once Bounce is played in the football cage (the fenced court by the playground).', 4000);
     }
-    if (input.wasPressed('KeyR')) {
-      if (football.inMatch) football.resetMatch();
+    if (input.wasPressed('KeyR') && !driving) {
+      if (football.inMatch && football.link) hud.toast('Online, the server keeps the score. Play on!');
+      else if (football.inMatch) football.resetMatch();
       else { football.resetBall(); hud.toast('The ball is back in the middle of the cage.'); }
     }
 
-    player.update(dt, input, follow.yaw, camera);
+    const fPressed = input.wasPressed('KeyF') || input.wasPressed('Enter');
+    // cars first: while you're driving, the player rides along at the car's position
+    vehicles.update(dt, { move: input.move, held: (code) => input.enabled && input.keys.has(code), wasPressed: (code) => input.wasPressed(code), fPressed });
+    if (!driving && !vehicles.active) {
+      player.update(dt, input, follow.yaw, camera);
+      hud.setStamina(player.stamina, player.winded);
+      vehicles.shoveBins(player.position); // you push a wheelie bin along; it doesn't stop you dead
+      shovePeople();
+    }
     follow.update(dt, player, input);
+    life.update(dt); // after the cars and the player have moved (it shunts traffic you ram)
+    feel.applyCamera(camera); // football hit shake / FOV punch, on top of the camera rig (src/game/feel.js)
 
     // The ball: F kicks it when you're next to it (otherwise F talks to someone nearby).
     // In Once Bounce, F is a keepy-uppy and Space a return; nothing else reacts to them.
-    const fPressed = input.wasPressed('KeyF') || input.wasPressed('Enter');
     const inMatch = football.inMatch;
-    const ballInReach = !inMatch && football.canReach(player.position);
+    const onFoot = !driving && !vehicles.active;
+    const riding = play.riding; // on a swing, the slide, a bench, the skateboard…
+    const ballInReach = !inMatch && onFoot && !riding && football.canReach(player.position);
     let prompt = football.update(dt, {
       kickPressed: fPressed && ballInReach, fPressed, spacePressed: input.wasPressed('Space'), move: input.move, yaw: follow.yaw,
     });
@@ -302,55 +432,97 @@ async function main() {
       const d = npc.object.position.distanceTo(player.position);
       if (!npc.controlled && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
     }
+    // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
+    const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
+    const fUse = fPressed && !onboarding.intro;
     // working gates (the playground's self-closing gate)
-    const gate = !ballInReach && !inMatch ? world.gates?.near(player.position) : null;
-    if (gate) {
+    const gate = !ballInReach && !inMatch && onFoot && !riding ? world.gates?.near(player.position) : null;
+    // the play equipment: what you're on, or the nearest thing to use (src/game/playground)
+    const playPrompt = play.update(dt, {
+      input, fPressed: fUse && !gate && !ballInReach && !inMatch, spacePressed: input.wasPressed('Space'),
+      busy: !onFoot || !!gate || ballInReach || inMatch,
+    });
+    // shop and pub doors; inside, the counter and the way out (F goes to people and gates first)
+    const doorPrompt = onFoot && !riding && !inMatch && !ballInReach && !gate
+      ? interiors.interact(fUse && !playPrompt && !nearest, !playPrompt && !nearest) : null;
+    if (play.riding || (playPrompt && !gate)) {
+      prompt = playPrompt;
+    } else if (gate) {
       const open = world.gates.isOpen(gate);
       prompt = open ? 'F close the gate' : 'F open the gate';
-      if (fPressed) world.gates.toggle(gate);
-    } else if (nearest && !ballInReach && !inMatch) {
-      prompt = `Press F to talk to ${nearest.name}`;
-      if (fPressed) hud.say(nearest.name, nearest.nextLine());
+      if (fUse) { world.gates.toggle(gate); player.character.trigger('Use'); } // a push on the gate
+    } else if (nearest && !ballInReach && !inMatch && onFoot) {
+      prompt = `Press F to talk to ${nearest.name}${nearest === lano ? play.buddyHint : ''}`;
+      if (fUse) {
+        hud.say(nearest.name, nearest.nextLine());
+        player.character.trigger('Wave');
+        nearest.character?.trigger?.('Wave'); // and they wave back
+      }
+    } else if (doorPrompt !== null) {
+      prompt = doorPrompt;
+    } else if (!ballInReach && !inMatch && onFoot && !driving && !lobbyGames.blocksCars) {
+      prompt = vehicles.interact(fUse) || prompt; // next to a parked car: break in / get in
     }
+    if (!onFoot || driving) prompt = vehicles.prompt;
+    // a lobby game: who's it, the next checkpoint, kick-off… (Once Bounce prompts come from the football)
+    const gamePrompt = lobbyGames.update(dt);
+    if (gamePrompt && !inMatch && !play.riding) prompt = gamePrompt;
+    hud.setDash(menu.isOpen ? null : vehicles.dash);
     world.gates?.update(dt, [player.position, ...npcs.map((n) => n.object.position), ...online.positions()]);
     // right up against a low fence: say whether you can climb it (unless the ball's at your feet)
-    if (!ballInReach && !inMatch && player.vaultHint === 'ok') prompt = 'Space: climb over the fence';
-    else if (!ballInReach && !inMatch && !prompt && player.vaultHint === 'blocked') prompt = 'No room to land on the other side';
-    hud.setPrompt(hud.menuOpen ? '' : prompt);
+    // (added to whatever F does here — a gate, a door, someone to talk to — rather than hiding it)
+    if (!ballInReach && !inMatch && onFoot && player.vaultHint === 'ok') prompt = prompt && !play.riding ? `${prompt} · Space: climb over the fence` : 'Space: climb over the fence';
+    else if (!ballInReach && !inMatch && onFoot && !prompt && player.vaultHint === 'blocked') prompt = 'No room to land on the other side';
+    if (guidePrompt) prompt = guidePrompt;
+    hud.setPrompt(menu.isOpen ? '' : prompt);
     if (document.body.classList.contains('touch')) {
       if (inMatch) {
-        const ph = football.phase, mine = football.m.turn === 0;
-        touchBtn('touch-f', ph === 'intro' ? 'Start' : ph === 'over' ? 'Rematch' : ph === 'serve' ? (mine ? 'Drop' : '') : mine ? 'Tap' : '');
+        const ph = football.phase, mine = football.m.turn === 0 && !football.watching, net = !!football.link;
+        touchBtn('touch-f', ph === 'intro' ? (net ? '' : 'Start') : ph === 'over' ? (net ? '' : 'Rematch') : ph === 'serve' ? (mine ? 'Drop' : '') : mine ? 'Tap' : '');
         touchBtn('touch-jump', mine && (ph === 'juggle' || ph === 'flight') ? 'Return' : '');
         touchBtn('touch-b', 'Leave');
-        touchBtn('touch-r', 'Restart');
+        touchBtn('touch-r', football.link ? '' : 'Restart'); // (online, the server keeps the score)
+        touchBtn('touch-l', '');
+      } else if (vehicles.driving) {
+        touchBtn('touch-jump', 'Drift'); // (it sends Space: the handbrake)
+        touchBtn('touch-f', 'Get out');
+        touchBtn('touch-b', '');
+        touchBtn('touch-r', 'Road');
       } else {
-        touchBtn('touch-jump', player.vaultHint === 'ok' ? 'Climb' : 'Jump');
-        touchBtn('touch-f', ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : '');
+        touchBtn('touch-jump', play.riding ? play.touch.jump : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
+        touchBtn('touch-f', onboarding.intro ? 'Next' : play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : '');
+        touchBtn('touch-l', lano && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
-        touchBtn('touch-b', online.active ? '' : cageNear ? 'Once Bounce' : '');
+        touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : cageNear ? 'Once Bounce' : '');
         touchBtn('touch-r', '');
       }
     }
 
     // World animation (wind, signals), tree detail + grass around the player, sun/shadows
-    world.update(dt, player.position);
+    // (inside a shop, the street streams and the map points at its door)
+    const here = interiors.focus(player.position);
+    world.update(dt, here);
     atmosphere.update(dt, player.position, camera);
 
-    const ll = projection.toLatLon(player.position.x, player.position.z);
+    const ll = projection.toLatLon(here.x, here.z);
     hud.updatePosition(ll, player.facing);
     whereTimer -= dt;
     if (whereTimer <= 0) {
       whereTimer = 0.4;
-      hud.updateWhere(world.describe(player.position.x, player.position.z));
+      hud.updateWhere(interiors.describe() || world.describe(here.x, here.z));
     }
-    minimap.update(player.position.x, player.position.z, player.facing, follow.yaw);
+    minimap.update(here.x, here.z, player.facing, follow.yaw);
     online.update(dt, camera);
+    play.afterNet(); // other players on swings, benches, skateboards
+    board.update(dt); // hidden crows, cosmetics on everyone, new day
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
-    hud.updateLabels([...placeLabels, ...npcLabels, ...online.labels()], camera, player.position);
+    hud.updateLabels([...placeLabels, ...npcLabels, ...online.labels(), ...onboarding.labels(), ...life.labels()], camera, player.position);
 
+    weather.update(dt, camera);
+    sound.update(dt);
+    interiors.update(dt, camera); // the fade, the person behind the counter; keeps the street hidden while inside
     graphics.render(dt);
-    const msg = graphics.trackPerformance(dt);
+    const msg = graphics.trackPerformance(realDt); // real frame time: the resolution governor needs the slow frames as they were
     if (msg) hud.toast(msg, 5000);
     input.endFrame();
   });
