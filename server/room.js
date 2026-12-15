@@ -1,7 +1,10 @@
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED,
-  cleanName, cleanCharacter, cleanPos, cleanVec,
+  cleanName, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
+  ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace,
 } from '../shared/protocol.js';
+import { recordsOf } from '../shared/records.js';
+import { Games } from './games.js';
 
 /**
  * One online lobby (up to 4 players). Runs the same in the local Node server (server/dev.mjs)
@@ -16,6 +19,9 @@ import {
  *
  * A connection (`conn`) is anything with send(string) and close(code, reason).
  */
+const MAX_CARS = 4096; // car ids are indexes into the estate's parked cars
+const MAX_CARS_KEPT = 256; // moved cars remembered per lobby
+
 export class Room {
   /**
    * @param {string} code
@@ -33,6 +39,9 @@ export class Room {
     this.conns = new Map(); // conn → { player, bucket, last }
     this.nextId = 1;
     this.hostId = null;
+    this.cars = new Map(); // car id → { p, r }: where someone last left it (late joiners get these)
+    this.games = new Games(this); // the lobby games (server/games.js)
+    this.lastBall = null; // the last ball position the ball host sent (cage goals are checked against it)
   }
 
   get size() {
@@ -100,6 +109,10 @@ export class Room {
       case 'save': return this.onSave(p, msg);
       case 'ch': return this.onCharacter(p, msg);
       case 'gate': return this.onGate(p, msg);
+      case 'play': return this.onPlay(p, msg);
+      case 'car': return this.onCarParked(p, msg);
+      case 'in': return this.onSpace(p, msg);
+      case 'g': return this.games.message(p, msg);
       default: return undefined;
     }
   }
@@ -151,7 +164,7 @@ export class Room {
     }
     const p = {
       id: this.nextId++, token, name, character, conn, away: false,
-      p: null, f: 0, s: 0, m: 'walk', at: 0, travelAt: -Infinity, kickAt: [], ballAt: 0, sayAt: 0,
+      p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], ballAt: 0, sayAt: 0,
       profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
     };
     this.players.set(p.id, p);
@@ -159,6 +172,7 @@ export class Room {
     if (this.hostId === null) this.hostId = p.id;
     this.send(conn, this.welcome(p));
     this.broadcast({ t: 'join', player: this.summary(p) }, p.id);
+    this.games.joined(p);
     this.log(`[${this.code}] ${name} joined (${this.players.size}/${MAX_PLAYERS})`);
   }
 
@@ -167,11 +181,16 @@ export class Room {
       t: 'welcome', v: PROTOCOL_VERSION, id: p.id, token: p.token, code: this.code, max: MAX_PLAYERS, host: this.hostId,
       players: [...this.players.values()].filter((o) => o.id !== p.id).map((o) => this.summary(o)),
       profile: p.profile, you: p.p,
+      cars: [...this.cars].map(([i, c]) => ({ i, ...c })),
+      game: this.games.state(),
     };
   }
 
   summary(p) {
-    return { id: p.id, name: p.name, character: p.character, p: p.p, f: p.f, s: p.s, m: p.m, away: p.away };
+    return {
+      id: p.id, name: p.name, character: p.character, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, away: p.away, in: p.space || null,
+      rec: recordsOf(p.profile?.progress), eq: p.profile?.equipped || [],
+    };
   }
 
   remove(p, why) {
@@ -179,6 +198,7 @@ export class Room {
     this.players.delete(p.id);
     this.persist(p, true);
     this.broadcast({ t: 'leave', id: p.id, why });
+    this.games.removed(p);
     if (this.hostId === p.id) this.pickHost();
     this.log(`[${this.code}] ${p.name} left (${why})`);
     if (this.players.size === 0) this.onEmpty();
@@ -208,26 +228,117 @@ export class Room {
         return;
       }
     }
+    if (p.space && pos[0] < ROOM_MIN_X) {
+      // still inside a building as far as we know (they come out with `in`)
+      this.send(p.conn, { t: 'fix', p: p.p });
+      return;
+    }
+    if (!this.games.allows(p, pos, mode)) {
+      // a game says no (out of the tag arena, or in a car during tag)
+      if (p.p) this.send(p.conn, { t: 'fix', p: p.p });
+      return;
+    }
     p.p = pos;
     p.f = Number.isFinite(+msg.f) ? Math.round(+msg.f * 1000) / 1000 : 0;
     p.s = Number.isFinite(+msg.s) ? Math.max(0, Math.min(60, Math.round(+msg.s * 10) / 10)) : 0;
     p.m = mode;
     p.at = t;
-    this.broadcast({ t: 'pl', id: p.id, p: p.p, f: p.f, s: p.s, m: p.m }, p.id);
+    // which car they're driving: one driver per car, first come first served
+    let car = mode === 'car' && Number.isInteger(msg.v) && msg.v >= 0 && msg.v < MAX_CARS ? msg.v : null;
+    if (car !== null && car !== p.v && this.driverOf(car, p.id)) {
+      this.send(p.conn, { t: 'carx', i: car });
+      car = null;
+    }
+    p.v = car;
+    const pl = { t: 'pl', id: p.id, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v };
+    if (p.space) pl.in = p.space;
+    // on play equipment (a swing seat, a pose, the skateboard) and its angles
+    const ride = mode === 'walk' ? cleanRide(msg.r) : null;
+    if (ride) { pl.r = ride; const ra = cleanNums(msg.ra, 3, 10); if (ra) pl.ra = ra; }
+    this.broadcast(pl, p.id);
+  }
+
+  /** The player (other than `exceptId`) currently driving car `i`, if any. */
+  driverOf(i, exceptId = null) {
+    for (const o of this.players.values()) if (o.id !== exceptId && !o.away && o.m === 'car' && o.v === i) return o;
+    return null;
+  }
+
+  /** Someone left a car here: tell everyone, and remember it for people who join later. */
+  onCarParked(p, msg) {
+    const i = Number(msg.i), pos = cleanPos(msg.p), r = Number(msg.r);
+    if (!Number.isInteger(i) || i < 0 || i >= MAX_CARS || !pos || !Number.isFinite(r) || !p.p) return;
+    const t = this.now();
+    if (t - (p.carAt || 0) < 250) return;
+    if (this.driverOf(i, p.id)) return; // someone's driving it; they say where it is
+    if (Math.hypot(pos[0] - p.p[0], pos[2] - p.p[2]) > 60) return; // it rolls a bit after you jump out, not this far
+    p.carAt = t;
+    const c = { p: pos, r: Math.round(r * 1000) / 1000 };
+    if (msg.k === 1) c.k = 1; // still locked (a parked car that got shunted, not one someone drove)
+    this.cars.delete(i);
+    this.cars.set(i, c);
+    if (this.cars.size > MAX_CARS_KEPT) this.cars.delete(this.cars.keys().next().value);
+    // u: still rolling when they got out (only relayed; the report when it stops is what's kept)
+    const u = Array.isArray(msg.u) && msg.u.length === 2 ? cleanVec([msg.u[0], 0, msg.u[1]], 45) : null;
+    this.broadcast({ t: 'car', i, ...c, ...(u ? { u: [u[0], u[2]] } : {}) }, p.id);
   }
 
   onTravel(p, msg) {
     const pos = cleanPos(msg.p);
     const t = this.now();
     if (!pos) return;
-    if (t - p.travelAt < 3000) {
+    if ((p.warpUntil || 0) > t) {
+      // a game moved them to their spot (start line, their half of the cage…)
+      p.warpUntil = 0;
+    } else if (t - p.travelAt < 3000 || this.games.blocksTravel(p)) {
       if (p.p) this.send(p.conn, { t: 'fix', p: p.p });
       return;
     }
     p.travelAt = t;
     p.p = pos;
     p.at = t;
+    p.space = null; // (the game takes them out of any shop first)
     this.broadcast({ t: 'pl', id: p.id, p: p.p, f: p.f, s: 0, m: p.m, tp: 1 }, p.id);
+  }
+
+  /**
+   * Into a shop, takeaway or pub (s), or back out onto the street (s null). Rooms are built past
+   * the map's east edge, so inside positions must be there; coming out has to be near where they
+   * went in (otherwise they're put back at that door). Not while a lobby game holds them in place.
+   */
+  onSpace(p, msg) {
+    const pos = cleanPos(msg.p);
+    const s = msg.s == null ? null : cleanSpace(msg.s);
+    if (!pos || (msg.s != null && !s)) return;
+    const t = this.now();
+    if (t - (p.spaceAt || 0) < 250 || p.m === 'car') {
+      if (p.p) this.send(p.conn, { t: 'fix', p: p.p });
+      return;
+    }
+    let at = pos;
+    if (s) {
+      if (pos[0] < ROOM_MIN_X) return;
+      if (this.games.blocksTravel(p)) {
+        if (p.p) this.send(p.conn, { t: 'fix', p: p.p });
+        return;
+      }
+      if (!p.space) p.door = p.p; // where they went in
+    } else {
+      if (!p.space) return; // already outside
+      if (p.door && Math.hypot(pos[0] - p.door[0], pos[2] - p.door[2]) > ROOM_EXIT_RANGE) {
+        at = p.door;
+        this.send(p.conn, { t: 'fix', p: at });
+      }
+      p.door = null;
+    }
+    p.spaceAt = t;
+    p.space = s;
+    p.p = at;
+    p.at = t;
+    p.s = 0;
+    p.v = null;
+    p.m = 'walk';
+    this.broadcast({ t: 'pl', id: p.id, p: p.p, f: p.f, s: 0, m: 'walk', tp: 1, ...(s ? { in: s } : {}) }, p.id);
   }
 
   onKick(p, msg) {
@@ -252,6 +363,7 @@ export class Room {
     p.ballAt = t;
     const pos = cleanPos(msg.p), v = cleanVec(msg.v, 60);
     if (!pos || !v) return;
+    this.lastBall = pos;
     this.broadcast({ t: 'ball', p: pos, v }, p.id);
   }
 
@@ -273,6 +385,17 @@ export class Room {
     this.broadcast({ t: 'gate', i, open: !!msg.open }, p.id);
   }
 
+  /** Shared play-equipment state (see-saw, roundabout): passed on to everyone else, ≤ 8/s per player. */
+  onPlay(p, msg) {
+    if (typeof msg.id !== 'string' || !PLAY_ID.test(msg.id)) return;
+    const s = cleanNums(msg.s, 4, 1000);
+    if (!s) return;
+    const t = this.now();
+    if (t - (p.playAt || 0) < 120) return;
+    p.playAt = t;
+    this.broadcast({ t: 'play', id: msg.id, s }, p.id);
+  }
+
   onCharacter(p, msg) {
     const character = cleanCharacter(msg.character);
     if (!character || character === p.character) return;
@@ -281,11 +404,15 @@ export class Room {
   }
 
   onSave(p, msg) {
+    const before = JSON.stringify([recordsOf(p.profile?.progress), p.profile?.equipped || []]);
     p.profile = sanitiseProfile({ progress: msg.progress, equipped: msg.equipped });
     p.profile.name = p.name;
     p.profile.character = p.character;
     p.dirty = true;
     this.persist(p, false);
+    // new records or a different hat: tell the others (friends leaderboard, cosmetics)
+    const rec = recordsOf(p.profile.progress), eq = p.profile.equipped;
+    if (JSON.stringify([rec, eq]) !== before) this.broadcast({ t: 'rec', id: p.id, rec, eq }, p.id);
   }
 
   /** Writes the profile at most every 20 s (storage writes are limited on the free tier), and on leaving. */
@@ -324,7 +451,7 @@ export function sanitiseProfile(raw) {
   const out = { progress: {}, equipped: [] };
   if (!raw || typeof raw !== 'object') return out;
   if (raw.progress && typeof raw.progress === 'object') {
-    for (const [k, v] of Object.entries(raw.progress).slice(0, 40)) {
+    for (const [k, v] of Object.entries(raw.progress).slice(0, 64)) {
       if (!/^[a-zA-Z0-9_.-]{1,40}$/.test(k)) continue;
       if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') out.progress[k] = v;
       else if (typeof v === 'string') out.progress[k] = v.slice(0, 80);

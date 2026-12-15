@@ -1,0 +1,313 @@
+// Lobby games refereed by the server: node --test server/   (or npm test)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Room } from './room.js';
+import { GAME } from '../shared/protocol.js';
+import { pointInPoly, nearPoly } from '../shared/arena.js';
+
+function harness() {
+  let t = 1000;
+  const timers = new Map();
+  let nextT = 1;
+  const clock = {
+    now: () => t,
+    setTimeout: (fn, ms) => { const id = nextT++; timers.set(id, { at: t + ms, fn }); return id; },
+    clearTimeout: (id) => timers.delete(id),
+    advance(ms) {
+      const end = t + ms;
+      for (;;) {
+        // run due timers in time order (a timer may set another)
+        const due = [...timers].filter(([, tm]) => tm.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        t = Math.max(t, due[1].at);
+        due[1].fn();
+      }
+      t = end;
+    },
+  };
+  const room = new Room('CROW-GAME2', { now: clock.now, timers: clock });
+  const join = async (name) => {
+    const c = { inbox: [], closed: null, send: (s) => c.inbox.push(JSON.parse(s)), close: (code) => { c.closed = code; } };
+    c.last = (type) => [...c.inbox].reverse().find((m) => m.t === type);
+    c.all = (type) => c.inbox.filter((m) => m.t === type);
+    c.ev = (e) => c.inbox.filter((m) => m.t === 'ge' && m.e === e);
+    room.connect(c);
+    await room.message(c, JSON.stringify({ t: 'hello', name, character: 'paddy', create: true }));
+    c.id = c.last('welcome').id;
+    c.say = (msg) => room.message(c, JSON.stringify(msg));
+    c.g = (msg) => room.message(c, JSON.stringify({ t: 'g', ...msg }));
+    c.at = (x, z) => room.message(c, JSON.stringify({ t: 'st', p: [x, 0, z], f: 0, s: 0 }));
+    return c;
+  };
+  return { room, clock, join };
+}
+
+const ARENA = [[-60, -70], [-20, -70], [-20, -20], [-60, -20]];
+
+test('only the lobby host can start or stop a game, and it needs two players', async () => {
+  const { join } = harness();
+  const a = await join('Ann');
+  await a.g({ a: 'start', k: 'tag', setup: { arena: ARENA } });
+  assert.match(a.last('gno').why, /at least 2/);
+  const b = await join('Ben');
+  await b.g({ a: 'start', k: 'tag', setup: { arena: ARENA } });
+  assert.equal(b.last('g'), undefined);
+  await a.g({ a: 'start', k: 'nope' });
+  assert.equal(a.last('g'), undefined);
+  await a.g({ a: 'start', k: 'tag', setup: { arena: [[1, 2]] } });
+  assert.match(a.last('gno').why, /arena/);
+  await a.g({ a: 'start', k: 'tag', setup: { arena: ARENA } });
+  assert.equal(b.last('g').g.k, 'tag');
+  await a.g({ a: 'start', k: 'cage', setup: { goals: [[0, 0], [30, 0]] } });
+  assert.match(a.last('gno').why, /already/);
+  await b.g({ a: 'stop' });
+  assert.equal(b.last('g').g.phase, 'ready');
+  await a.g({ a: 'stop' });
+  assert.equal(b.last('g').g.phase, 'over');
+  assert.equal(b.last('g').g.why, 'stopped');
+});
+
+test('Once Bounce: the server keeps turn order and the score, and checks each claim', async () => {
+  const { clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  await a.g({ a: 'start', k: 'bounce' });
+  let g = c.last('g').g;
+  assert.deepEqual(g.seats, [a.id, b.id]);
+  assert.deepEqual(g.queue, [c.id]);
+  assert.equal(g.phase, 'ready');
+  clock.advance(GAME.readyMs);
+  g = c.last('g').g;
+  assert.equal(g.phase, 'play');
+  assert.equal(g.m.phase, 'serve');
+  assert.equal(g.m.server, 0); // Ann serves first
+  // only the server can serve; the queued player can't do anything
+  await b.g({ a: 'serve' });
+  await c.g({ a: 'serve' });
+  assert.equal(a.last('g').g.m.phase, 'serve');
+  await a.g({ a: 'serve' });
+  assert.equal(a.last('g').g.m.phase, 'juggle');
+  // Ben can't tap on Ann's turn; Ann can't return before two keepy-uppies, or tap too fast
+  await b.g({ a: 'tap', q: 'perfect' });
+  await a.g({ a: 'kick', p: [0, 0, 0], v: [5, 3, 0] });
+  assert.equal(a.last('g').g.m.turn, 0);
+  await a.g({ a: 'tap', q: 'perfect' });
+  await a.g({ a: 'tap', q: 'perfect' }); // 0 ms later: ignored
+  assert.equal(a.last('g').g.m.touches, 1);
+  clock.advance(600);
+  await a.g({ a: 'tap', q: 'perfect' });
+  assert.equal(a.last('g').g.m.touches, 2);
+  // the ball stream comes only from whoever's turn it is
+  await b.g({ a: 'ball', p: [1, 1, 1], v: [0, 0, 0] });
+  assert.equal(c.last('gb'), undefined);
+  await a.g({ a: 'ball', p: [1, 1, 1], v: [0, 0, 0] });
+  assert.deepEqual(c.last('gb').p, [1, 1, 1]);
+  // a return from somewhere Ann isn't is refused
+  await a.at(0, 0);
+  await a.g({ a: 'kick', p: [50, 0, 50], v: [5, 3, 0] });
+  assert.equal(a.last('g').g.m.phase, 'juggle');
+  await a.g({ a: 'kick', p: [0.5, 1, 0], v: [5, 3, 0] });
+  g = a.last('g').g;
+  assert.equal(g.m.phase, 'flight');
+  assert.equal(g.m.turn, 1);
+  assert.deepEqual(b.ev('kick').at(-1).v, [5, 3, 0]);
+  // Ann can't say where Ben's ball landed; Ben's game can: in his half, the one bounce
+  await a.g({ a: 'land', in: 1, h: 0 });
+  assert.equal(b.last('g').g.m.bounced, false);
+  await b.g({ a: 'land', in: 1, h: 1 });
+  assert.equal(b.last('g').g.m.bounced, true);
+  // then a second bounce: Ann's point
+  await b.g({ a: 'land', in: 1, h: 1 });
+  g = c.last('g').g;
+  assert.deepEqual(g.m.score, [1, 0]);
+  assert.equal(g.m.phase, 'point');
+  assert.equal(c.ev('point').at(-1).why, 'two-bounces');
+  clock.advance(2600);
+  assert.equal(c.last('g').g.m.phase, 'serve');
+  assert.equal(c.last('g').g.m.server, 1); // serve alternates
+});
+
+test('Once Bounce: winner stays on, the loser queues, a ball left alone replays the point', async () => {
+  const { clock, join, room } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  await a.g({ a: 'start', k: 'bounce' });
+  clock.advance(GAME.readyMs);
+  // nobody serves for 20 s: the point goes to the receiver
+  clock.advance(GAME.bounceServeMs);
+  assert.deepEqual(c.last('g').g.m.score, [0, 1]);
+  clock.advance(2600);
+  // Ben serves, then lets it sit: replayed after 10 s
+  await b.g({ a: 'serve' });
+  clock.advance(GAME.bounceStuckMs);
+  assert.equal(c.ev('replay').length, 1);
+  assert.equal(c.last('g').g.m.phase, 'serve');
+  // fast-forward: Ann drops everything
+  const m = room.games.g.m;
+  m.score = [0, 6];
+  await b.g({ a: 'serve' });
+  clock.advance(300);
+  await b.g({ a: 'land', in: 1, h: 1 }); // Ben dropped it: Ann's point... no, the server is Ben
+  const g = c.last('g').g;
+  assert.deepEqual(g.m.score, [1, 6]);
+  m.score = [1, 6];
+  clock.advance(2600);
+  await a.g({ a: 'serve' });
+  clock.advance(300);
+  await a.g({ a: 'land', in: 1, h: 0 }); // Ann drops it: Ben wins 7–1
+  assert.equal(c.ev('over').at(-1).id, b.id);
+  assert.equal(c.last('g').g.phase, 'between');
+  clock.advance(6000);
+  const next = c.last('g').g;
+  assert.deepEqual(next.seats, [c.id, b.id]); // Cat takes Ann's place
+  assert.deepEqual(next.queue, [a.id]);
+  assert.equal(next.wins[b.id], 1);
+  // the winner leaves mid-match: Cat wins it, Ann comes back in
+  clock.advance(GAME.readyMs);
+  await b.say({ t: 'bye' });
+  room.disconnect(b, true);
+  assert.equal(c.ev('over').at(-1).id, c.id);
+  clock.advance(3000);
+  assert.deepEqual(c.last('g').g.seats, [c.id, a.id]);
+});
+
+test('tag: tags only count close up, no tag-backs, out of the arena is put back, least time as "it" wins', async () => {
+  const { clock, join, room } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await a.at(-40, -40);
+  await b.at(-40, -45);
+  await a.g({ a: 'start', k: 'tag', setup: { arena: ARENA } });
+  const g0 = b.last('g').g;
+  assert.ok([a.id, b.id].includes(g0.it));
+  clock.advance(GAME.readyMs + 1000);
+  assert.equal(b.last('g').g.phase, 'play');
+  room.games.g.it = a.id; // make Ann it
+  // too far: 5 m
+  await a.g({ a: 'tag', id: b.id });
+  assert.equal(room.games.g.it, a.id);
+  clock.advance(100);
+  await b.at(-40, -42);
+  clock.advance(5000);
+  await a.g({ a: 'tag', id: b.id });
+  assert.equal(b.last('g').g.it, b.id);
+  assert.equal(b.ev('tag').at(-1).by, a.id);
+  // straight back: not allowed
+  await b.g({ a: 'tag', id: a.id });
+  assert.equal(room.games.g.it, b.id);
+  clock.advance(GAME.tagImmuneMs);
+  await b.g({ a: 'tag', id: a.id });
+  assert.equal(room.games.g.it, a.id);
+  // running out of the Bongs: put back
+  await b.at(-40, -30);
+  clock.advance(2000);
+  await b.at(-40, -10); // 6 m north of the edge
+  assert.deepEqual(b.last('fix').p, [-40, 0, -30]);
+  // no cars in tag
+  await room.message(b, JSON.stringify({ t: 'st', p: [-40, 0, -31], f: 0, s: 0, m: 'car', v: 3 }));
+  assert.deepEqual(b.last('fix').p, [-40, 0, -30]);
+  // map travel is off
+  await b.say({ t: 'tp', p: [100, 0, 100] });
+  assert.deepEqual(b.last('fix').p, [-40, 0, -30]);
+  clock.advance(GAME.tagMs);
+  const g = b.last('g').g;
+  assert.equal(g.phase, 'over');
+  assert.equal(g.result.winner, b.id); // Ann was it for much longer
+  assert.ok(g.result.order[1].ms > g.result.order[0].ms);
+  clock.advance(GAME.overMs);
+  assert.equal(b.last('g').g, null);
+});
+
+test('tag: the game warps everyone in once, even right after a map jump', async () => {
+  const { join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await b.say({ t: 'tp', p: [200, 0, 200] });
+  await a.g({ a: 'start', k: 'tag', setup: { arena: ARENA } });
+  await b.say({ t: 'tp', p: [-40, 0, -40] });
+  assert.equal(a.last('pl').tp, 1);
+  assert.deepEqual(a.last('pl').p, [-40, 0, -40]);
+  await b.say({ t: 'tp', p: [200, 0, 200] }); // the warp is used up
+  assert.deepEqual(b.last('fix').p, [-40, 0, -40]);
+});
+
+test('race: checkpoints in order, only where the racer is, results by time', async () => {
+  const { clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const route = [{ p: [0, 0], n: 'Start' }, { p: [100, 0], n: 'Church' }, { p: [100, 100], n: 'Finish' }];
+  await a.g({ a: 'start', k: 'race', setup: { route: [{ p: [0, 0] }, { p: [5, 0] }] } });
+  assert.match(a.last('gno').why, /too close/);
+  await a.g({ a: 'start', k: 'race', setup: { route } });
+  assert.equal(b.last('g').g.phase, 'grid');
+  await a.at(0, 0);
+  await b.at(0, 4);
+  await a.g({ a: 'cp', i: 1 }); // before the start
+  clock.advance(GAME.raceGridMs);
+  assert.equal(b.last('g').g.phase, 'go');
+  await a.g({ a: 'cp', i: 1 }); // not there yet
+  assert.equal(a.ev('cp').length, 0);
+  const drive = async (c, x, z) => { clock.advance(3000); await room_st(c, x, z); };
+  const room_st = (c, x, z) => c.say({ t: 'st', p: [x, 0, z], f: 0, s: 30, m: 'car', v: c.id });
+  await drive(a, 95, 0);
+  await a.g({ a: 'cp', i: 2 }); // skipping one
+  assert.equal(a.ev('cp').length, 0);
+  await a.g({ a: 'cp', i: 1 });
+  assert.equal(b.ev('cp').at(-1).id, a.id);
+  await drive(a, 100, 95);
+  await a.g({ a: 'cp', i: 2 });
+  assert.equal(b.ev('finish').at(-1).place, 1);
+  assert.equal(b.ev('finish').at(-1).ms, 6000);
+  // the rest get 45 s
+  clock.advance(GAME.raceAfterFirstMs);
+  const g = b.last('g').g;
+  assert.equal(g.phase, 'over');
+  assert.equal(g.result.winner, a.id);
+  assert.equal(g.result.order[1].ms, null);
+});
+
+test('cage: teams alternate, goals only from the ball host with the ball at that goal, first to 5', async () => {
+  const { clock, join, room } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  await a.g({ a: 'start', k: 'cage', setup: { goals: [[0, 0], [30, 0]] } });
+  let g = c.last('g').g;
+  assert.deepEqual(g.teams, [[a.id, c.id], [b.id]]);
+  clock.advance(GAME.readyMs);
+  assert.equal(c.last('g').g.phase, 'play');
+  const ball = (x, z) => { clock.advance(30); return a.say({ t: 'ball', p: [x, 0.2, z], v: [0, 0, 0] }); }; // (≤ 40/s)
+  await ball(15, 0);
+  await a.g({ a: 'goal', g: 1 }); // the ball is in the middle
+  assert.deepEqual(room.games.g.score, [0, 0]);
+  await ball(30.5, 0);
+  await b.g({ a: 'goal', g: 1 }); // not the ball host
+  assert.deepEqual(room.games.g.score, [0, 0]);
+  await a.g({ a: 'goal', g: 1 });
+  assert.deepEqual(c.ev('goal').at(-1).score, [1, 0]);
+  assert.equal(c.last('g').g.phase, 'kickoff');
+  await a.g({ a: 'goal', g: 1 }); // during kick-off
+  assert.deepEqual(room.games.g.score, [1, 0]);
+  for (let i = 0; i < 4; i++) {
+    clock.advance(GAME.cageKickoffMs);
+    await ball(30.5, 0);
+    await a.g({ a: 'goal', g: 1 });
+  }
+  g = c.last('g').g;
+  assert.equal(g.phase, 'over');
+  assert.deepEqual(g.result, { score: [5, 0], winner: 0 });
+  // Dan turns up after: nothing to join; a new game puts him on a team
+  const d = await join('Dan');
+  await a.g({ a: 'start', k: 'cage', setup: { goals: [[0, 0], [30, 0]] } });
+  assert.deepEqual(d.last('g').g.teams, [[a.id, c.id], [b.id, d.id]]);
+});
+
+test('arena geometry', () => {
+  assert.equal(pointInPoly(-40, -40, ARENA), true);
+  assert.equal(pointInPoly(0, 0, ARENA), false);
+  assert.equal(nearPoly(-17, -40, ARENA, 4), true);
+  assert.equal(nearPoly(-15, -40, ARENA, 4), false);
+});

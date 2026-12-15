@@ -1,0 +1,157 @@
+// Two-browser online test: two separate Chrome instances play in one lobby against a real lobby server.
+//   node online.mjs [url]       e.g. http://127.0.0.1:8791/ (npx wrangler dev) or the deployed address
+// Covers: create a lobby → join by invite link → each sees the other → movement arrives →
+// ball kick shared → chat → gate shared → character change → drop + reconnect → leave.
+// Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high.
+import puppeteer from 'puppeteer-core';
+
+const url = new URL(process.argv[2] || 'http://127.0.0.1:8791/');
+const quality = process.env.QUALITY || 'low';
+const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const LOAD_MS = Number(process.env.LOAD_TIMEOUT || 600000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ok = [], fail = [], errors = [];
+const check = (name, cond, info = '') => { (cond ? ok : fail).push(`${name} ${info}`.trim()); console.log(cond ? '  ok  ' : '  FAIL', name, info); };
+const t0 = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s]`, ...a);
+
+async function launch(tag) {
+  // separate browser processes = separate localStorage (own token) and no background-tab throttling
+  const browser = await puppeteer.launch({
+    executablePath: chrome, headless: 'new', protocolTimeout: 900000, timeout: 300000,
+    args: ['--window-size=960,600', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--no-sandbox', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+  });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 960, height: 600 });
+  page.setDefaultNavigationTimeout(LOAD_MS);
+  page.setDefaultTimeout(LOAD_MS);
+  page.on('pageerror', (e) => errors.push(`[${tag} pageerror] ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${tag} console.error] ${m.text()}`); });
+  await page.evaluateOnNewDocument((q) => {
+    localStorage.setItem('explorer.quality', q);
+    localStorage.setItem('explorer.drs', '0');
+  }, quality);
+  return { browser, page, tag, ev: (f, ...a) => page.evaluate(f, ...a) };
+}
+
+async function ready(p, href) {
+  await p.page.goto(href, { waitUntil: 'load' });
+  await p.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
+  log(p.tag, 'menu ready');
+}
+
+const NET_MS = Number(process.env.NET_TIMEOUT || 90000); // a loaded machine can take ~40 s to open a lobby socket
+const waitFor = (p, fn, arg, ms = NET_MS) => p.page.waitForFunction(fn, { timeout: ms, polling: 200 }, arg).then(() => true, () => false);
+
+const A = await launch('A');
+const B = await launch('B');
+let code = null;
+try {
+  // load both at once (world generation is the slow part)
+  await Promise.all([ready(A, url.href), ready(B, url.href)]);
+
+  // --- A creates a lobby: Online → pick character → name → Create
+  await A.page.click('#btn-online');
+  await A.page.waitForSelector('#btn-pick', { visible: true });
+  await A.page.click('#btn-pick');
+  await A.page.waitForSelector('#online-name', { visible: true });
+  await A.page.type('#online-name', 'Alice');
+  await A.page.click('#btn-create');
+  const aIn = await waitFor(A, () => window.game.online.myId !== null && !window.game.menu.isOpen);
+  code = await A.ev(() => window.game.online.code);
+  check('A creates a lobby and is playing', aIn, code || '');
+  if (!aIn) throw new Error(`A never got into the lobby: ${await A.ev(() => document.getElementById('online-status').textContent)}`);
+
+  // --- B opens the invite link: character screen with the invite note → name → Join
+  const invite = new URL(url.href); invite.searchParams.set('room', code);
+  await B.page.goto(invite.href, { waitUntil: 'load' });
+  await B.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
+  const note = await B.ev(() => document.getElementById('chars-note').textContent);
+  check('invite link shows the invite', note.includes(code), JSON.stringify(note));
+  await B.page.click('#btn-pick');
+  await B.page.waitForSelector('#online-name', { visible: true });
+  check('invite fills in the code', (await B.ev(() => document.getElementById('online-code').value)) === code);
+  await B.page.type('#online-name', 'Bob');
+  await B.page.click('#btn-join');
+  const bIn = await waitFor(B, () => window.game.online.myId !== null && !window.game.menu.isOpen);
+  check('B joins by invite link', bIn, bIn ? '' : await B.ev(() => document.getElementById('online-status').textContent));
+  if (!bIn) throw new Error('B never got into the lobby');
+
+  // --- each sees the other, drawn with a character and a name label
+  check('A sees B', await waitFor(A, () => [...window.game.online.remotes.values()].some((r) => r.name === 'Bob' && r.ready)));
+  check('B sees A', await waitFor(B, () => [...window.game.online.remotes.values()].some((r) => r.name === 'Alice' && r.ready)));
+  check('lobby panel shows 2/4', await waitFor(B, () => document.getElementById('lobby-count')?.textContent === '2/4'));
+  check('A is the ball host', (await A.ev(() => window.game.online.hostId === window.game.online.myId)) && (await B.ev(() => window.game.online.hostId !== window.game.online.myId)));
+
+  // --- movement: A walks forward, B sees A's character move
+  const remoteA = () => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r ? [r.object.position.x, r.object.position.z] : null; };
+  const before = await B.ev(remoteA);
+  const aBefore = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  await A.page.keyboard.down('KeyW'); await sleep(2000); await A.page.keyboard.up('KeyW'); await sleep(800);
+  const aAfter = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  const after = await B.ev(remoteA);
+  const walked = Math.hypot(aAfter[0] - aBefore[0], aAfter[1] - aBefore[1]);
+  const seen = Math.hypot(after[0] - before[0], after[1] - before[1]);
+  const gap = Math.hypot(after[0] - aAfter[0], after[1] - aAfter[1]);
+  check('B sees A walk', walked > 1 && seen > 1 && gap < 1.5, `walked ${walked.toFixed(1)} m, seen ${seen.toFixed(1)} m, gap ${gap.toFixed(2)} m`);
+
+  // --- map travel (teleport) is accepted and shown
+  const tp = await A.ev(() => { const g = window.game, p = g.player.position; g.player.teleport(p.x + 40, p.z + 10, 0); g.online.travelled(); return [g.player.position.x, g.player.position.z]; });
+  await sleep(1500);
+  const afterTp = await B.ev(remoteA);
+  const aNow = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  check('teleport is shared, not corrected', Math.hypot(afterTp[0] - tp[0], afterTp[1] - tp[1]) < 1.5 && Math.hypot(aNow[0] - tp[0], aNow[1] - tp[1]) < 3, `B sees ${afterTp.map((n) => n.toFixed(1))}, A at ${aNow.map((n) => n.toFixed(1))}`);
+
+  // --- ball: B (guest) walks up to the ball and kicks; A (host) sees it move
+  const ball0 = await A.ev(() => window.game.football.ball.position.toArray());
+  await B.ev(async () => { const g = window.game, b = g.football.ball.position; g.player.teleport(b.x + 0.6, b.z + 0.6, 0); g.online.travelled(); });
+  await sleep(3500); // past the 3 s travel limit before anyone else travels
+  await B.page.keyboard.press('KeyF');
+  await sleep(1500);
+  const ball1 = await A.ev(() => window.game.football.ball.position.toArray());
+  const ballB = await B.ev(() => window.game.football.ball.position.toArray());
+  const moved = Math.hypot(ball1[0] - ball0[0], ball1[2] - ball0[2]);
+  check('guest kick moves the host\'s ball', moved > 0.5, `${moved.toFixed(1)} m`);
+  await sleep(1500);
+  const settleA = await A.ev(() => window.game.football.ball.position.toArray());
+  const settleB = await B.ev(() => window.game.football.ball.position.toArray());
+  check('ball agrees on both screens', Math.hypot(settleA[0] - settleB[0], settleA[2] - settleB[2]) < 1, `A ${settleA.map((n) => n.toFixed(1))} B ${settleB.map((n) => n.toFixed(1))} (B at kick ${ballB.map((n) => n.toFixed(1))})`);
+
+  // --- chat: A presses T, types, Enter; B's chat shows it
+  await A.page.keyboard.press('KeyT'); await sleep(300);
+  await A.page.keyboard.type('hello from the cage');
+  await A.page.keyboard.press('Enter');
+  check('chat reaches B', await waitFor(B, () => document.body.innerText.includes('hello from the cage'), null, NET_MS));
+
+  // --- gate: A toggles the first gate through the game; B's gate follows
+  const gi = await A.ev(() => { const gs = window.game.world.gates; const g = gs?.gates?.[0]; if (!g) return null; const open = !gs.isOpen(g); gs.toggle(g, open); return open; });
+  if (gi === null) check('gate found', false);
+  else check('gate is shared', await waitFor(B, (open) => window.game.world.gates.isOpen(window.game.world.gates.gates[0]) === open, gi), `open=${gi}`);
+
+  // --- character change shows for the other player
+  const chB0 = await A.ev(() => [...window.game.online.remotes.values()][0].characterId);
+  await B.page.keyboard.press('KeyC'); await sleep(1500);
+  const myChar = await B.ev(() => window.game.player.character.def.id);
+  check('character change is shared', await waitFor(A, (id) => [...window.game.online.remotes.values()][0].characterId === id, myChar), `${chB0} → ${myChar}`);
+
+  // --- B's connection drops: A sees "reconnecting", B reconnects into its slot
+  await B.ev(() => window.game.online.net.ws.close(4000, 'test drop'));
+  const away = await waitFor(A, () => [...window.game.online.remotes.values()].some((r) => r.away), null, NET_MS);
+  const back = await waitFor(B, () => window.game.online.net?.open && window.game.online.remotes.size === 1, null, NET_MS);
+  const backOnA = await waitFor(A, () => [...window.game.online.remotes.values()].every((r) => !r.away) && window.game.online.remotes.size === 1, null, NET_MS);
+  check('dropped player reconnects into their slot', away && back && backOnA, `away=${away} back=${back} A sees back=${backOnA}`);
+
+  // --- B leaves: A is told and B's character goes
+  await B.ev(() => window.game.online.leave());
+  check('leave is shown to A', await waitFor(A, () => window.game.online.remotes.size === 0, null, NET_MS));
+} catch (e) {
+  check('test ran to the end', false, e.message);
+} finally {
+  if (code) log('lobby', code);
+  await Promise.all([A.browser.close(), B.browser.close()]);
+}
+const errs = errors.filter((e) => !/favicon|ERR_CONNECTION_REFUSED/.test(e));
+console.log(`\nPASS ${ok.length}  FAIL ${fail.length}  page errors ${errs.length}`);
+for (const f of fail) console.log('  FAIL', f);
+for (const e of errs.slice(0, 20)) console.log('  ', e);
+process.exit(fail.length || errs.length ? 1 : 0);
