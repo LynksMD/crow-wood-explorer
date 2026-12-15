@@ -13,6 +13,9 @@ import { sfx } from '../game/sfx.js';
  *    things to do, and they become "Lano's list" (top-left): skate the ramp, the swings,
  *    Once Bounce, ask him along. Each one ticks off as you do it; the nearest one left is the goal.
  *
+ * At night Lano's at home (src/game/DayNight.js): the guide says to say hiya in the morning, and
+ * the things on his list that need him wait till then.
+ *
  * Saved in localStorage (explorer.onboarding), so it happens once. The help panel can run it again.
  */
 const KEY = 'explorer.onboarding';
@@ -27,6 +30,7 @@ export class Onboarding {
     this.firstVisit = !this.state.met && !this.state.done;
     this.active = false; // started playing
     this.suspended = false; // in Story Mode: no guide, no hints
+    this.night = null; // DayNight (main.js sets it): Lano's at home at night
     this.intro = null; // Lano's first chat: { step, t, … }
     this.target = null; // POI the guide is pointing at
     this.pinned = null; // a list item the player clicked (overrides the nearest one)
@@ -59,7 +63,9 @@ export class Onboarding {
   start() {
     if (this.active) return;
     this.active = true;
-    if (this.firstVisit && this.lano) {
+    if (this.firstVisit && this.lano && this.lanoGone) {
+      this.hud.toast(`Welcome to ${this.config.name}! It's night, so Lano's gone home: he'll be by the playground in the morning.`, 5000);
+    } else if (this.firstVisit && this.lano) {
       // face Lano, so the first thing you see is who to go and talk to
       const p = this.player.position, l = this.lano.object.position;
       this.player.teleport(p.x, p.z, Math.atan2(-(l.x - p.x), -(l.z - p.z)));
@@ -80,7 +86,7 @@ export class Onboarding {
     this.pinned = null;
     this.walked = 0;
     if (this.lano && !this.play.buddy.following && !this.football.inMatch) this.lano.goHome?.();
-    this.hud.toast('Go and find Lano again: he\'s marked on your map.', 3500);
+    this.hud.toast(this.lanoGone ? 'Lano\'s gone home for the night: say hiya to him in the morning.' : 'Go and find Lano again: he\'s marked on your map.', 3500);
     this.render(true);
   }
 
@@ -92,6 +98,16 @@ export class Onboarding {
     this.setCoach(null);
     this.render(true);
     this.hud.toast('Guide off. H shows every control; it can be run again from there.', 4000);
+  }
+
+  /** Lano's at home for the night (DayNight: from dusk till morning). */
+  get lanoGone() {
+    return !!this.night?.active;
+  }
+
+  /** Things on his list that need him there. */
+  needsLano(task) {
+    return task.id === 'buddy' || (task.id === 'bounce' && !this.isOnline());
   }
 
   get listActive() {
@@ -136,7 +152,12 @@ export class Onboarding {
       this.listShownAt = this.t;
       this.render(true);
     }
-    if (this.firstVisit && !this.state.met && this.lano && !busy) {
+    // it got dark while he was saying hello: he's off home
+    if (this.intro && this.lanoGone) {
+      this.endIntro(false);
+      this.hud.toast('It\'s getting dark: Lano\'s off home. Say hiya to him in the morning.', 4000);
+    }
+    if (this.firstVisit && !this.state.met && this.lano && !busy && !this.lanoGone) {
       if (!this.intro && this.lano.object.position.distanceTo(p) < MEET_DIST && !this.play.riding) this.beginIntro();
     }
     if (this.intro) prompt = this.updateIntro(dt, fPressed, busy);
@@ -272,9 +293,9 @@ export class Onboarding {
   /** The point of interest the guide points at now. */
   pickTarget() {
     if (!this.firstVisit && !this.listActive) return null;
-    if (!this.state.met) return this.poi('lano');
+    if (!this.state.met) return this.lanoGone ? null : this.poi('lano');
     if (!this.listActive) return null;
-    const left = this.tasks().filter((x) => !this.state.tasks[x.id]);
+    const left = this.tasks().filter((x) => !this.state.tasks[x.id] && !(this.lanoGone && this.needsLano(x)));
     const pinned = left.find((x) => x.id === this.pinned);
     if (pinned) return this.poi(pinned.poi);
     const p = this.player.position;
@@ -444,7 +465,12 @@ export class Onboarding {
 
     const where = this.target ? this.whereText(this.target) : '';
     let html;
-    if (!this.state.met) {
+    if (!this.state.met && this.lanoGone) {
+      const z = !this.isOnline() && !this.isTouch() ? ' (<kbd>Z</kbd> waits till morning)' : '';
+      html = `<div class="guide-head"><span>Getting started</span><button data-skip title="Turn the guide off">Skip</button></div>
+        <div class="guide-goal">Say hiya to <b>Lano</b> · <em>in the morning</em></div>
+        <div class="guide-how">He's gone home for the night${z}</div>`;
+    } else if (!this.state.met) {
       html = `<div class="guide-head"><span>Getting started</span><button data-skip title="Turn the guide off">Skip</button></div>
         <div class="guide-goal">Go and say hiya to <b>Lano</b>${this.intro ? ' · <em>here</em>' : where}</div>
         <div class="guide-how">He's marked <span class="guide-dot"></span> on your map</div>`;
@@ -454,6 +480,9 @@ export class Onboarding {
       const targetPoi = this.target?.id;
       const items = tasks.map((x) => {
         const done = !!t[x.id];
+        if (!done && this.lanoGone && this.needsLano(x)) {
+          return `<li data-task="${x.id}" class="later" title="Lano's home for the night"><span class="guide-box"></span><span class="guide-text">${x.text}<small>In the morning: Lano's gone home</small></span></li>`;
+        }
         const on = !done && x.poi === targetPoi && (this.pinned ? this.pinned === x.id : true);
         return `<li data-task="${x.id}" class="${done ? 'done' : ''}${on ? ' on' : ''}" title="${done ? 'Done' : 'Click to head here'}">
           <span class="guide-box">${done ? '✓' : ''}</span><span class="guide-text">${x.text}${on ? where : ''}${on ? `<small>${x.how}</small>` : ''}</span></li>`;

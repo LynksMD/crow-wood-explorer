@@ -5,7 +5,7 @@
 // Covers: both get the server's park clock, whatever their own (?time) → nobody can wait (Z) online, not
 // even the host → it's dark, so the host's keeper comes and shows on B (van, then him on
 // foot near where A's game has him, the gates as he locks them) → B in his torch: A's game chases B, the
-// server passes the catch on, and B is walked out of the park → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
+// server passes the catch on, and B is walked out of the park → in a game of cage football at night the keeper leaves them alone → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] || 'http://localhost:5199/');
@@ -76,8 +76,8 @@ try {
 
   const clocks = async () => [await A.ev(() => window.game.night.week), await B.ev(() => window.game.night.week)];
   const [ca, cb] = await clocks();
-  const hour = Math.floor((ca % 1440) / 60);
-  check("one park clock: both get the server's time, not their own", Math.abs(ca - cb) < 1 && (hour === 22 || hour === 23), `A ${ca.toFixed(1)} B ${cb.toFixed(1)} (run the server with PARK_CLOCK_AT=22:20)`);
+  const tod = ca % 1440; // (the server's night: 22:00 to 04:00, not A's 21:40 or B's 08:00)
+  check("one park clock: both get the server's time, not their own", Math.abs(ca - cb) < 1 && (tod >= 22 * 60 || tod < 4 * 60), `A ${ca.toFixed(1)} B ${cb.toFixed(1)} (run the server with PARK_CLOCK_AT=22:20)`);
 
   // nobody can make time pass online, not even the host
   const waits = {};
@@ -87,7 +87,8 @@ try {
     await sleep(400);
     waits[P.tag] = { toast: await toast(P), moved: +((await P.ev(() => window.game.night.week)) - before).toFixed(2) };
   }
-  check('Z is refused online, for the host too', Object.values(waits).every((w) => /nobody can skip/i.test(w.toast) && Math.abs(w.moved) < 2), JSON.stringify(waits));
+  waits.button = { A: await A.ev(() => !document.getElementById('btn-night').getClientRects().length), B: await B.ev(() => !document.getElementById('btn-night').getClientRects().length) };
+  check('Z is refused online, for the host too, and the wait button is hidden', [waits.A, waits.B].every((w) => /no skipping time/i.test(w.toast) && Math.abs(w.moved) < 2) && waits.button.A && waits.button.B, JSON.stringify(waits));
   const [ca3, cb3] = await clocks();
   check('the clocks still agree', Math.abs(ca3 - cb3) < 1, `A ${ca3.toFixed(1)} B ${cb3.toFixed(1)}`);
 
@@ -147,11 +148,31 @@ try {
   await sleep(3500); // (the server allows one map travel per 3 s)
   await B.ev(([x, z]) => { const g = window.game; g.player.teleport(x, z); g.online.travelled(); }, spot);
   const caught = await waitFor(B, () => window.game.night.caughtTonight, null, 60000);
-  const out = await B.ev(() => { const n = window.game.night, p = window.game.player.position; return { outside: !n.inPark(p.x, p.z), banner: document.body.innerText.includes('Caught!') }; });
+  const out = await B.ev(() => { const n = window.game.night, p = window.game.player.position; return { outside: !n.inPark(p.x, p.z), told: /walked you out/.test(document.getElementById('toast').textContent) }; });
   check('B, in his torch, is caught by the host\'s keeper and walked out of the park', spot[2] && caught && out.outside, JSON.stringify({ spotInPark: spot[2], caught, ...out }));
   await sleep(6000);
   const kc = await A.ev(() => ({ sent: window.__kc, state: window.game.night.kp.state }));
   check('the host\'s keeper catches B once, not over and over', kc.sent >= 1 && kc.sent <= 2 && kc.state !== 'chase', JSON.stringify(kc));
+  // a lobby game at night (cage football: the cage is in the park): the keeper leaves the players in it alone
+  // till it's over (tag and hide and seek are in The Bongs, outside the park, where he doesn't go)
+  const idB = await B.ev(() => window.game.online.myId);
+  await A.ev(() => document.querySelector('#lobby-games [data-start="cage"]').click());
+  const tagOn = await waitFor(A, () => window.game.lobbyGames.playing, null, 30000) && await waitFor(B, () => window.game.lobbyGames.playing, null, 30000);
+  await sleep(3000); // (everyone placed for kick-off)
+  const kc0 = await A.ev(() => window.__kc);
+  const lit = await A.ev((id) => {
+    const n = window.game.night, kp = n.kp, q = window.game.online.remotes.get(id).object.position;
+    kp.x = q.x + 2.5; kp.z = q.z; kp.state = 'look'; kp.wait = 60; n.spared = null;
+    kp.torch = kp.facing = Math.atan2(-(q.x - kp.x), -(q.z - kp.z));
+    return { inPark: n.inPark(q.x, q.z), seen: n.targets().find((t) => t.id === id) };
+  }, idB);
+  await sleep(6000);
+  const during = await A.ev(() => ({ kc: window.__kc, state: window.game.night.kp.state, chasing: window.game.night.kp.target ?? null, game: window.game.lobbyGames.playing }));
+  check('in a lobby game (cage football) at night, the keeper leaves the players alone', tagOn && lit.inPark && during.kc === kc0 && during.state !== 'chase' && during.game === true, JSON.stringify({ tagOn, lit, kc0, during }));
+  await A.ev(() => window.game.lobbyGames.send({ a: 'stop' }));
+  await waitFor(A, () => !window.game.lobbyGames.playing, null, 15000);
+  await waitFor(B, () => !window.game.lobbyGames.playing, null, 15000);
+
   // B leaves: on its own again it carries on from the lobby's time (not back to its own ?time=08:00)
   await B.ev(() => window.game.online.leave());
   await sleep(1500);

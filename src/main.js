@@ -275,7 +275,9 @@ async function main() {
   // searches with a torch till morning. Z waits till dark / till morning (src/game/DayNight.js)
   const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek });
   await night.init();
-  online.dayNight = night; // (one clock for a lobby; the keeper from the host's game)
+  online.dayNight = night; // (the park clock, everyone's; the keeper from the host's game)
+  onboarding.night = night; // (Lano's at home at night: the first-visit guide waits for morning)
+  night.lobbyGames = lobbyGames; // (the keeper leaves anyone in a lobby game alone till it's over)
   document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.wait(); });
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
