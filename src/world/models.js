@@ -111,7 +111,12 @@ class Model {
 export const models = {
   byName: new Map(),
   failed: [],
-  async load(base = import.meta.env?.BASE_URL ?? '/') {
+  /** Loads every model once; later calls share the same promise (main.js starts it at page load). */
+  load(base = import.meta.env?.BASE_URL ?? '/') {
+    this.loading ||= this.loadAll(base);
+    return this.loading;
+  },
+  async loadAll(base) {
     // ?nomodels: use the built-in versions (for comparing looks and performance)
     if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('nomodels')) return this;
     const loader = new GLTFLoader();
