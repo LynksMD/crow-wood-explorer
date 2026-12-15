@@ -297,3 +297,49 @@ test('going into a shop or pub and coming back out', async () => {
   await say(a, { t: 'st', p: [0.5, 0, 0], f: 0, s: 3 });
   assert.equal(b.last('pl').in, undefined);
 });
+
+test('one park clock for the lobby: from its creator, moved only by the host', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann', { clk: 21 * 60 });
+  assert.equal(a.last('welcome').clock, 21 * 60);
+  clock.advance(60000); // a real minute: six on the park clock
+  const b = await join('Ben', { clk: 3 * 60 }); // a joiner's own clock doesn't count
+  assert.equal(b.last('welcome').clock, 21 * 60 + 6);
+  await room.message(b, JSON.stringify({ t: 'clk', m: 300 })); // not the host
+  assert.equal(a.last('clk'), undefined);
+  await room.message(a, JSON.stringify({ t: 'clk', m: 4 * 60 + 50 }));
+  assert.equal(b.last('clk').m, 4 * 60 + 50);
+  await room.message(a, JSON.stringify({ t: 'clk', m: 5000 })); // nonsense
+  clock.advance(1000);
+  assert.equal(room.welcome(room.players.get(b.last('welcome').id)).clock, 4 * 60 + 50.1);
+});
+
+test('the park keeper comes from the host, is passed on, and catches only someone next to him', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const bid = b.last('welcome').id;
+  const kp = { t: 'kp', p: [10, 20], f: 1.2, h: 1.5, s: 7, g: 3, v: [40, 80, 0.5], c: bid, u: [[bid, 0.8], [999, 1]] };
+  await room.message(b, JSON.stringify(kp)); // only the host runs him
+  assert.equal(a.last('kp'), undefined);
+  await room.message(a, JSON.stringify(kp));
+  const got = b.last('kp');
+  assert.deepEqual(got.p, [10, 20]);
+  assert.equal(got.c, bid);
+  assert.deepEqual(got.u, [[bid, 0.8]], 'unknown players dropped');
+  await room.message(a, JSON.stringify({ ...kp, s: 99 })); // junk state: ignored
+  // late joiners see him straight away
+  clock.advance(200);
+  const c = await join('Cat');
+  assert.deepEqual(c.last('welcome').keeper.p, [10, 20]);
+  // a catch counts only near where he is
+  await room.message(b, JSON.stringify({ t: 'st', p: [40, 0, 20] }));
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  assert.equal(b.last('kc'), undefined, 'too far away');
+  clock.advance(5000);
+  await room.message(b, JSON.stringify({ t: 'st', p: [12, 0, 21] }));
+  await room.message(b, JSON.stringify({ t: 'kc', id: bid })); // not the host
+  assert.equal(b.last('kc'), undefined);
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  assert.ok(b.last('kc'));
+});

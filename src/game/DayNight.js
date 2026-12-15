@@ -8,6 +8,7 @@ import { sfx } from './sfx.js';
 import {
   CLOCK, NIGHT, sunAtClock, darknessAt, formatClock, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
 } from './dayNightRules.js';
+import { clockNow, KEEPER_STATES } from '../../shared/protocol.js';
 
 /**
  * Day and night. The park's clock always runs: an hour goes by every 10 real minutes, starting at
@@ -24,8 +25,13 @@ import {
  * he unlocks in the morning, and you've beaten him.
  *
  * The rules (clock, sun, what the torch sees, suspicion, path finding) are in dayNightRules.js,
- * tested by npm test. Everything here is local to your own game: in an online lobby the light
- * still changes, but there's no keeper and no waiting. Inside a shop Interiors.js owns the light.
+ * tested by npm test. Inside a shop Interiors.js owns the light.
+ *
+ * Online: a lobby has one clock, the server's (it starts from the creator's time; only the host
+ * can wait, which moves it for everyone). The keeper is run by the host's game, like the cage
+ * ball: he hunts everyone in the lobby and the host streams him (kp, 10 a second); the others
+ * draw him from that. A catch is checked by the server and sent to whoever was caught (kc). If
+ * the host leaves, the next host's game takes him over from where he was.
  *
  * Address bar: ?time=21:00 starts the clock there; ?clock=off keeps the park as it was built
  * (late afternoon, no keeper); automated browsers get that by default so benchmarks stay
@@ -119,7 +125,8 @@ export class DayNight {
     this.keeper = await Character.create(KEEPER);
     this.keeper.object.name = 'night-keeper';
     this.group.add(this.keeper.object);
-    this.kp = { x: 0, z: 0, facing: 0, torch: 0, speed: 0, state: 'off', path: null, idx: 0, wait: 0, stuck: 0, gate: 0 };
+    this.kp = { x: 0, z: 0, facing: 0, torch: 0, speed: 0, state: 'off', path: null, idx: 0, wait: 0, stuck: 0, gate: 0, target: null };
+    this.sus = new Map(); // how sure he is he's seen each player: 'me', or a lobby id
     this.keeperCollider = this.world.collision.addDynamicCircle(0, 0, 0.35, { kind: 'person' });
     this.keeperCollider.disabled = true;
     // placed at the van's stop and left visible, so warmUp compiles its shaders now; hidden on the first update
@@ -290,18 +297,41 @@ export class DayNight {
   /** K / the button: wait till dark (by day) or till morning (at night). */
   wait() {
     if (!this.running) { this.hud.toast('The clock is off (?clock=off).'); return; }
-    if (this.online?.active) { this.hud.toast('In a lobby, time goes by for everyone: no waiting.', 3500); return; }
+    if (!this.authority) { this.hud.toast('In a lobby, only the host can make time pass (K).', 3500); return; }
     if (this.phase === 'night' || this.dark > 0.5) {
       const m = minutesUntil(this.minutes, (k) => k <= CLOCK.OPEN_DARK);
-      if (m > 0) this.minutes = (this.minutes + m) % 1440;
+      if (m > 0) this.setTime((this.minutes + m) % 1440);
       this.waited = true; // (waiting doesn't count as hiding all night)
       this.hud.toast(`You waited till morning. ${formatClock(this.minutes)}`);
       return;
     }
     // to a little before the keeper comes, so you see the light go
     const m = minutesUntil(this.minutes, (k) => k >= CLOCK.CLOSE_DARK);
-    if (m > 40) this.minutes = (this.minutes + m - 35) % 1440;
+    if (m > 40) this.setTime((this.minutes + m - 35) % 1440);
     this.hud.toast(m > 40 ? `You waited till dusk. ${formatClock(this.minutes)}: the park keeper locks up when it's dark.` : 'It\'s nearly dark already.', 4500);
+  }
+
+  /** Moves the clock (waiting); in a lobby the host's wait moves it for everyone. */
+  setTime(m) {
+    this.minutes = m;
+    if (this.online?.active) {
+      this.lobby = { m, at: performance.now() };
+      this.online.send({ t: 'clk', m: Math.round(m * 100) / 100 });
+    }
+  }
+
+  /** The lobby's clock: on joining (moved false), or the host waited (true). Ours follows it. */
+  onLobbyClock(m, moved = false) {
+    if (!Number.isFinite(m)) return;
+    this.lobby = { m, at: performance.now() };
+    this.minutes = m;
+    if (moved) this.waited = true; // (a night someone waited through doesn't count)
+    else if (darknessAt(sunAtClock(m).elevation) >= CLOCK.CLOSE_DARK) this.lateJoin = true; // (nor one you joined halfway)
+  }
+
+  /** Our game runs the keeper: always on your own; in a lobby, the host's game does. */
+  get authority() {
+    return !this.online?.active || this.online.hostId === this.online.myId;
   }
 
   /** Dark enough: the park keeper comes to lock up. */
@@ -310,14 +340,18 @@ export class DayNight {
     this.caughtTonight = false;
     this.waited = false;
     this.inAtLock = false;
-    this.arrive();
+    this.sus = new Map();
+    this.wasAuthority = this.authority;
+    if (this.wasAuthority) this.arrive(); // (otherwise he comes from the host's game: onKeeper)
   }
 
   /** Light enough: he unlocks the gates and goes. Still in the park, never caught: you beat him. */
   daybreak() {
     const p = this.player.position;
-    const beat = this.inAtLock && !this.caughtTonight && !this.waited && this.inPark(p.x, p.z);
+    const beat = this.inAtLock && !this.caughtTonight && !this.waited && !this.lateJoin && this.inPark(p.x, p.z);
     this.phase = 'day';
+    this.lateJoin = false;
+    this.netK = null;
     this.removeKeeper();
     for (const g of this.gates) this.lockGate(g, false);
     if (beat) {
@@ -356,14 +390,23 @@ export class DayNight {
       for (const g of this.gates) this.lockGate(g, false);
     }
     if (!this.running) return;
-    this.minutes = (this.minutes + (dt * CLOCK.SPEED) / 60) % 1440;
+    if (this.online?.active && this.lobby) this.minutes = clockNow(this.lobby, performance.now()); // (the lobby's clock)
+    else {
+      this.lobby = null;
+      this.minutes = (this.minutes + (dt * CLOCK.SPEED) / 60) % 1440;
+    }
     this.sun = sunAtClock(this.minutes);
     this.dark = darknessAt(this.sun.elevation);
-    const keeperOn = !this.online?.active; // (local to your game: not in a lobby)
-    if (this.phase === 'day' && keeperOn && this.dark >= CLOCK.CLOSE_DARK) this.nightfall();
-    else if (this.phase === 'night' && (!keeperOn || this.dark <= CLOCK.OPEN_DARK)) this.daybreak();
+    if (this.phase === 'day' && this.dark >= CLOCK.CLOSE_DARK) this.nightfall();
+    else if (this.phase === 'night' && this.dark <= CLOCK.OPEN_DARK) this.daybreak();
     this.peopleCome();
-    if (this.phase === 'night') this.updateKeeper(dt);
+    if (this.phase === 'night') {
+      const auth = this.authority;
+      if (auth && !this.wasAuthority) this.takeOver(); // (the host left: our game runs him now)
+      else if (!auth && this.wasAuthority) { this.removeKeeper(); this.sus = new Map(); } // (joined a lobby: its keeper now)
+      this.wasAuthority = auth;
+      if (auth) { this.updateKeeper(dt); this.sendKeeper(dt); } else this.followKeeper(dt);
+    }
     this.updateLight();
     this.updateHud();
   }
@@ -428,7 +471,7 @@ export class DayNight {
     let what = '';
     if (night) {
       what = st === 'van' || st === 'walk' || st === 'lock' ? 'The keeper is locking the gates. Hide!'
-        : st === 'chase' ? 'He\'s seen you! Run!'
+        : st === 'chase' ? (this.chasingMe() ? 'He\'s seen you! Run!' : 'He\'s chasing someone!')
           : st === 'investigate' ? 'He\'s coming to look…' : 'Keep out of the torch till morning';
     } else if (this.dark > 0.15 && this.minutes > 720) what = 'The park is locked at dark';
     const icon = this.dark > 0.5 ? '☾' : '☀';
@@ -442,7 +485,11 @@ export class DayNight {
     }
     this.$eye.style.width = `${Math.round((this.suspicion || 0) * 100)}%`;
     this.hudEl.classList.toggle('night', night);
-    this.hudEl.classList.toggle('chase', st === 'chase');
+    this.hudEl.classList.toggle('chase', this.chasingMe());
+  }
+
+  chasingMe() {
+    return this.kp?.state === 'chase' && this.kp.target === 'me';
   }
 
   /* ------------------------------------------------------------------ the keeper */
@@ -453,6 +500,7 @@ export class DayNight {
     kp.t = 0;
     kp.gate = 0;
     this.suspicion = 0;
+    this.sus = new Map();
     this.van.visible = true;
     this.keeper.object.visible = false;
     this.hud.toast('A van\'s pulled up. The park keeper is here to lock up. Hide!', 5000);
@@ -476,12 +524,15 @@ export class DayNight {
   /** Next leg of his rounds: somewhere else in the park, not right where he is. */
   patrol() {
     const kp = this.kp, nodes = this.parkNodes;
+    // a chase can pull him away mid lock-up: he goes back and finishes the gates first
+    const next = this.gates.findIndex((g) => !g.locked);
+    if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); return; }
     if (!nodes.length) { kp.state = 'look'; kp.wait = LOOK_TIME; return; }
     let n = nodes[Math.floor(Math.random() * nodes.length)];
     for (let i = 0; i < 6 && Math.hypot(n.x - kp.x, n.z - kp.z) < 30; i++) n = nodes[Math.floor(Math.random() * nodes.length)];
     // now and then he heads for where you are, roughly (he knows the good hiding spots)
-    const p = this.player.position;
-    if (Math.random() < 0.3 && this.inPark(p.x, p.z)) n = nearestNode(this.net, p.x + (Math.random() - 0.5) * 40, p.z + (Math.random() - 0.5) * 40, (q) => this.inPark(q.x, q.z)) || n;
+    const all = this.targets().filter((q) => !q.hidden), p = all[Math.floor(Math.random() * all.length)];
+    if (p && Math.random() < 0.3) n = nearestNode(this.net, p.x + (Math.random() - 0.5) * 40, p.z + (Math.random() - 0.5) * 40, (q) => this.inPark(q.x, q.z)) || n;
     this.walkTo(n.x, n.z, 'patrol');
   }
 
@@ -510,13 +561,36 @@ export class DayNight {
     kp.facing += angleDiff(facingTo(0, 0, dx, dz), kp.facing) * Math.min(1, dt * 8);
     kp.stuck = moved < step * 0.25 ? kp.stuck + dt : 0;
     if (kp.stuck > 1.6 && kp.path && kp.idx < kp.path.length) {
-      // wedged on a fence corner: let him through to the next point (as if he'd gone round)
+      // wedged on a fence corner: let him through to the next point (as if he'd gone round); on
+      // his rounds, if that's far off, he gives up on this walk and picks another instead
       const [nx, nz] = kp.path[kp.idx];
-      const f = col.findFreeSpot(nx, nz, 0.4);
-      kp.x = f.x; kp.z = f.z;
+      if (kp.state === 'patrol' && Math.hypot(nx - kp.x, nz - kp.z) > 20) kp.idx = kp.path.length;
+      else {
+        const f = col.findFreeSpot(nx, nz, 0.4);
+        kp.x = f.x; kp.z = f.z;
+      }
       kp.stuck = 0;
     }
     return Math.hypot(tx - kp.x, tz - kp.z);
+  }
+
+  /**
+   * Everyone he might find: you ('me'), and in a lobby the other players by id. He only minds
+   * people in the park: anyone outside it, in a car or inside a shop is none of his business.
+   */
+  targets() {
+    const out = (this._targets ||= []);
+    out.length = 0;
+    const me = this.player.position;
+    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) });
+    if (this.online?.active) {
+      for (const r of this.online.remotes.values()) {
+        if (r.away || !r.ready) continue;
+        const q = r.object.position;
+        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: !!r.space || r.carId != null || !this.inPark(q.x, q.z) });
+      }
+    }
+    return out;
   }
 
   updateKeeper(dt) {
@@ -546,7 +620,7 @@ export class DayNight {
         if (kp.gate < this.gates.length) this.walkTo(...this.gates[kp.gate].inside, 'walk');
         else {
           // all locked: whoever's still in the park is in for the night
-          this.inAtLock = this.inPark(this.player.position.x, this.player.position.z);
+          this.inAtLock = this.inPark(p.x, p.z);
           this.patrol();
         }
       }
@@ -559,48 +633,165 @@ export class DayNight {
       kp.torch = kp.facing + sweep * 0.3;
       if (this.moveToward(dt, kp.lx, kp.lz, NIGHT.WALK * 1.4) < 0.8) { kp.state = 'look'; kp.wait = LOOK_TIME * 1.5; }
     } else if (kp.state === 'chase') {
-      const canSee = !this.interiors?.inside && d < NIGHT.TORCH_RANGE + 6 && !sightBlocked(this.world.collision, kp.x, kp.z, p.x, p.z);
-      if (canSee) { kp.lx = p.x; kp.lz = p.z; kp.lost = 0; } else kp.lost += dt;
+      const t = this.targets().find((q) => q.id === kp.target);
+      const dt2 = t ? Math.hypot(t.x - kp.x, t.z - kp.z) : Infinity;
+      const canSee = !!t && !t.hidden && dt2 < NIGHT.TORCH_RANGE + 6 && !sightBlocked(this.world.collision, kp.x, kp.z, t.x, t.z);
+      if (canSee) { kp.lx = t.x; kp.lz = t.z; kp.lost = 0; } else kp.lost += dt;
       this.moveToward(dt, kp.lx, kp.lz, NIGHT.RUN);
       kp.torch = kp.facing;
-      if (canSee && d < NIGHT.CATCH && !this.vehicles?.active) return this.caught();
-      if (kp.lost > NIGHT.LOSE_AFTER) {
+      if (canSee && dt2 < NIGHT.CATCH) {
+        if (t.id === 'me') return this.caught();
+        this.caughtOther(t);
+      } else if (kp.lost > NIGHT.LOSE_AFTER) {
         kp.state = 'look';
         kp.wait = LOOK_TIME;
-        this.suspicion = 0.5;
+        this.sus.set(kp.target, 0.5);
         this.say(pick(SAY.lost));
       }
     }
-    this.watch(dt, d);
+    this.watch(dt);
     this.placeKeeper(dt);
   }
 
-  /** What he sees and hears this frame, and what he does about it. */
-  watch(dt, d) {
-    const kp = this.kp, p = this.player.position;
-    if (kp.state === 'chase') { this.suspicion = 1; return; }
-    const hidden = !!this.interiors?.inside;
-    const seen = hidden ? 0 : sightOf({ x: kp.x, z: kp.z, torch: kp.torch }, p, (ax, az, bx, bz) => sightBlocked(this.world.collision, ax, az, bx, bz));
-    this.suspicion = stepSuspicion(this.suspicion || 0, seen, dt);
+  /** What he sees and hears of everyone this frame, and what he does about it. */
+  watch(dt) {
+    const kp = this.kp;
     kp.cool = Math.max(0, (kp.cool || 0) - dt);
-    const locking = kp.state === 'lock' || kp.state === 'walk';
-    if (this.suspicion >= 1) {
+    const blocked = (ax, az, bx, bz) => sightBlocked(this.world.collision, ax, az, bx, bz);
+    let sure = null, sureOf = 0, look = null, lookSeen = 0, heard = null;
+    for (const t of this.targets()) {
+      const seen = t.hidden ? 0 : sightOf({ x: kp.x, z: kp.z, torch: kp.torch }, t, blocked);
+      const s = kp.state === 'chase' && kp.target === t.id ? 1 : stepSuspicion(this.sus.get(t.id) || 0, seen, dt);
+      this.sus.set(t.id, s);
+      if (s >= 1 && s >= sureOf) { sure = t; sureOf = s; }
+      if (seen > lookSeen) { look = t; lookSeen = seen; }
+      if (!heard && !t.hidden && t.speed > 6 && Math.hypot(t.x - kp.x, t.z - kp.z) < NIGHT.HEAR_RUN) heard = t;
+    }
+    this.suspicion = this.sus.get('me') || 0;
+    if (kp.state === 'chase') return;
+    if (sure) {
       kp.state = 'chase';
-      kp.lx = p.x; kp.lz = p.z; kp.lost = 0;
-      this.say(pick(SAY.chase));
-      sfx.whistle();
+      kp.target = sure.id;
+      kp.lx = sure.x; kp.lz = sure.z; kp.lost = 0;
+      if (sure.id === 'me' || Math.hypot(this.player.position.x - kp.x, this.player.position.z - kp.z) < 40) { this.say(pick(SAY.chase)); sfx.whistle(); }
       return;
     }
-    const sprinting = !hidden && !this.vehicles?.active && this.player.speed > 6;
-    if ((seen > 0 || (sprinting && d < NIGHT.HEAR_RUN)) && !locking) {
-      // he comes to look where he saw (or heard) you
-      kp.lx = p.x; kp.lz = p.z;
+    const t = look || heard;
+    if (t && kp.state !== 'lock' && kp.state !== 'walk') {
+      // he comes to look where he saw (or heard) someone
+      kp.lx = t.x; kp.lz = t.z;
       if (kp.state !== 'investigate') {
         kp.state = 'investigate';
         kp.path = null;
-        if (kp.cool <= 0) { this.say(pick(seen > 0 ? SAY.spot : SAY.heard)); kp.cool = 6; }
+        if (kp.cool <= 0) { this.say(pick(look ? SAY.spot : SAY.heard)); kp.cool = 6; }
       }
     }
+  }
+
+  /** Caught another player in the lobby: the server checks it and tells them; he gets on with his rounds. */
+  caughtOther(t) {
+    this.online?.send({ t: 'kc', id: t.id });
+    this.sus.set(t.id, 0);
+    this.kp.state = 'look';
+    this.kp.wait = LOOK_TIME * 2;
+    this.kp.speed = 0;
+  }
+
+  /* ------------------------------------------------------------------ the keeper online */
+
+  /** Host: stream him to the lobby (10 a second). */
+  sendKeeper(dt) {
+    if (!this.online?.active) return;
+    this.sendT = (this.sendT || 0) - dt;
+    if (this.sendT > 0) return;
+    this.sendT = 0.1;
+    const kp = this.kp, r = (n) => Math.round(n * 100) / 100, me = this.online.myId;
+    const msg = { t: 'kp', p: [r(kp.x), r(kp.z)], f: r(kp.facing), h: r(kp.torch || 0), s: Math.max(0, KEEPER_STATES.indexOf(kp.state)), g: this.gateBits() };
+    if (this.van.visible) msg.v = [r(this.van.position.x), r(this.van.position.z), r(this.van.rotation.y)];
+    if (kp.state === 'chase') msg.c = kp.target === 'me' ? me : kp.target;
+    const u = [];
+    for (const [id, v] of this.sus) if (v > 0.01 && (id === 'me' || this.online.remotes.has(id))) u.push([id === 'me' ? me : id, r(v)]);
+    if (u.length) msg.u = u;
+    this.online.send(msg);
+  }
+
+  gateBits() {
+    let g = 0;
+    this.gates.forEach((q, i) => { if (q.locked) g |= 1 << i; });
+    return g;
+  }
+
+  /** From the host's game: where the keeper is now (or, on joining, where he was; null: nowhere). */
+  onKeeper(m) {
+    this.netK = m ? { ...m, at: performance.now() } : null;
+  }
+
+  /** The host's game caught us and the server agreed we were next to him. */
+  onCaught() {
+    if (this.phase === 'night') this.caught();
+  }
+
+  /** Not the host: draw him where the host's game says, easing between its updates. */
+  followKeeper(dt) {
+    const m = this.netK, kp = this.kp;
+    if (!m || performance.now() - m.at > 4000) {
+      if (kp.state !== 'off') this.removeKeeper();
+      this.suspicion = 0;
+      return;
+    }
+    const was = kp.state, wasTarget = kp.target, me = this.online?.myId;
+    kp.state = KEEPER_STATES[m.s] || 'look';
+    kp.target = m.c == null ? null : m.c === me ? 'me' : m.c;
+    if (was === 'off' || was === 'van') { kp.x = m.p[0]; kp.z = m.p[1]; kp.facing = m.f; kp.torch = m.h; }
+    const k = 1 - Math.exp(-dt * 10), ox = kp.x, oz = kp.z;
+    kp.x += (m.p[0] - kp.x) * k;
+    kp.z += (m.p[1] - kp.z) * k;
+    kp.speed = Math.hypot(kp.x - ox, kp.z - oz) / Math.max(dt, 1e-4);
+    kp.facing += angleDiff(m.f, kp.facing) * k;
+    kp.torch += angleDiff(m.h, kp.torch) * k;
+    kp.t = (kp.t || 0) + dt;
+    this.suspicion = m.u?.find((e) => e[0] === me)?.[1] || 0;
+    if (kp.state === 'chase' && kp.target === 'me' && (was !== 'chase' || wasTarget !== 'me')) { this.say(pick(SAY.chase)); sfx.whistle(); }
+    if (was === 'van' && kp.state !== 'van' && Math.hypot(this.player.position.x - kp.x, this.player.position.z - kp.z) < 60) this.say(pick(SAY.arrive));
+    // the gates, as he's locked them
+    this.gates.forEach((g, i) => {
+      const on = !!(m.g & (1 << i));
+      if (on === g.locked) return;
+      this.lockGate(g, on);
+      if (on) sfx.clank();
+    });
+    if (!this.inAtLock && was !== 'off' && this.gates.length && this.gates.every((g) => g.locked)) {
+      this.inAtLock = this.inPark(this.player.position.x, this.player.position.z);
+    }
+    // his van, while it's out
+    this.van.visible = !!m.v;
+    if (m.v) {
+      const [x, z, rot] = m.v;
+      this.van.position.set(x, this.world.heightAt(x, z), z);
+      this.van.rotation.y = rot;
+      this.van.updateMatrixWorld();
+      const fx = -Math.sin(rot), fz = -Math.cos(rot);
+      this.vanColliders.forEach((c, i) => { c.x = x + fx * (i - 1) * (this.vanL / 3); c.z = z + fz * (i - 1) * (this.vanL / 3); c.disabled = false; });
+    } else for (const c of this.vanColliders) c.disabled = true;
+    const out = kp.state !== 'off' && kp.state !== 'van';
+    this.keeper.object.visible = out;
+    this.beam.visible = out;
+    this.keeperCollider.disabled = !out;
+    this.placeKeeper(dt);
+  }
+
+  /** We've just become the lobby's host at night: carry on from where the last host's keeper was. */
+  takeOver() {
+    const m = this.netK, kp = this.kp;
+    this.sus = new Map();
+    const st = m && KEEPER_STATES[m.s];
+    if (!m || st === 'off' || st === 'van' || performance.now() - m.at > 4000) { this.arrive(); return; }
+    kp.x = m.p[0]; kp.z = m.p[1]; kp.facing = m.f; kp.torch = m.h; kp.t = 0;
+    this.keeper.object.visible = true;
+    this.beam.visible = true;
+    this.keeperCollider.disabled = false;
+    const next = this.gates.findIndex((g) => !g.locked);
+    if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); } else { kp.state = 'look'; kp.wait = LOOK_TIME; }
   }
 
   updateVan(dt) {
@@ -659,12 +850,17 @@ export class DayNight {
       const f = this.world.collision.findFreeSpot(...g.outside, 0.5);
       this.player.teleport(f.x, f.z, facingTo(g.x, g.z, f.x, f.z));
       this.follow?.reset?.(this.player);
-      // he stays on his side of the gate, then gets back to his rounds
-      const k = this.kp, i = this.world.collision.findFreeSpot(...g.inside, 0.5);
-      k.x = i.x; k.z = i.z;
-      k.facing = facingTo(i.x, i.z, g.x, g.z);
+      this.online?.travelled(); // (so the lobby sees you at the gate)
+      if (this.authority) {
+        // he stays on his side of the gate, then gets back to his rounds
+        const k = this.kp, i = this.world.collision.findFreeSpot(...g.inside, 0.5);
+        k.x = i.x; k.z = i.z;
+        k.facing = facingTo(i.x, i.z, g.x, g.z);
+      }
     }
     this.suspicion = 0;
+    if (!this.authority) return; // (the host's game runs him)
+    this.sus.set('me', 0);
     this.kp.state = 'look';
     this.kp.wait = LOOK_TIME * 2;
     this.placeKeeper(0);

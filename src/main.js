@@ -250,6 +250,7 @@ async function main() {
   // searches with a torch till morning. K waits till dark / till morning (src/game/DayNight.js)
   const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile });
   await night.init();
+  online.dayNight = night; // (one clock for a lobby; the keeper from the host's game)
   document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.wait(); });
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();

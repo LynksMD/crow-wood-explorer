@@ -99,7 +99,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Graphics quality (High / Medium / Low) | `G` or the **Graphics** button | **Graphics** button |
 | FPS and performance readout | `` ` `` (backquote), or add `?fps` to the address | – |
 | Challenge board (challenges, hidden crows, wardrobe, friends' records) | `J` or **★ Challenges** | **★ Challenges** button, or tap the Today list |
-| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the park keeper locks the gates and searches the park with a torch, so hide till morning (no keeper or waiting in online lobbies) | `K` or **☾ Wait till dark** | **☾ Wait till dark** button |
+| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the park keeper locks the gates and searches the park with a torch, so hide till morning. In an online lobby everyone shares one clock and one keeper, and only the host can wait | `K` or **☾ Wait till dark** | **☾ Wait till dark** button |
 | Help | `H` | `?` button |
 | Close the map or help, end a match, or open the main menu | `Esc` or the **Menu** button | **Menu** button |
 

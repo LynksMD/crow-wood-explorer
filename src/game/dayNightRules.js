@@ -7,9 +7,11 @@
  * Math.atan2(-dx, -dz) is the facing that looks along (dx, dz).
  */
 
+import { CLOCK_SPEED, CLOCK_START } from '../../shared/protocol.js';
+
 export const CLOCK = {
-  SPEED: 6, // game seconds per real second: an hour goes by every 10 minutes
-  START: 17 * 60, // minutes after midnight when you arrive (the late-afternoon look the park was built with)
+  SPEED: CLOCK_SPEED, // game seconds per real second: an hour goes by every 10 minutes
+  START: CLOCK_START, // minutes after midnight when you arrive (the late-afternoon look the park was built with)
   // the sky follows the real sun over Widnes on a late-spring day: sunset about 9 pm, light by 5 am
   SEASON: { month: 5, day: 20 },
   UTC_OFFSET: 60, // minutes (British Summer Time)
