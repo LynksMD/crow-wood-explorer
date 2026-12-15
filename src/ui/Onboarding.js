@@ -26,6 +26,7 @@ export class Onboarding {
     if (!lano) this.state.met = true; // nobody to meet: straight to the list
     this.firstVisit = !this.state.met && !this.state.done;
     this.active = false; // started playing
+    this.suspended = false; // in Story Mode: no guide, no hints
     this.intro = null; // Lano's first chat: { step, t, … }
     this.target = null; // POI the guide is pointing at
     this.pinned = null; // a list item the player clicked (overrides the nearest one)
@@ -107,7 +108,8 @@ export class Onboarding {
     if (!this.active) return '';
     this.t += dt;
     const p = this.player.position;
-    if (paused) { if (this.coach) this.setCoach(null); this.$guide.hidden = true; return ''; }
+    // (Story Mode: its mission panel takes the guide's place; suspended is set by main.js)
+    if (paused || this.suspended) { if (this.coach) this.setCoach(null); this.$guide.hidden = true; return ''; }
 
     // how much the player has walked (move hint) and kept walking (sprint hint)
     if (this.lastPos) {
