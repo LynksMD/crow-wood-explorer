@@ -311,3 +311,38 @@ test('arena geometry', () => {
   assert.equal(nearPoly(-17, -40, ARENA, 4), true);
   assert.equal(nearPoly(-15, -40, ARENA, 4), false);
 });
+
+test('a stopped game stays stopped when a player leaves during the results', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann'), b = await join('Ben'), c = await join('Cat');
+  await a.g({ a: 'start', k: 'bounce' });
+  clock.advance(5000);
+  await a.g({ a: 'stop' });
+  assert.equal(room.games.g.phase, 'over');
+  await b.g({ a: 'quit' });
+  room.disconnect(c, true);
+  assert.equal(room.games.g.phase, 'over');
+  clock.advance(GAME.overMs + 5000);
+  assert.equal(room.games.g, null);
+  await a.g({ a: 'start', k: 'tag', setup: { arena: ARENA } });
+  assert.equal(room.games.g.kind, 'tag');
+});
+
+test('cage: the host keeps the score, so they can\'t sit out, and the game ends if the host stops playing', async () => {
+  const { room, join } = harness();
+  const a = await join('Ann'), b = await join('Ben'), c = await join('Cat');
+  await join('Dan'); // (four, so a team still has someone when Ben sits out)
+  await a.g({ a: 'start', k: 'cage', setup: { goals: [[0, 0], [30, 0]] } });
+  await a.g({ a: 'quit' });
+  assert.match(a.last('gno').why, /keep the score/);
+  assert.ok(room.games.g.ids.includes(a.id));
+  await b.g({ a: 'quit' }); // anyone else may sit out
+  assert.ok(!room.games.g.ids.includes(b.id));
+  assert.notEqual(room.games.g.phase, 'over');
+  // the host drops, and Ben (not playing) becomes host: nobody would watch the goals, so it ends
+  room.disconnect(a, false);
+  assert.equal(room.hostId, b.id);
+  assert.equal(room.games.g.phase, 'over');
+  assert.equal(room.games.g.why, 'host-left');
+  assert.ok(c.ev('end').length);
+});

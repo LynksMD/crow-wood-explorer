@@ -277,7 +277,9 @@ export class Weather {
     const keep = Math.min(1, this._rain * 1.2);
     let dirty = false;
     for (let i = 0; i < n; i++) {
-      if (now - a.getW(i) < SPLASH_LIFE) continue;
+      // (a start time ahead of the clock is from before the clock restarted: treat it as expired)
+      const age = now - a.getW(i);
+      if (age >= 0 && age < SPLASH_LIFE) continue;
       dirty = true;
       let placed = false;
       if (this.rng() < keep) {
