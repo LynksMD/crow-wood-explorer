@@ -5,6 +5,14 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-15',
+    date: '15 Dec 2026',
+    items: [
+      'Hide and seek: dens, log piles and bushes to hide in all over The Bongs and the park. Press K to play with Lano',
+      'Online, the lobby host can start hide and seek for everyone, with a seeker picked at random',
+    ],
+  },
+  {
     id: '2026-12-14',
     date: '14 Dec 2026',
     items: [

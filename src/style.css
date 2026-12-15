@@ -421,6 +421,19 @@ body.in-match #lgame { top: auto; bottom: 96px; } /* (Once Bounce has its scoreb
 #lgame .lg-clock { font-variant-numeric: tabular-nums; color: var(--accent); }
 #lgame .lg-clock:empty { display: none; }
 #lgame .lg-lines { color: var(--muted); font-size: 12px; line-height: 1.45; }
+/* Hide and seek: who hides card, and the seeker's eyes-shut screen */
+#hs-card { left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 23; width: min(460px, calc(100vw - 32px)); padding: 16px 20px; }
+#hs-card[hidden] { display: none; }
+#hs-card p { font-size: 14px; line-height: 1.45; margin: 8px 0 12px; }
+#hs-card .hs-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+#hs-card .hs-picks button { display: flex; flex-direction: column; gap: 3px; padding: 10px 6px; font-size: 14px; }
+#hs-card .hs-picks span { font-size: 11px; color: var(--muted); }
+#hs-blind { position: fixed; inset: 0; z-index: 14; background: rgba(6, 8, 7, 0.94); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--panel-fg); pointer-events: none; text-align: center; padding: 0 16px; }
+#hs-blind[hidden] { display: none; }
+#hs-blind .hs-blind-title { font-size: clamp(26px, 6vw, 40px); font-weight: 800; }
+#hs-blind .hs-blind-count { font-size: clamp(48px, 12vw, 96px); font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+#hs-blind .hs-blind-sub { font-size: 15px; color: var(--muted); max-width: 420px; }
+@media (max-width: 520px) { #hs-card .hs-picks { grid-template-columns: 1fr; } }
 #chat { position: fixed; left: 50%; bottom: 190px; transform: translateX(-50%); z-index: 20; width: min(460px, 90vw); }
 #chat[hidden] { display: none; }
 #chat-input {

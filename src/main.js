@@ -30,6 +30,7 @@ import { Soundscape } from './audio/Soundscape.js';
 import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
 import { LobbyGames } from './game/lobby/LobbyGames.js';
+import { HideSeek } from './game/hide/HideSeek.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
 
@@ -40,6 +41,7 @@ let play = null; // the parks' play equipment, benches and the skateboard (src/g
 let life = null; // pedestrians, dog walkers, traffic and crows near the player (src/game/life)
 let interiors = null; // shops, the chippy and the pub you can walk into (src/game/interiors)
 let lobbyGames = null; // games for everyone in an online lobby (src/game/lobby)
+let hideSeek = null; // hide and seek with Lano in free roam (src/game/hide)
 
 async function loadMapData() {
   hud.setLoading('Downloading map data', 0.02);
@@ -142,6 +144,7 @@ async function main() {
     world,
     onTravel: (x, z) => {
       if (lobbyGames?.blocksTravel) { hud.toast('No map travel during a lobby game. Sit it out first (B).'); return; }
+      if (hideSeek?.on) { hud.toast('No map travel during hide and seek. K stops it.'); return; }
       interiors?.leaveNow(); // out of the shop first
       play?.leave(); // off the swing first
       if (!vehicles?.travel(x, z)) player.teleport(x, z); // driving: the car comes too
@@ -216,10 +219,13 @@ async function main() {
   // Swings, see-saw, roundabout, springers, slide, climbing frames, benches, the skateboard; Lano joins in with L
   play = new PlayKit({ world, scene, player, hud, profile, football, lano, vehicles });
   online.playKit = play;
+  play.online = online; // (other players on swings, benches, skateboards and in hiding spots: PlayKit.afterNet)
   // Games for everyone in a lobby, started by the host from the lobby box: Once Bounce player v
   // player, tag in The Bongs, a car race, cage football (src/game/lobby; refereed by server/games.js)
   lobbyGames = new LobbyGames({ online, world, scene, player, hud, football, vehicles, play, profile });
   online.games = lobbyGames;
+  // Hide and seek with Lano (K near him): dens, log piles and bushes in The Bongs and Crowy (src/game/hide)
+  hideSeek = new HideSeek({ world, player, hud, lano, play, football, profile });
   // The first five minutes: control hints as they become useful, places on the map, Lano's intro + list
   const onboarding = new Onboarding({
     world, projection, config, player, follow, input, hud, minimap, football, play, lano,
@@ -304,6 +310,7 @@ async function main() {
     return name;
   };
   online.onStatus = (state, why) => {
+    if (state === 'online' && hideSeek.active) hideSeek.stop(); // (in a lobby, hide and seek is everyone's: the host starts it)
     if (state === 'online' && menu.isOpen && menu.step === 'online') startPlaying('online');
     if (state === 'connecting') onlineStatus('Connecting…');
     if (state === 'closed' && menu.isOpen) onlineStatus(why || 'Disconnected.', true);
@@ -377,7 +384,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, vehicles, play, interiors, life, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, hideSeek, vehicles, play, interiors, life, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -402,12 +409,24 @@ async function main() {
       minimap.toggle(false); hud.toggleHelp(false); board.toggle(false);
       if (!panels) {
         if (football.inMatch && !football.link) football.endMatch(); // (online Once Bounce: B sits out)
+        else if (hideSeek.active) hideSeek.stop();
         else setMenu(true);
       }
     }
     if (input.wasPressed('KeyT') && online.active) openChat();
-    if (input.wasPressed('KeyL') && !driving && !interiors.inside) play.toggleBuddy(); // Lano: come and play / go home
-    if (input.wasPressed('KeyB') && !driving) {
+    if (input.wasPressed('KeyL') && !driving && !interiors.inside) {
+      if (hideSeek.active) hud.toast(`${lano?.name || 'Lano'} is playing hide and seek with you. K stops it.`);
+      else play.toggleBuddy(); // Lano: come and play / go home
+    }
+    if (input.wasPressed('KeyK')) {
+      // hide and seek: with Lano in free roam; in a lobby the host starts it for everyone
+      if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, hide and seek is for everyone: start it from the lobby box (top left).' : 'In a lobby, the host starts hide and seek for everyone from the lobby box.', 4500);
+      else if (driving || vehicles.active) hud.toast('Get out of the car first.');
+      else if (interiors.inside) hud.toast('Hide and seek is outside, in The Bongs and Crowy.');
+      else hideSeek.toggle();
+    }
+    if (input.wasPressed('KeyB') && !driving && hideSeek.active) hud.toast('You\'re playing hide and seek. K stops it.');
+    else if (input.wasPressed('KeyB') && !driving) {
       if (online.active && lobbyGames.playing) lobbyGames.quit(); // sit out the lobby game
       else if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, Once Bounce is player v player: start it from the lobby box (top left).' : 'In a lobby, Once Bounce is player v player: the lobby host starts it from the lobby box.', 4500);
       else if (football.inMatch) { football.endMatch(); hud.toast('You left Once Bounce. The ball is yours to kick about.'); }
@@ -481,13 +500,20 @@ async function main() {
       }
     } else if (doorPrompt !== null) {
       prompt = doorPrompt;
-    } else if (!ballInReach && !inMatch && onFoot && !driving && !lobbyGames.blocksCars) {
+    } else if (!ballInReach && !inMatch && onFoot && !driving && !lobbyGames.blocksCars && !hideSeek.active) {
       prompt = vehicles.interact(fUse) || prompt; // next to a parked car: break in / get in
     }
     if (!onFoot || driving) prompt = vehicles.prompt;
     // a lobby game: who's it, the next checkpoint, kick-off… (Once Bounce prompts come from the football)
+    // (hide and seek: "F look in the den" next to a hiding spot comes first)
     const gamePrompt = lobbyGames.update(dt);
-    if (gamePrompt && !inMatch && !play.riding) prompt = gamePrompt;
+    const hidePlaying = lobbyGames.g?.k === 'hide';
+    if (gamePrompt && !inMatch && !play.riding && !(hidePlaying && playPrompt)) prompt = gamePrompt;
+    else if (gamePrompt && hidePlaying && play.riding) prompt = gamePrompt;
+    // hide and seek with Lano (1/2/3 pick on its card)
+    const hsPick = input.wasPressed('Digit1') ? 'hide' : input.wasPressed('Digit2') ? 'seek' : input.wasPressed('Digit3') ? 'random' : null;
+    const hidePrompt = hideSeek.update(dt, { pick: hsPick });
+    if (hidePrompt && !playPrompt) prompt = hidePrompt;
     hud.setDash(menu.isOpen ? null : vehicles.dash);
     world.gates?.update(dt, [player.position, ...npcs.map((n) => n.object.position), ...online.positions()]);
     // right up against a low fence: say whether you can climb it (unless the ball's at your feet)
@@ -513,9 +539,10 @@ async function main() {
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         touchBtn('touch-f', onboarding.intro ? 'Next' : play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : '');
-        touchBtn('touch-l', lano && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
+        touchBtn('touch-l', lano && !hideSeek.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
-        touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : cageNear ? 'Once Bounce' : '');
+        touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
+        touchBtn('touch-k', online.active ? '' : hideSeek.active ? 'Stop hide & seek' : lano && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
         touchBtn('touch-r', '');
       }
     }
@@ -538,7 +565,8 @@ async function main() {
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
-    hud.updateLabels([...placeLabels, ...npcLabels, ...online.labels(), ...onboarding.labels(), ...life.labels()], camera, player.position);
+    const shownNpcs = npcLabels.filter((l) => l.npc.object.visible); // (Lano hiding in a den: no name giving him away)
+    hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels()], camera, player.position);
 
     weather.update(dt, camera);
     sound.update(dt);

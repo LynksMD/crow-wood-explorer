@@ -3,11 +3,12 @@ import { SwingSet, SeeSaw, Roundabout, Springer, Seats, benchDef } from './equip
 import { SeatRide, Slide, MonkeyBars, Porthole, ArchFrame, Climber } from './rides.js';
 import { Skateboard } from './Skateboard.js';
 import { Buddy } from './Buddy.js';
+import { Hideout, LeafPuffs } from '../hide/Hideout.js';
 import * as geo from './geometry.js';
 import { applyPose, resetPose } from '../../characters/poses.js';
 import { sfx } from '../sfx.js';
 
-const TYPES = { swing: SwingSet, seesaw: SeeSaw, roundabout: Roundabout, springer: Springer, seats: Seats, slide: Slide, monkeybars: MonkeyBars, porthole: Porthole, arch: ArchFrame, climber: Climber, skateboard: Skateboard };
+const TYPES = { swing: SwingSet, seesaw: SeeSaw, roundabout: Roundabout, springer: Springer, seats: Seats, slide: Slide, monkeybars: MonkeyBars, porthole: Porthole, arch: ArchFrame, climber: Climber, skateboard: Skateboard, hide: Hideout };
 const SHOW_WITHIN = 160; // m: moving parts further away than this aren't drawn
 
 /**
@@ -61,6 +62,11 @@ export class PlayKit {
     this.b = {};
     this.touch = { f: '', jump: '' };
     this.buddy = new Buddy(this, lano);
+    // hide and seek (src/game/hide): the dens, log piles and bushes are items here; the game
+    // that's on (against Lano, or the lobby's) is hideGame, and leaves fly off them in puffs
+    this.hideouts = this.items.filter((it) => it.type === 'hide');
+    this.hideGame = null;
+    this.puffs = new LeafPuffs(this.group);
     this.remoteSeats = new Map(); // remote id → { item, slot }
     this.remoteBoards = new Map(); // remote id → board mesh
   }
@@ -148,11 +154,12 @@ export class PlayKit {
       this.spot = spot;
       if (spot) {
         prompt = `F ${spot.label}`;
-        this.touch.f = 'Use';
+        this.touch.f = spot.item?.type === 'hide' ? (spot.label.startsWith('look') ? 'Look' : 'Hide') : 'Use';
         if (ctx.f) spot.act();
       }
     }
     this.buddy.update(dt);
+    this.puffs.update(dt);
     return prompt;
   }
 
@@ -278,6 +285,8 @@ export class PlayKit {
           r.object.position.set(a.x, a.y, a.z);
           pose = a.pose;
           applyPose(r.character, pose, { pitch: a.pitch, roll: a.roll, facing: a.facing, t: this.t, hands: a.hands });
+          // in a hiding spot during hide and seek: out of sight, name and all
+          if (item.type === 'hide' && this.hideGame?.on) { r.character.object.visible = false; r.labelHidden = true; }
         }
       } else if (ride && ride.startsWith('p:')) {
         pose = ride.slice(2);

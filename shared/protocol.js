@@ -109,21 +109,24 @@ export const PLAY_ID = /^[a-z]{2,12}:\d{1,4}$/;
  * starts one from the lobby box; everyone connected joins in.
  *
  * client → server
- *   g { a:'start', k:'bounce'|'tag'|'race'|'cage', setup }   host only. setup: tag { arena:[[x,z]…] },
- *                                                     race { route:[{ p:[x,z], n }…] }, cage { goals:[[x,z],[x,z]] }
+ *   g { a:'start', k:'bounce'|'tag'|'race'|'cage'|'hide', setup }   host only. setup: tag { arena:[[x,z]…] },
+ *                                                     race { route:[{ p:[x,z], n }…] }, cage { goals:[[x,z],[x,z]] },
+ *                                                     hide { areas:[[[x,z]…], …] (The Bongs, Crowy), start:[x,z] (The Den) }
  *   g { a:'stop' }  host only · g { a:'quit' }  sit this one out
  *   Once Bounce: g { a:'serve' } · { a:'tap', q } · { a:'kick', p, v } · { a:'land', in, h } · { a:'fence' }
  *                · { a:'ball', p, v } (the player whose turn it is streams the ball)
  *   tag: g { a:'tag', id }   race: g { a:'cp', i }   cage: g { a:'goal', g } (ball host only)
+ *   hide and seek: g { a:'find', id }   a seeker found someone (touched them, or looked in the spot they're in)
  *
  * server → client
  *   g { g: state | null }   the whole game state, after every change (also in welcome as `game`)
- *   ge { e, … }             something happened: serve, tap, kick, bounce, point, replay, over, tag, cp, finish, goal, end
+ *   ge { e, … }             something happened: serve, tap, kick, bounce, point, replay, over, tag, cp, finish, goal,
+ *                           found { by, id }, shout { at:[[x,z]…] } (where the hiders are, roughly), end
  *   gb { p, v }             Once Bounce ball from the player whose turn it is
  *   gno { why }             the host's start was refused
  *   (while a game needs it, the server lets each player make one `tp` without the 3 s wait: the warp)
  */
-export const GAME_KINDS = ['bounce', 'tag', 'race', 'cage'];
+export const GAME_KINDS = ['bounce', 'tag', 'race', 'cage', 'hide'];
 export const GAME = {
   readyMs: 4000, // countdown before a game starts (everyone moves to their spot)
   overMs: 20000, // results stay up this long
@@ -141,4 +144,10 @@ export const GAME = {
   cageKickoffMs: 3000,
   bounceStuckMs: 10000, // a ball nobody touches this long replays the point
   bounceServeMs: 20000, // not serving this long gives the point away
+  hideMs: 45000, // hide and seek: the seeker counts (eyes shut) while everyone else hides
+  seekMs: 240000, // then has this long to find them all
+  hideShoutMs: 30000, // every hider shouts "Coo-ee!" this often (the server says roughly where from)
+  hideShoutBlur: 16, // metres: how far off that "roughly" can be
+  findReach: 4.5, // metres: a find counts this close (server check, with lag slack)
+  countRoam: 4, // metres: the seeker can't wander further than this while counting
 };

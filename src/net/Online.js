@@ -333,7 +333,7 @@ export class Online {
   }
 
   labels() {
-    return [...this.remotes.values()].filter((r) => r.ready && !r.labelHidden).map((r) => r.label);
+    return [...this.remotes.values()].filter((r) => r.ready && !r.labelHidden && !this.games?.hidesLabel?.(r.id)).map((r) => r.label);
   }
 
   /* ------------------------------------------------------------ lobby panel */

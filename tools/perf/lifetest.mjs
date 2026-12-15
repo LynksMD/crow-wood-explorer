@@ -46,14 +46,21 @@ check('life is populated', street.walkers >= 5 && street.cars >= 3, street);
 check('life costs under 1.5 ms of CPU a frame', street.ms < 1.5, { ms: +street.ms.toFixed(3) });
 await page.screenshot({ path: `${outDir}/street.png` });
 
-// --- 2. crows: stand 20 m from the nearest flock's patch, face it, sprint in
+// --- 2. crows: stand 20 m from the nearest flock's patch (on a side with no fence or wall in
+// the way), face it, sprint in
 const flock = await page.evaluate(() => {
-  const L = window.game.life, p = window.game.player.position;
-  const f = [...L.crows.flocks].sort((a, b) => Math.hypot(a.site.x - p.x, a.site.z - p.z) - Math.hypot(b.site.x - p.x, b.site.z - p.z))[0];
-  return f ? { x: f.site.x, z: f.site.z, id: f.id } : null;
+  const g = window.game, L = g.life, p = g.player.position, c = g.world.collision;
+  const near = [...L.crows.flocks].sort((a, b) => Math.hypot(a.site.x - p.x, a.site.z - p.z) - Math.hypot(b.site.x - p.x, b.site.z - p.z));
+  for (const f of near) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2, sx = f.site.x - Math.cos(a) * 20, sz = f.site.z - Math.sin(a) * 20;
+      if (c.isFree(sx, sz, 1) && !c.crossesWall(sx, sz, f.site.x, f.site.z)) return { x: f.site.x, z: f.site.z, id: f.id, sx, sz };
+    }
+  }
+  return null;
 });
 if (flock) {
-  const sx = flock.x - 20, sz = flock.z;
+  const { sx, sz } = flock;
   const yaw = Math.atan2(-(flock.x - sx), -(flock.z - sz));
   await view(sx, sz, yaw, 0.25, 8);
   await sleep(3000);

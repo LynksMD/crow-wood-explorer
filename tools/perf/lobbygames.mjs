@@ -4,7 +4,9 @@
 // Covers: the host's buttons in the lobby box → Once Bounce (ends, the serve, a dropped ball scores
 // for the other player on both screens) → tag (both put in The Bongs, a tag passes "it", no
 // leaving the wood) → car race (both in cars on the grid, held until green, checkpoints to the
-// finish) → cage football (teams, kick-off spots, a goal counts on both screens) → no page errors.
+// finish) → cage football (teams, kick-off spots, a goal counts on both screens) → hide and seek (a random
+// seeker counts blind, the other hides in The Den, out of sight; the seeker looks in it and finds them) →
+// no page errors.
 // Exits 1 on any failed check. CHROME=path picks the browser; QUALITY=low|medium|high; ONLY=bounce,tag,…
 import puppeteer from 'puppeteer-core';
 
@@ -82,7 +84,7 @@ try {
   await A.page.click('#btn-create');
   if (!(await waitFor(A, () => window.game.online.myId !== null && !window.game.menu.isOpen))) throw new Error('A never got into a lobby');
   const code = await A.ev(() => window.game.online.code);
-  check('the host sees the four game buttons, and they need 2 players', await A.ev(() => [...document.querySelectorAll('#lobby-games [data-start]')].map((b) => `${b.dataset.start}${b.disabled ? '-' : ''}`).join() === 'bounce-,tag-,race,cage-'));
+  check('the host sees the five game buttons, and they need 2 players', await A.ev(() => [...document.querySelectorAll('#lobby-games [data-start]')].map((b) => `${b.dataset.start}${b.disabled ? '-' : ''}`).join() === 'bounce-,tag-,race,cage-,hide-'));
   await B.page.click('#btn-online');
   await B.page.waitForSelector('#btn-pick', { visible: true });
   await B.page.click('#btn-pick');
@@ -92,8 +94,8 @@ try {
   await B.page.click('#btn-join');
   if (!(await waitFor(B, () => window.game.online.myId !== null && !window.game.menu.isOpen))) throw new Error('B never got into the lobby');
   await waitFor(A, () => window.game.online.remotes.size === 1);
-  check('with 2 players, all four can be started; the guest sees who can start them',
-    (await A.ev(() => document.querySelectorAll('#lobby-games [data-start]:not(:disabled)').length === 4))
+  check('with 2 players, all five can be started; the guest sees who can start them',
+    (await A.ev(() => document.querySelectorAll('#lobby-games [data-start]:not(:disabled)').length === 5))
     && (await B.ev(() => document.querySelector('#lobby-games .lg-hint')?.textContent.includes('Alice'))));
   const [idA, idB] = [await A.ev(() => window.game.online.myId), await B.ev(() => window.game.online.myId)];
 
@@ -165,7 +167,7 @@ try {
     await A.ev(() => document.querySelector('#lobby-games [data-start="race"]').click());
     const carA = await waitFor(A, () => !!window.game.vehicles.driving && window.game.lobbyGames.g?.phase === 'grid', null, 30000);
     const carB = await waitFor(B, () => !!window.game.vehicles.driving, null, 30000);
-    check('both are in cars on the grid', carA && carB, JSON.stringify(await A.ev(() => window.game.lobbyGames.g?.route?.map((c) => c.n))));
+    check('both are in cars on the grid', carA && carB, JSON.stringify(await A.ev(() => window.game.lobbyGames.g?.route?.map((c) => c.n) || { g: window.game.lobbyGames.g?.k, phase: window.game.lobbyGames.g?.phase, toast: document.getElementById('toast').textContent })));
     check('the cars are different', (await A.ev(() => window.game.vehicles.myCarId)) !== (await B.ev(() => window.game.vehicles.myCarId)));
     check('held on the grid until green', await A.ev(() => window.game.vehicles.hold === true));
     const go = await waitFor(A, () => window.game.lobbyGames.g?.phase === 'go', null, 30000);
@@ -208,6 +210,49 @@ try {
     const goal = await waitFor(B, () => window.game.lobbyGames.g?.score?.[0] === 1, null, 15000);
     check('a goal counts on both screens', goal && (await A.ev(() => window.game.lobbyGames.g.score[0] === 1)), JSON.stringify(await B.ev(() => window.game.lobbyGames.g?.score)));
     await stop(A, [B]);
+  }
+
+  /* --------------------------------------------------------- hide and seek */
+  if (!only || only.has('hide')) {
+    log('hide and seek');
+    await A.ev(() => document.querySelector('#lobby-games [data-start="hide"]').click());
+    const started = await waitFor(A, () => window.game.lobbyGames.mode?.kind === 'hide') && await waitFor(B, () => window.game.lobbyGames.mode?.kind === 'hide');
+    let g = await game(A);
+    check('hide and seek starts on both, with a seeker picked by the server', started && [idA, idB].includes(g.seeker), `seeker ${g.seeker}`);
+    const seeker = g.seeker === idA ? A : B, hider = seeker === A ? B : A, hiderId = hider === A ? idA : idB;
+    const atDen = (p) => p.ev(() => { const s = window.game.lobbyGames.g.start, q = window.game.player.position; return Math.hypot(s[0] - q.x, s[1] - q.z) < 9; });
+    await sleep(1500);
+    check('both meet at The Den', (await atDen(A)) && (await atDen(B)));
+    check('counting: the seeker\'s screen is dark, the hider\'s isn\'t', await waitFor(seeker, () => window.game.lobbyGames.g?.phase === 'hide' && !document.getElementById('hs-blind').hidden, null, 20000)
+      && await hider.ev(() => document.getElementById('hs-blind').hidden));
+    // the hider crawls into The Den
+    const door = await hider.ev(() => { const d = window.game.play.hideouts.find((h) => h.main).doors[0]; return [d.x, d.z]; });
+    await walkTo(hider, door[0], door[1], 5, 0.5);
+    await hider.ev(() => window.game.input.press('KeyF'));
+    const inDen = await waitFor(hider, () => window.game.play.ride?.item?.main === true, null, 5000);
+    check('F at The Den: the hider is in it', inDen, await hider.ev(() => document.getElementById('prompt').textContent));
+    const unseen = await waitFor(seeker, (id) => { const r = window.game.online.remotes.get(id); return r && r.ride?.startsWith('hide:') && !r.character.object.visible && !window.game.online.labels().length; }, hiderId, 15000);
+    check('the seeker can\'t see them in the den, or their name', unseen, await seeker.ev((id) => { const r = window.game.online.remotes.get(id); const it = window.game.play.byId.get(r?.ride?.split('/')[0]); return JSON.stringify({ ride: r?.ride, visible: r?.character?.object.visible, labels: window.game.online.labels().map((l) => l.text), on: window.game.play.hideGame?.on, occ: it?.occ, type: it?.type, seats: [...window.game.play.remoteSeats.keys()], pose: r?.pose, near: window.game.play.near.includes(it) }); }, hiderId));
+    // the seeker can't wander off while counting
+    const before = await pos(seeker);
+    await seeker.ev(() => { const P = window.game.player.position; const [x, z] = window.game.player.bounds(P.x + 3, P.z); P.x = x; P.z = z; });
+    const after = await pos(seeker);
+    check('the seeker stays put while counting', Math.hypot(after[0] - before[0], after[1] - before[1]) < 0.01);
+    log('waiting for the count');
+    const seeking = await waitFor(seeker, () => window.game.lobbyGames.g?.phase === 'seek' && document.getElementById('hs-blind').hidden, null, 70000);
+    check('then the seeker can look', seeking);
+    const denDoor = await seeker.ev(() => { const d = window.game.play.hideouts.find((h) => h.main).doors[0]; return [d.x, d.z]; });
+    await walkTo(seeker, denDoor[0], denDoor[1], 6, 0.6);
+    await sleep(300);
+    const prompt = await seeker.ev(() => document.getElementById('prompt').textContent);
+    check('next to The Den the seeker gets "look in The Den"', /look in The Den/.test(prompt), prompt);
+    await seeker.ev(() => window.game.input.press('KeyF'));
+    const over = await waitFor(hider, () => window.game.lobbyGames.g?.phase === 'over', null, 15000);
+    g = await game(hider);
+    check('looking in The Den finds them: everyone found, the seeker wins', over && g.why === 'all-found' && g.result.seekersWon && g.result.order[0].id === hiderId, JSON.stringify(g?.result));
+    check('the hider is out of the den', await waitFor(hider, () => !window.game.play.ride, null, 5000));
+    check('no cars in hide and seek', await A.ev(() => !window.game.lobbyGames.playing || window.game.lobbyGames.blocksCars));
+    await waitFor(A, () => !window.game.lobbyGames.g, null, 40000);
   }
 } catch (err) {
   fail.push(`crashed: ${err.message}`);

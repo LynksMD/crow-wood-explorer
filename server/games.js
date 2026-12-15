@@ -1,6 +1,6 @@
 import * as Rules from '../src/game/onceBounceRules.js';
 import { GAME, GAME_KINDS, MAP_LIMIT, cleanPos, cleanVec, round } from '../shared/protocol.js';
-import { nearPoly } from '../shared/arena.js';
+import { nearPoly, nearAnyPoly } from '../shared/arena.js';
 
 /**
  * Games for everyone in a lobby, refereed here (see docs/online.md → "Lobby games").
@@ -12,6 +12,7 @@ import { nearPoly } from '../shared/arena.js';
  *  - tag     tag in The Bongs. Whoever is "it" the least time when the clock runs out wins.
  *  - race    a car race through checkpoints between landmarks.
  *  - cage    football in the cage, 2v2 (or 1v1, 2v1), first to 5 goals.
+ *  - hide    hide and seek in The Bongs and Crowy: a random seeker counts, everyone else hides.
  *
  * One game at a time; the lobby host starts and stops it.
  */
@@ -62,6 +63,7 @@ export class Games {
       if (kind === 'bounce') g = new Bounce(this, ids);
       else if (kind === 'tag') g = new Tag(this, ids, setup);
       else if (kind === 'race') g = new Race(this, ids, setup);
+      else if (kind === 'hide') g = new Hide(this, ids, setup);
       else g = new Cage(this, ids, setup);
     } catch (err) {
       return refuse(err.message);
@@ -676,3 +678,141 @@ class Cage extends Base {
   }
 }
 
+
+/* ------------------------------------------------------------ hide and seek */
+
+/**
+ * Hide and seek in The Bongs and Crowy. One player, picked at random, is the seeker: they
+ * count with their eyes shut at the meeting point (The Den) while everyone else hides, then
+ * look. A seeker's game says when they've found someone (touched them out in the open, or
+ * looked in the den they're in); it counts if the server last saw the two of them close
+ * together. Whoever's found joins the seekers. Every so often each hider shouts "Coo-ee!" and
+ * the seekers are told roughly where from. The seekers win if they find everyone before the
+ * clock runs out; otherwise whoever's still hidden wins.
+ * Cars aren't allowed, and nobody can leave the area once they're in it.
+ */
+class Hide extends Base {
+  constructor(games, ids, setup) {
+    super(games, 'hide', ids);
+    const areas = Array.isArray(setup.areas) ? setup.areas.slice(0, 2) : [];
+    this.areas = areas.map((a) => (Array.isArray(a) ? a.slice(0, 64).map(cleanXZ) : []));
+    if (!this.areas.length || this.areas.some((a) => a.length < 3 || a.some((q) => !q))) throw new Error('No play area for hide and seek.');
+    this.start = cleanXZ(setup.start);
+    if (!this.start || !nearAnyPoly(this.start[0], this.start[1], this.areas, 10)) throw new Error('No meeting point for hide and seek.');
+    this.seeker = this.ids[Math.floor(Math.random() * this.ids.length)];
+    this.seekers = [this.seeker];
+    this.found = {}; // id → ms into the seeking when they were found
+    this.foundBy = {};
+    this.countAt = null;
+    this.seekAt = 0;
+    this.endsAt = 0;
+  }
+
+  get hiders() {
+    return this.ids.filter((id) => !this.seekers.includes(id));
+  }
+
+  begin() {
+    this.warp();
+    this.readyAt = this.now + GAME.readyMs;
+    this.after(GAME.readyMs, () => {
+      this.phase = 'hide';
+      this.hideEnds = this.now + GAME.hideMs;
+      const s = this.player(this.seeker);
+      this.countAt = s?.p ? [s.p[0], s.p[2]] : null;
+      this.after(GAME.hideMs, () => this.seek());
+      this.sync();
+    });
+  }
+
+  seek() {
+    this.phase = 'seek';
+    this.seekAt = this.now;
+    this.endsAt = this.now + GAME.seekMs;
+    this.after(GAME.seekMs, () => this.end('time'));
+    this.shoutLater();
+    this.sync();
+  }
+
+  /** "Coo-ee!": roughly where each hider is, blurred so it's a clue rather than a pin. */
+  shoutLater() {
+    this.after(GAME.hideShoutMs, () => {
+      const blur = () => (Math.random() - 0.5) * GAME.hideShoutBlur;
+      const at = [];
+      for (const id of this.hiders) {
+        const q = this.player(id);
+        if (q?.p && !q.away) at.push([round(q.p[0] + blur()), round(q.p[2] + blur())]);
+      }
+      if (at.length) this.emit({ e: 'shout', at });
+      this.shoutLater();
+    });
+  }
+
+  event(p, msg) {
+    if (msg.a !== 'find' || this.phase !== 'seek' || !this.seekers.includes(p.id)) return;
+    const id = Number(msg.id);
+    if (!this.ids.includes(id) || this.seekers.includes(id)) return;
+    const q = this.player(id);
+    if (!q || q.away || !q.p || !p.p) return;
+    if (dist2(p.p, q.p) > GAME.findReach) return;
+    this.found[id] = this.now - this.seekAt;
+    this.foundBy[id] = p.id;
+    this.seekers.push(id);
+    this.emit({ e: 'found', by: p.id, id });
+    if (!this.hiders.length) return this.end('all-found');
+    this.sync();
+  }
+
+  /** On foot, and once in The Bongs or Crowy you stay there; the seeker stays put while counting. */
+  allows(p, pos, mode) {
+    if (this.phase !== 'hide' && this.phase !== 'seek') return true;
+    if (mode === 'car') return false;
+    if (this.phase === 'hide' && p.id === this.seeker && this.countAt && Math.hypot(pos[0] - this.countAt[0], pos[2] - this.countAt[1]) > GAME.countRoam) return false;
+    if (!p.p || !nearAnyPoly(p.p[0], p.p[2], this.areas, GAME.arenaMargin)) return true; // not in yet
+    return nearAnyPoly(pos[0], pos[2], this.areas, GAME.arenaMargin);
+  }
+
+  /** Turning up late: you help look. */
+  joined(id) {
+    if (this.ids.includes(id)) return;
+    this.ids.push(id);
+    this.seekers.push(id);
+    this.warp([id]);
+    this.sync();
+  }
+
+  remove(id) {
+    super.remove(id);
+    this.seekers = this.seekers.filter((x) => x !== id);
+    delete this.found[id];
+    delete this.foundBy[id];
+    if (this.ids.length < 2) return this.end('not-enough');
+    if (!this.seekers.length) {
+      // the seeker went: someone else counts (or, mid-search, someone still hidden takes over)
+      const pick = this.ids[Math.floor(Math.random() * this.ids.length)];
+      this.seekers = [pick];
+      if (this.seeker === id) this.seeker = pick;
+      if (this.phase === 'hide') { const s = this.player(pick); this.countAt = s?.p ? [s.p[0], s.p[2]] : null; }
+      this.emit({ e: 'seeker', id: pick });
+    }
+    if (this.phase === 'seek' && !this.hiders.length) return this.end('all-found');
+    this.sync();
+  }
+
+  results() {
+    const order = this.ids.filter((id) => id !== this.seeker)
+      .map((id) => ({ id, ms: this.found[id] ?? null, by: this.foundBy[id] ?? null }))
+      .filter((o) => o.ms !== null || !this.seekers.includes(o.id)) // (late joiners were never hiding)
+      .sort((a, b) => (b.ms ?? Infinity) - (a.ms ?? Infinity));
+    const hidden = order.filter((o) => o.ms === null).map((o) => o.id);
+    return { seeker: this.seeker, order, hidden, seekersWon: !hidden.length };
+  }
+
+  view() {
+    const t = this.now;
+    return {
+      ...super.view(), areas: this.areas, start: this.start, seeker: this.seeker, seekers: this.seekers, found: this.found,
+      left: this.phase === 'seek' ? Math.max(0, this.endsAt - t) : this.phase === 'hide' ? Math.max(0, this.hideEnds - t) : this.phase === 'ready' ? Math.max(0, this.readyAt - t) : null,
+    };
+  }
+}
