@@ -26,7 +26,13 @@ async function launch(tag) {
   page.setDefaultNavigationTimeout(LOAD_MS);
   page.setDefaultTimeout(LOAD_MS);
   page.on('pageerror', (e) => errors.push(`[${tag} pageerror] ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${tag} console.error] ${m.text()}`); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    // the sound files aren't committed yet (public/audio has only CREDITS.md; built by tools/audio/build.sh):
+    // their 404s are a known gap, not a failure of online play. Any other 404 still fails.
+    if (/\/audio\/[\w-]+\.mp3$/.test(m.location()?.url || '')) return;
+    errors.push(`[${tag} console.error] ${m.text()}`);
+  });
   await page.evaluateOnNewDocument((q) => {
     localStorage.setItem('explorer.quality', q);
     localStorage.setItem('explorer.drs', '0');
@@ -87,7 +93,11 @@ try {
   const remoteA = () => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r ? [r.object.position.x, r.object.position.z] : null; };
   const before = await B.ev(remoteA);
   const aBefore = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
-  await A.page.keyboard.down('KeyW'); await sleep(2000); await A.page.keyboard.up('KeyW'); await sleep(800);
+  // hold W until A has covered some ground (CI renders in software at a few frames a second, and the
+  // frame time is clamped, so a fixed 2 s may only be a step or two), then let the last update arrive
+  await A.page.keyboard.down('KeyW');
+  await waitFor(A, (a) => Math.hypot(window.game.player.position.x - a[0], window.game.player.position.z - a[1]) > 3, aBefore, 30000);
+  await A.page.keyboard.up('KeyW'); await sleep(1500);
   const aAfter = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   const after = await B.ev(remoteA);
   const walked = Math.hypot(aAfter[0] - aBefore[0], aAfter[1] - aBefore[1]);
@@ -97,7 +107,8 @@ try {
 
   // --- map travel (teleport) is accepted and shown
   const tp = await A.ev(() => { const g = window.game, p = g.player.position; g.player.teleport(p.x + 40, p.z + 10, 0); g.online.travelled(); return [g.player.position.x, g.player.position.z]; });
-  await sleep(1500);
+  // (polling, not a fixed sleep: CI renders in software at about a frame a second)
+  await waitFor(B, (t) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r && Math.hypot(r.object.position.x - t[0], r.object.position.z - t[1]) < 1.5; }, tp, 30000);
   const afterTp = await B.ev(remoteA);
   const aNow = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   check('teleport is shared, not corrected', Math.hypot(afterTp[0] - tp[0], afterTp[1] - tp[1]) < 1.5 && Math.hypot(aNow[0] - tp[0], aNow[1] - tp[1]) < 3, `B sees ${afterTp.map((n) => n.toFixed(1))}, A at ${aNow.map((n) => n.toFixed(1))}`);
@@ -107,7 +118,7 @@ try {
   await B.ev(async () => { const g = window.game, b = g.football.ball.position; g.player.teleport(b.x + 0.6, b.z + 0.6, 0); g.online.travelled(); });
   await sleep(3500); // past the 3 s travel limit before anyone else travels
   await B.page.keyboard.press('KeyF');
-  await sleep(1500);
+  await waitFor(A, (b0) => { const b = window.game.football.ball.position; return Math.hypot(b.x - b0[0], b.z - b0[2]) > 0.5; }, ball0, 30000);
   const ball1 = await A.ev(() => window.game.football.ball.position.toArray());
   const ballB = await B.ev(() => window.game.football.ball.position.toArray());
   const moved = Math.hypot(ball1[0] - ball0[0], ball1[2] - ball0[2]);
