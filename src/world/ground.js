@@ -243,6 +243,16 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
         ${shaped ? 'uniform vec4 uShapes[8];' : ''}
         vec3 surfW;
         vec2 wuv;
+        vec3 gUseW;
+        // The woodland-floor and paving layers aren't sampled where their mask weight is small:
+        // they stand in at their average colour and a flat normal. Lawns carry ~5% woodland floor
+        // (SURFACE.park etc.) and no paving, so most of the map read four textures (colour +
+        // normal of each) that added nothing visible. Between 6% and 14% the layer's texture
+        // detail fades in, so there's no edge where it starts being sampled. That fade is also why
+        // plain texture() is safe inside the branch: where the branch splits a pixel quad (the
+        // only place its derivatives could be off) the sample's weight is ~0. (textureGrad
+        // would avoid that, but ANGLE/Metal drops anisotropic filtering with it: blurry lawns.)
+        float gUse(float w) { return smoothstep(0.06, 0.14, w); }
         float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
         ${TURF_VARIATION}`,
       )
@@ -262,8 +272,10 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
         wuv = vMapUv * uMapSize;
         // two scales of each texture break up visible tiling
         vec3 g = texture2D(uGrass, wuv / 2.6).rgb * mix(0.75, 1.25, texture2D(uGrass, wuv / 23.0).g / max(uGrassAvg.g, 1e-3) * 0.5);
-        vec3 f = texture2D(uForest, wuv / 3.2).rgb;
-        vec3 h = texture2D(uHard, wuv / 3.0).rgb;
+        vec3 f = uForestAvg, h = uHardAvg;
+        gUseW = vec3(1.0, gUse(surfW.g), gUse(surfW.b));
+        if (gUseW.g > 0.0) f = mix(f, texture2D(uForest, wuv / 3.2).rgb, gUseW.g);
+        if (gUseW.b > 0.0) h = mix(h, texture2D(uHard, wuv / 3.0).rgb, gUseW.b);
         vec3 tinted = base.rgb * (surfW.r * g / uGrassAvg + surfW.g * f / uForestAvg + surfW.b * h / uHardAvg);
         // keep some of the real photo colour for richness
         vec3 photo = (surfW.r * g + surfW.g * f + surfW.b * h) * (lum(base.rgb) / max(lum(surfW.r * uGrassAvg + surfW.g * uForestAvg + surfW.b * uHardAvg), 1e-3));
@@ -275,7 +287,11 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `vec3 mapN = (texture2D(uGrassN, wuv / 2.6).xyz * surfW.r + texture2D(uForestN, wuv / 3.2).xyz * surfW.g + texture2D(uHardN, wuv / 3.0).xyz * surfW.b) * 2.0 - 1.0;
+        `const vec3 FLAT_N = vec3(0.5, 0.5, 1.0);
+        vec3 nG = texture2D(uGrassN, wuv / 2.6).xyz, nF = FLAT_N, nH = FLAT_N;
+        if (gUseW.g > 0.0) nF = mix(nF, texture2D(uForestN, wuv / 3.2).xyz, gUseW.g);
+        if (gUseW.b > 0.0) nH = mix(nH, texture2D(uHardN, wuv / 3.0).xyz, gUseW.b);
+        vec3 mapN = (nG * surfW.r + nF * surfW.g + nH * surfW.b) * 2.0 - 1.0;
         mapN.xy *= normalScale;
         normal = normalize( tbn * mapN );`,
       )
@@ -285,7 +301,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
       );
     patchWet(shader, 'ground', 'uMapMin + vec2(vMapUv.x, 1.0 - vMapUv.y) * uMapSize'); // rain (wetSurface.js)
   };
-  mat.customProgramCacheKey = () => `ground-v4-${shaped}-${WET_KEY}`;
+  mat.customProgramCacheKey = () => `ground-v5-${shaped}-${WET_KEY}`;
 
   let geo;
   if (shapes.length && !overlap) {
@@ -322,7 +338,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
     pm.defines = { GROUND_PATCH: '' };
     pm.polygonOffset = true; pm.polygonOffsetFactor = -1; pm.polygonOffsetUnits = -2; // wins over the plane where they overlap
     pm.onBeforeCompile = mat.onBeforeCompile;
-    pm.customProgramCacheKey = () => `ground-v3-patch-${shaped}-${WET_KEY}`;
+    pm.customProgramCacheKey = () => `ground-v5-patch-${shaped}-${WET_KEY}`;
     const patch = new THREE.Mesh(pg, pm);
     patch.receiveShadow = patch.castShadow = true;
     patch.name = 'ground-shapes';

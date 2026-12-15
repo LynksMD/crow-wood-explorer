@@ -442,3 +442,34 @@ What changed:
 - **Interior-mapped windows** (`buildingShader.js`). Glass is dark and glossy, with a parallax room traced behind each pane: floor, ceiling light, back wall with door and furniture, side cupboards. About 12% of rooms are lit. Curtains, blinds and net curtains hide or soften the room. Reflections fade near the horizon, where neighbouring houses would block the sky. All this is in the façade shader, with no extra geometry or draws.
 
 How to rerun: `node tools/perf/realtest.mjs high <url> 25` (check `ioreg` first: orphaned game tabs in other sessions' browsers held the GPU at 85% during this pass), `node tools/perf/hitch.mjs <url> 30`, `node tools/perf/cutouts.mjs <url> <dir>` then `python3 tools/perf/shimmer.py <dir>`.
+
+### Performance pass 6: 60 fps on High in long sessions (December 2026)
+
+Goal: High holds 60 fps the way a player plays it, not only in a short test on a cool machine: running through the park, in a shower, driving, for several minutes, on the fanless M4 MacBook Air (Chrome 159, fullscreen 1470×863 at 2×, vsync, dynamic resolution on).
+
+What earlier passes didn't see:
+- **Heat.** Pinned at High's full 1.75×, a frame costs ~16 ms on a cool Air (after this pass), but the GPU throttles after about two minutes: 58.5 → 59.4 → 56.7 → 47 → 41.5 fps over the first 2.5 minutes, ~43 fps in the shower after that (`DRS=0 FULL=1 node tools/perf/realplay.mjs high <url> 150`). realtest.mjs runs ~1.5 minutes, so it only ever measured a cool machine. In long play the frame rate held at 60 because dynamic resolution traded resolution for it: on main High settled at 1.16–1.44× (as low as 1.05×), i.e. about half of High's pixels.
+- **Rain.** Automated browsers get dry weather (`navigator.webdriver`), so no benchmark had run in rain. Measured now: rain streaks, splashes and wet ground cost ~0 ms (ablate.mjs `RAIN=1`).
+- **Stray game tabs.** Three forgotten game tabs from other sessions' tests, in the shared headless browser on port 9482, held the GPU at 88% when this pass started. Anyone playing then got roughly half the frame rate. They were closed.
+
+Long-session A/B, realplay.mjs, 90 s per section, ABBA (candidate, main, main, candidate), 75 s pauses. Each cell is the average render scale the governor held for 60 fps (the frame rate itself was 59.0–59.9 for both builds, refreshes missed 0.3–1.8%):
+
+| Section | main | This pass |
+|---|---|---|
+| Running, dry | 1.44 / 1.44 | 1.65 / 1.61 |
+| Running, full shower | 1.17 / 1.16 | 1.61 / 1.24 |
+| Driving in the shower | 1.35 / 1.36 | 1.58 / 1.44 |
+
+Averaged over both runs: 1.63 vs 1.44 dry, 1.43 vs 1.17 in rain, 1.51 vs 1.36 driving. That is 11–22% more resolution per axis in the same heat, or 24–49% more pixels. A final run with the view-jump hold (below): 1.65 / 1.30 / 1.45.
+
+Cool-machine costs (headless 2520×1575, paired ablation and `tools/perf/abpair.mjs`):
+- **Ground shader** (`ground.js`): it read ten textures per pixel, including the woodland-floor and paving colour and normal maps on lawns, where their weight is ~5% (SURFACE.park etc.) or 0. Those layers are now sampled only above a 6% weight, fading in to 14%, and stand in at their average colour and a flat normal below that. Park view −18%, street −7%, skate area −4% of the frame. The only visible change is the 5% leaf-litter detail in lawns: about 1% less fine detail (edge energy). (`textureGrad` was tried first and dropped: on ANGLE/Metal it loses anisotropic filtering and blurs the lawns.)
+- **AO upsample** (`aoUpsample.js`): N8AO's half-res → full-res compositor did ~28 texture reads per pixel (a 9-read normal and a 3×3 bilateral). It now uses a 4-read normal and a 2×2 joint-bilateral (bilinear) upsample with the same weights: −0.5 ms, no visible change in side-by-side crops. A unit test checks the patch still applies to the installed N8AO. `?aoupsample=0` turns it off.
+- **Bloom from quarter size** (`Graphics.js`): the faint, wide glow's blur chain starts at quarter size, with intensity 0.11 → 0.10 to keep the same brightness (within a level of 255): −0.5 ms. `?bloomq=0` turns it off.
+- **Governor hold on view jumps** (`frameGovernor.js` `hold()`, `Graphics.render`): when the camera jumps more than 20 m in a frame (map travel, doors, games), the next two 1.5 s windows aren't judged. The streaming and shadow redraw after a jump stepped the scale down two or three times, then the backoff kept those scales out for minutes. Two new tests.
+
+Measured but not changed: SMAA Medium (−0.2 ms, weaker on long edges), sky drawn after the opaque pass (−0.1 ms), anisotropy 8 → 4 (−0.9 ms, blurrier ground at grazing angles), AO denoise or sample cuts (−0.2 to −0.7 ms, noisier). AO is still the largest single post cost (~3 ms of ~14 ms, cool).
+
+Limits: on this Air, High at the full 1.75× stays at 60 only while the machine is cool (about two minutes). After that it settles around 1.3–1.65× depending on the scene, sharpened (Sharpen.js). Holding 1.75× indefinitely would need a frame of ~12 ms cool, about a quarter less than now, and that can't be done without visibly cutting AO, bloom or anti-aliasing. Not measured: battery power (all runs on AC), other Macs, external displays.
+
+How to rerun: `FULL=1 node tools/perf/realplay.mjs high <url> 90` (long play, as shipped); add `DRS=0` to see the heat at full resolution, `GOVLOG=1` for the governor's decisions. `node tools/perf/abpair.mjs <urlA> <urlB>` compares two builds without heat skewing them. Check `ioreg` first, and look for stray game tabs: `curl -s localhost:9482/json/list`.

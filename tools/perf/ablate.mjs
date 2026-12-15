@@ -26,6 +26,8 @@ await page.evaluate((v) => {
   g.player.teleport(v[0], v[1], v[2]);
   g.follow.reset(g.player);
 }, VIEWS[viewName]);
+// RAIN=1: a full shower (as ?weather=rain starts it), for the rain variants below
+if (process.env.RAIN) await page.evaluate(() => { const w = window.game.weather; w.setMode('rain'); w._rain = 0.85; w._wet = 1; w._overcast = 1; });
 if (SCALE) await page.evaluate((s) => { const g = window.game; g.renderer.setPixelRatio(+s); g.graphics.composer.setSize(innerWidth, innerHeight); }, SCALE);
 
 // Each variant: [name, on(), off()] evaluated in the page.
@@ -79,8 +81,21 @@ variants['ao samples 8'] = ['g.__as = g.graphics.ao.configuration.aoSamples; g.g
 variants['smaa off'] = ['g.graphics.smaaPass.enabled = false; g.graphics.mainPass.renderToScreen = true', 'g.graphics.smaaPass.enabled = true; g.graphics.mainPass.renderToScreen = false'];
 variants['alpha-tested drawn last'] = ["g.scene.traverse((o) => { const m = o.material; if (o.isMesh && m && !Array.isArray(m) && m.alphaTest > 0 && !m.transparent) { o.userData.__ro = o.renderOrder; o.renderOrder = 1; } })",
   "g.scene.traverse((o) => { if (o.userData.__ro !== undefined) { o.renderOrder = o.userData.__ro; delete o.userData.__ro; } })"];
-variants['flat sky'] = ["let B; g.scene.traverse((o) => { if (!B && o.material?.isMeshBasicMaterial) B = o.material.constructor; }); g.__flatSky ||= new B({ color: 0x8899aa, side: 1, depthWrite: false }); g.__skyMat = g.atmosphere.sky.material; g.atmosphere.sky.material = g.__flatSky", 'g.atmosphere.sky.material = g.__skyMat'];
+variants['flat sky'] = ["let B; g.scene.traverse((o) => { if (!B && o.material?.isMeshBasicMaterial) B = o.material.constructor; }); g.__flatSky ||= new B({ color: 0x8899aa, side: 1, depthWrite: false }); g.__skyMat = g.atmosphere.sky.material; g.__flatSky.uniforms = g.__skyMat.uniforms; g.atmosphere.sky.material = g.__flatSky", 'g.atmosphere.sky.material = g.__skyMat'];
 variants['hide sky'] = ['g.atmosphere.sky.visible = false', 'g.atmosphere.sky.visible = true'];
+variants['rain streaks hidden'] = ['g.weather.rainMesh.layers.set(5)', 'g.weather.rainMesh.layers.set(0)'];
+variants['rain splashes hidden'] = ['g.weather.splashMesh.layers.set(5)', 'g.weather.splashMesh.layers.set(0)'];
+variants['ground dry (in rain)'] = ['g.weather._wet = 0', 'g.weather._wet = 1'];
+variants['ao minimal (1 sample, no denoise)'] = ['const c = g.graphics.ao.configuration; g.__aoc = { s: c.aoSamples, d: c.denoiseIterations }; c.aoSamples = 1; c.denoiseIterations = 0', 'const c = g.graphics.ao.configuration; c.aoSamples = g.__aoc.s; c.denoiseIterations = g.__aoc.d'];
+variants['ao n8ao upsample (old)'] = ['g.graphics.ao.__fastUpsample = false; g.graphics.ao.__applyFastUpsample()', 'g.graphics.ao.__fastUpsample = true; g.graphics.ao.__applyFastUpsample()'];
+variants['bloom from quarter res'] = ["const B = g.graphics.bloom, mb = B.mipmapBlurPass; mb.__set ||= mb.setSize.bind(mb); mb.setSize = (w, h) => mb.__set(w / 2, h / 2); B.luminancePass.resolution.scale = 0.25; g.graphics.applyRenderScale(true)",
+  "const B = g.graphics.bloom, mb = B.mipmapBlurPass; mb.setSize = mb.__set; B.luminancePass.resolution.scale = 0.5; g.graphics.applyRenderScale(true)"];
+variants['sky drawn last'] = ['g.atmosphere.sky.renderOrder = 1e6', 'g.atmosphere.sky.renderOrder = -10'];
+variants['bloom 4 levels'] = ['g.graphics.bloom.mipmapBlurPass.levels = 4', 'g.graphics.bloom.mipmapBlurPass.levels = 6'];
+variants['all anisotropy 4'] = ["g.__an2 = new Map(); g.scene.traverse((o) => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && v.anisotropy > 4) { g.__an2.set(v, v.anisotropy); v.anisotropy = 4; v.needsUpdate = true; } })",
+  "for (const [t, a] of g.__an2) { t.anisotropy = a; t.needsUpdate = true; }"];
+variants['ao denoise samples 4'] = ['g.__ds = g.graphics.ao.configuration.denoiseSamples; g.graphics.ao.configuration.denoiseSamples = 4', 'g.graphics.ao.configuration.denoiseSamples = g.__ds'];
+variants['smaa medium'] = ["g.graphics.smaaPass.effects[0].applyPreset(1)", "g.graphics.smaaPass.effects[0].applyPreset(2)"];
 for (const [k, re] of Object.entries(FLAT)) {
   variants[k] = [`let B; g.scene.traverse((o) => { if (!B && o.material?.isMeshBasicMaterial) B = o.material.constructor; }); g.__flat ||= new B({ color: 0x808080 });
     g.scene.traverse((o) => { if (o.isMesh && /${re}/.test(o.name || '')) { o.userData.__mat = o.material; o.material = g.__flat; } })`,
