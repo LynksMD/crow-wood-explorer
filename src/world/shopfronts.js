@@ -32,7 +32,7 @@ export function interiorKind(type) {
  * Adds the doors of one building that lead somewhere. A shop parade lists its enterable units in
  * location.config.json ("units": [{ from, to, enter: "shop" | "takeaway" | "pub", name? }]); a
  * single building can be opened up with "enter" (and "name") on its override, e.g. a friend's
- * house ({ "enter": "house", "name": "A friend's house" }); any other building uses its mapped
+ * house ({ "enter": "house", "name": "Bobs House" }); any other building uses its mapped
  * business and the door the wall shader draws.
  */
 export function collectEntrances(out, b, front, shops, ov, style) {

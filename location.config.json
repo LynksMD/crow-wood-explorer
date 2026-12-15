@@ -17,6 +17,14 @@
   },
   "extras": [
     {
+      "type": "poi",
+      "name": "Bobs House",
+      "lat": 53.3803343,
+      "lon": -2.7069867,
+      "color": "#1e88e5",
+      "note": "Bobs House (Bob is a fictional character): 46 Dykin Road, the south-west half of the semi OSM way 1353740739 (46 and 48 are mapped as one outline). OSM has no house numbers here; the number comes from the OS Open UPRN order along the road. The building is opened up under \"buildings\" below."
+    },
+    {
       "type": "bench",
       "lat": 53.3778488,
       "lon": -2.713714,
@@ -862,6 +870,16 @@
   },
   "buildings": {
     "_note": "Per-building corrections keyed by OpenStreetMap id, matched to Street View",
+    "w1353740739": {
+      "enter": "house",
+      "name": "Bobs House",
+      "number": 46,
+      "home": [
+        53.3803343,
+        -2.7069867
+      ],
+      "note": "Bobs House, 46 Dykin Road: the south-west half of this semi (48 is the other half), south-east side of the road; see the \"Bobs House\" poi for how it was found. \"enter\": walk in through the front door (src/game/interiors, the \"house\" room); \"home\": a point inside No. 46 so the door used is its own and not No. 48's; \"number\": the plaque by the door."
+    },
     "w1354519470": {
       "style": "shop",
       "levels": 3,
