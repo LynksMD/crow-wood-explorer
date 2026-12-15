@@ -23,41 +23,59 @@ const MANIFEST = {
 
 const BASE = `${import.meta.env.BASE_URL}textures/`;
 
+// What a missing map falls back to: the same look as having no map at all
+// (white diffuse × the material colour, a flat normal, roughness from the material).
+const NEUTRAL = { diff: [255, 255, 255, 255], nor: [128, 128, 255, 255], rough: [255, 255, 255, 255] };
+
+/**
+ * get() and average() work straight away, before any image has arrived: get() hands out the
+ * texture (its image is filled in when the download finishes) and average() a colour that is
+ * updated in place. So the world can be built while the textures are still downloading;
+ * just await load() before the first render (main.js does).
+ */
 export class TextureLibrary {
   constructor(renderer) {
     this.maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     this.tex = {};
     this.avg = {}; // average (linear) colour of each diffuse map, used to normalise detail textures
-  }
-
-  async load(onProgress = () => {}) {
-    const loader = new THREE.ImageBitmapLoader();
-    loader.setOptions({ imageOrientation: 'flipY' });
-    const jobs = [];
     for (const [name, maps] of Object.entries(MANIFEST)) {
       this.tex[name] = {};
-      for (const m of maps) jobs.push({ name, m });
+      this.avg[name] = new THREE.Color(0.5, 0.5, 0.5);
+      for (const m of maps) {
+        const t = new THREE.Texture();
+        t.flipY = false; // the bitmap is flipped when it's decoded
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = this.maxAniso;
+        t.colorSpace = m === 'diff' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        t.name = `${name}/${m}`;
+        this.tex[name][m] = t;
+      }
     }
+  }
+
+  /** Downloads every texture (once). Resolves when all are in, or fell back to a neutral 1×1 pixel. */
+  load(onProgress = () => {}) {
+    if (this.loading) return this.loading;
+    const jobs = Object.entries(this.tex).flatMap(([name, maps]) => Object.keys(maps).map((m) => ({ name, m })));
     let done = 0;
-    await Promise.all(
+    this.loading = Promise.all(
       jobs.map(({ name, m }) =>
-        loader
-          .loadAsync(`${BASE}${name}/${m}.jpg`)
+        // low priority: the map data and models come first, so the world can be built meanwhile
+        fetch(`${BASE}${name}/${m}.jpg`, { priority: 'low' })
+          .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.blob(); })
+          .then((blob) => createImageBitmap(blob, { imageOrientation: 'flipY' }))
           .then((bitmap) => {
-            const t = new THREE.Texture(bitmap);
-            t.flipY = false; // already flipped by ImageBitmapLoader
-            t.wrapS = t.wrapT = THREE.RepeatWrapping;
-            t.anisotropy = this.maxAniso;
-            t.colorSpace = m === 'diff' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-            t.needsUpdate = true;
-            this.tex[name][m] = t;
-            if (m === 'diff') this.avg[name] = averageColor(bitmap);
+            this.tex[name][m].image = bitmap;
+            if (m === 'diff') this.avg[name].copy(averageColor(bitmap));
           })
-          .catch(() => console.warn(`[textures] missing ${name}/${m}.jpg — run "npm run fetch-textures"`))
-          .finally(() => onProgress(++done / jobs.length)),
+          .catch(() => {
+            console.warn(`[textures] missing ${name}/${m}.jpg — run "npm run fetch-textures"`);
+            this.tex[name][m].image = new ImageData(new Uint8ClampedArray(NEUTRAL[m] || NEUTRAL.diff), 1, 1);
+          })
+          .finally(() => { this.tex[name][m].needsUpdate = true; onProgress(++done / jobs.length); }),
       ),
-    );
-    return this;
+    ).then(() => this);
+    return this.loading;
   }
 
   get(name, map = 'diff') {
@@ -72,7 +90,7 @@ export class TextureLibrary {
 function averageColor(bitmap) {
   const c = document.createElement('canvas');
   c.width = c.height = 16;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true }); // CPU canvas: no GPU read-back per texture
   ctx.drawImage(bitmap, 0, 0, 16, 16);
   const d = ctx.getImageData(0, 0, 16, 16).data;
   let r = 0, g = 0, b = 0;

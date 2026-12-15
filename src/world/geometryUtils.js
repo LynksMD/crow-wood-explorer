@@ -21,9 +21,12 @@ export class MeshBuilder {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; // (Math.hypot is several times slower)
     nx /= l; ny /= l; nz /= l;
-    for (const p of [a, b, c]) this.vertex(p[0], p[1], p[2], nx, ny, nz, p[3] || 0, p[4] || 0, color);
+    // (hot path while building the world: no per-triangle array)
+    this.vertex(a[0], a[1], a[2], nx, ny, nz, a[3] || 0, a[4] || 0, color);
+    this.vertex(b[0], b[1], b[2], nx, ny, nz, b[3] || 0, b[4] || 0, color);
+    this.vertex(c[0], c[1], c[2], nx, ny, nz, c[3] || 0, c[4] || 0, color);
   }
 
   quad(a, b, c, d, color = null) {

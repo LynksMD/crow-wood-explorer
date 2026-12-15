@@ -10,6 +10,7 @@
  *   pois:      { x, z, kind, name, tags }
  *   labels:    { x, z, name, kind }
  */
+import { speciesFromTags } from './trees/species.js';
 
 const AREA_KINDS = {
   landuse: {
@@ -242,7 +243,7 @@ export function parseOSM(raw, projection) {
         : t.crossing === 'marked' ? 'marked' : null;
       if (type) out.crossings.push({ nodeId, x: n.x, z: n.z, type, isJunctionSignal: t.highway === 'traffic_signals' });
     }
-    if (t.natural === 'tree') out.trees.push({ x: n.x, z: n.z });
+    if (t.natural === 'tree') out.trees.push({ x: n.x, z: n.z, species: speciesFromTags(t) }); // genus/species/leaf_type → archetype
     if (t.highway === 'turning_circle' || t.highway === 'turning_loop') out.turningCircles.push({ nodeId, x: n.x, z: n.z });
     let kind = null;
     if (t.highway === 'street_lamp') kind = 'lamp';
@@ -291,13 +292,77 @@ function scatterAlongLine(points, spacing, outArr) {
   }
 }
 
+// Per-ring index, built on first use: the bounding box (most tests fall outside it) and, for big
+// rings, the edges sorted into horizontal bands so a test only crosses the edges at its z. The
+// result is exactly the plain crossing test's; the full test over a park outline costs hundreds
+// of steps per point and dominated world building.
+const ringIndex = new WeakMap();
+const BAND_MIN = 32; // rings with fewer points just use the box + the plain loop
+function indexRing(ring) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [px, pz] of ring) {
+    if (px < minX) minX = px; if (px > maxX) maxX = px;
+    if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
+  }
+  const idx = { minX, maxX, minZ, maxZ, n: ring.length, bands: null, bandH: 0 };
+  if (ring.length >= BAND_MIN && maxZ > minZ) {
+    const count = Math.min(256, Math.ceil(ring.length / 4));
+    idx.bandH = (maxZ - minZ) / count;
+    idx.bands = Array.from({ length: count }, () => []);
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const z0 = Math.min(ring[i][1], ring[j][1]), z1 = Math.max(ring[i][1], ring[j][1]);
+      const b0 = Math.max(0, Math.floor((z0 - minZ) / idx.bandH)), b1 = Math.min(count - 1, Math.floor((z1 - minZ) / idx.bandH));
+      for (let b = b0; b <= b1; b++) idx.bands[b].push(i, j);
+    }
+  }
+  ringIndex.set(ring, idx);
+  return idx;
+}
+
 export function pointInRing(x, z, ring) {
+  if (ring.length > 8) {
+    let idx = ringIndex.get(ring);
+    if (!idx || idx.n !== ring.length) idx = indexRing(ring);
+    if (x < idx.minX || x > idx.maxX || z < idx.minZ || z > idx.maxZ) return false;
+    if (idx.bands) {
+      const edges = idx.bands[Math.min(idx.bands.length - 1, Math.floor((z - idx.minZ) / idx.bandH))];
+      let inside = false;
+      for (let k = 0; k < edges.length; k += 2) {
+        const [xi, zi] = ring[edges[k]], [xj, zj] = ring[edges[k + 1]];
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+  }
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, zi] = ring[i], [xj, zj] = ring[j];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
   }
   return inside;
+}
+
+/**
+ * (x, z) => is the point inside any of these areas ({ rings })? Same answer as
+ * areas.some((a) => pointInPolygon(x, z, a.rings)), but each point only tests the areas
+ * whose bounding box overlaps its grid cell.
+ */
+export function areaTest(areas, cell = 32) {
+  const grid = new Map();
+  for (const a of areas) {
+    const idx = indexRing(a.rings[0]);
+    for (let i = Math.floor(idx.minX / cell); i <= Math.floor(idx.maxX / cell); i++) {
+      for (let j = Math.floor(idx.minZ / cell); j <= Math.floor(idx.maxZ / cell); j++) {
+        const k = i * 100003 + j;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(a);
+      }
+    }
+  }
+  return (x, z) => {
+    const list = grid.get(Math.floor(x / cell) * 100003 + Math.floor(z / cell));
+    return !!list && list.some((a) => pointInPolygon(x, z, a.rings));
+  };
 }
 
 export function pointInPolygon(x, z, rings) {
