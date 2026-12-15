@@ -5,7 +5,7 @@ import { CollisionWorld } from '../../world/collision.js';
 
 /**
  * The hand-built interiors (Phase 5a): a corner shop, a chippy, a pub bar, and the front room
- * of a friend's house. Every
+ * of a house (Bobs House, a fictional character's, on Dykin Road). Every
  * enterable building of a kind shares its room (one each, built at start-up and hidden), so
  * nothing loads or compiles when you walk in. Reference photos of these interiors don't exist,
  * so they're generic and original: a typical north-west corner shop, chippy and estate pub.
@@ -621,7 +621,7 @@ export function buildPub() {
 }
 
 /**
- * The front room of a semi-detached house: the front door straight into the lounge,
+ * The front room of a semi on Dykin Road (Bobs House): the front door straight into the lounge,
  * stairs up the left wall, the telly on the back wall with a console under it, a settee facing it,
  * a fire on the chimney breast, an armchair in the bay. Original and generic, not anyone's real room.
  */

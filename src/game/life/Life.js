@@ -488,7 +488,10 @@ export class Life {
     }
     if (myCar) circles(myCar.state.x, myCar.state.z, myCar.state.yaw, myCar.type, 'car', myCar.state.vx, myCar.state.vz);
     else if (!this.vehicles?.breakIn) this.ob(p.x, p.z, 0.45, 'player');
-    for (const q of this.online?.positions?.() || []) this.ob(q.x, q.z, 0.45, 'player');
+    // other players: driving, their car is already an obstacle (vehicles.live, below), not someone
+    // standing at its middle; on foot, they're someone in the road the traffic goes round, like any
+    // walker (they can't see our traffic, so cars mustn't queue behind them honking for ever)
+    for (const q of this.online?.people?.() || []) if (!q.driving) this.ob(q.x, q.z, 0.45, 'remote');
     for (const n of this.npcs) if (n.object.visible) this.ob(n.object.position.x, n.object.position.z, 0.45, 'person'); // (traffic stops for Lano)
     for (const o of this.vehicles?.live?.values() || []) {
       if (o === myCar) continue;
@@ -730,7 +733,10 @@ export class Life {
     this.threats.length = 0;
     if (myCar) this.threat(myCar.state.x, myCar.state.z, Math.hypot(myCar.state.vx, myCar.state.vz), 'car');
     else this.threat(p.x, p.z, playerSpeed, 'player');
-    for (const q of this.online?.positions?.() || []) this.threat(q.x, q.z, 1, 'player');
+    for (const q of this.online?.people?.() || []) {
+      if (q.driving) this.threat(q.x, q.z, Math.hypot(q.vx, q.vz), 'car');
+      else this.threat(q.x, q.z, 1, 'player');
+    }
     for (const c of this.traffic.cars) this.threat(c.state.x, c.state.z, c.mode === 'drive' ? c.speed : Math.hypot(c.state.vx, c.state.vz), 'car');
     for (const w of this.walkers.walkers) {
       this.threat(w.x, w.z, w.speed, 'person');

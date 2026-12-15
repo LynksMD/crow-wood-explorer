@@ -68,7 +68,7 @@ export class TrafficSim {
       holds: [], // the junction nodes this car has claimed (the one it's crossing, maybe the next)
       waited: 0, // seconds stopped (for honking / impatience)
       stuck: 0, // seconds with no progress at all
-      blockedBy: null, // what it's stopped for: 'player' | 'car' | 'junction' | 'person' | null
+      blockedBy: null, // what it's stopped for: 'player' | 'car' | 'junction' | 'person' | 'remote' | null
       blocker: null, // the car it's stopped for
       ghost: 0, // seconds left of ignoring other cars (gridlock breaker)
       route: new Float32Array(ROUTE_MAX * 4), // the road ahead, sampled each frame: x, z, dx, dz
@@ -100,7 +100,7 @@ export class TrafficSim {
   /**
    * Advances every car by dt.
    * ctx.obstacles: [{ x, z, r, vx, vz, kind }] things in the road that aren't traffic
-   *   (kind 'static' parked cars, 'player', 'person', 'car' for the player's or other loose cars).
+   *   (kind 'static' parked cars, 'player', 'person', 'remote' (another player online), 'car' for the player's or other loose cars).
    * ctx.bodies (optional): [{ x, z, yaw, T }] the same cars' actual boxes, which a driven car is
    *   never allowed to move into (without them, their 'static'/'car' circles stand in).
    */
@@ -257,7 +257,7 @@ export class TrafficSim {
       const gap = along - halfL - or;
       // parked cars, and people at the edge of the road: pull out round them (below)
       // (but not round you standing in the middle of the lane: they stop and lean on the horn)
-      const edgeable = kind === 'static' || kind === 'person' || (kind === 'player' && Math.abs(side) > halfW * 0.8);
+      const edgeable = kind === 'static' || kind === 'person' || kind === 'remote' || (kind === 'player' && Math.abs(side) > halfW * 0.8);
       if (edgeable) {
         if (gap > -halfL && (!staticAhead || gap < staticAhead.gap)) { staticAhead = _sa; _sa.gap = gap; _sa.side = side; _sa.r = or + (kind === 'static' ? 0 : 0.5); _sa.kind = kind; }
         if (along < 0) return; // alongside: we're already edging past it
@@ -321,6 +321,7 @@ export class TrafficSim {
     // after 10 s stopped, stop deferring to the other cars and creep on for a few seconds. It
     // still can't go into a junction with a car in it (below), or into another car (the move).
     if (car.ghost > 0) { car.ghost -= dt; limit = Math.max(limit, Math.min(3, cruise(car.lane))); }
+    // (another player online can't see this traffic, so they'll never step aside: after 10 s it goes anyway, like for a car)
     else if (car.waited > 10 && car.blockedBy !== 'player' && car.blockedBy !== 'person') { car.ghost = 3; car.waited = 0; }
 
     // junction at the end of this lane
