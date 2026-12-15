@@ -6,6 +6,7 @@ const _focus = new THREE.Vector3();
 const _lead = new THREE.Vector3();
 const SHOULDER = 0.38; // metres to the right of the player's head (on foot)
 const LEAD_TIME = 0.11; // seconds of travel the framing looks ahead
+const THIN_POST = 0.2; // m: on foot, posts thinner than this don't pull the camera in
 
 /**
  * Third-person orbit camera.
@@ -175,8 +176,9 @@ export class FollowCamera {
     let allowed = this.distance;
     for (let d = 0.4; d <= this.distance; d += 0.25) {
       const x = _focus.x + _dir.x * d, y = _focus.y + _dir.y * d, z = _focus.z + _dir.z * d;
-      // (in a car, lamp posts, bollards and thin trunks flashing past don't yank the camera in)
-      if (y < 0.25 || col.blocksCamera(x, y, z, 0.32, this.vehicle ? 0.5 : 0)) {
+      // thin things don't yank the camera in: in a car lamp posts, bollards and thin trunks flashing
+      // past; on foot posts and poles (a monkey-bar upright behind you put the camera in your head)
+      if (y < 0.25 || col.blocksCamera(x, y, z, 0.32, this.vehicle ? 0.5 : THIN_POST)) {
         allowed = Math.max(0.6, d - 0.35);
         break;
       }
@@ -224,6 +226,12 @@ export class FollowCamera {
     _dir.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
     this.camera.position.copy(this.target).addScaledVector(_dir, this.distance);
     this.camera.lookAt(this.target);
+    // the sprint widening and any knock wear off here too (else a run into the cage keeps +4° all match)
+    this.shake *= Math.exp(-7 * dt);
+    if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
+      this.camera.fov += (this.baseFov - this.camera.fov) * (1 - Math.exp(-3 * dt));
+      this.camera.updateProjectionMatrix();
+    }
     player.character?.setOpacity?.(1);
   }
 }

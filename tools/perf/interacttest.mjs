@@ -200,6 +200,9 @@ await watch(8, 200, (s) => !s.ride);
     await sleep(700);
     const moving = await watch(1.2, 150);
     await shot('monkey-bars');
+    // the camera stays out of your head (or, pulled right in, fades you out)
+    const cam = await ev(() => { const g = window.game, p = g.player.position, c = g.camera.position; return { d: Math.hypot(c.x - p.x, c.y - (p.y + 1.5), c.z - p.z), dist: g.follow.currentDistance, o: g.player.character.opacity ?? 1 }; });
+    check('monkey bars: camera not inside the character', cam.d > 1.2 || cam.o < 0.3, `camera ${cam.d.toFixed(2)} m from the head, follow distance ${cam.dist.toFixed(2)}, opacity ${cam.o}`);
     if (isRig) check('monkey bars: hand over hand while moving (Bars)', mostly(moving.filter((s) => s.ride === 'BarsRide'), (s) => s.clip === 'Bars'), `clips ${clips(moving)}`);
     const end = await watch(8, 150, (s) => !s.ride);
     await page.keyboard.up('KeyW');

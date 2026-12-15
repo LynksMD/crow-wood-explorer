@@ -245,7 +245,8 @@ export class CollisionWorld {
 
   /**
    * True if a small sphere (radius pad) at (x, y, z) would intersect a building, tree trunk or
-   * tall prop. Used by the camera so it never ends up inside scenery.
+   * tall prop. Used by the camera so it never ends up inside scenery. Circles thinner than minR,
+   * and see-through ones (open play-equipment frames, `see`), don't count.
    */
   blocksCamera(x, y, z, pad = 0.3, minR = 0) {
     if (this.insideBuilding(x, z, y - pad)) return true;
@@ -253,7 +254,7 @@ export class CollisionWorld {
     const b = this.bucket(Math.floor(x / this.cell), Math.floor(z / this.cell), false);
     if (b) {
       for (const c of b.circles) {
-        if (c.disabled || y - pad > c.height || c.r < minR) continue;
+        if (c.disabled || c.see || y - pad > c.height || c.r < minR) continue; // (see: open play equipment)
         const rr = c.r + pad;
         if ((x - c.x) ** 2 + (z - c.z) ** 2 < rr * rr) return true;
       }

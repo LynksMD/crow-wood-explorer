@@ -5,6 +5,7 @@ import { sfx } from './sfx.js';
 import { feel, strikeFeel, impactFeel } from './feel.js';
 import { ImpactFx } from './impactFx.js';
 import { weatherUniforms } from '../world/wetSurface.js';
+import { resetPose } from '../characters/poses.js';
 
 const REACH = 1.25; // free roam: how close the ball must be to kick it
 
@@ -162,6 +163,11 @@ export class Football {
     return !!this.m;
   }
 
+  /** Is this NPC the CPU side of a match running on this machine (so the match is moving them)? */
+  plays(npc) {
+    return !!this.m && !this.link && this.opponent === npc;
+  }
+
   /** 'intro' | 'serve' | 'juggle' | 'flight' | 'point' | 'over', or null outside a match. */
   get phase() {
     return this.m?.phase ?? null;
@@ -253,6 +259,8 @@ export class Football {
     this.setupCourt(pu >= c.um ? 1 : -1, true);
     if (o) {
       o.controlled = true;
+      o.pose = null; // (off the swing he was pushing: no Push or Sit round the court)
+      resetPose(o.character);
       const [ox, oz] = this.spot(1, 0.6, 0);
       o.object.position.set(ox, this.world.heightAt(ox, oz), oz);
       o.facing = this.viewYaw + Math.PI;
