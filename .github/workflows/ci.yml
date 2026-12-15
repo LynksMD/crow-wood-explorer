@@ -1,0 +1,72 @@
+# Every push and pull request: unit tests + build, then a headless two-browser smoke test
+# that plays online against the real Cloudflare Worker running locally (wrangler dev).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx vite build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 3
+
+  smoke:
+    name: Headless smoke (2 browsers, online)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: true
+      WRANGLER_SEND_METRICS: false
+      WRANGLER_HIDE_BANNER: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/perf/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: tools/perf
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Start the Worker (game + lobby server) locally
+        run: |
+          npx wrangler dev --port 8791 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8791/health && exit 0; sleep 2; done
+          cat wrangler.log; exit 1
+      - name: Two browsers play in one lobby
+        working-directory: tools/perf
+        env:
+          CHROME: /usr/bin/google-chrome
+          QUALITY: low
+        run: node online.mjs http://127.0.0.1:8791/
+      - name: Worker log
+        if: always()
+        run: tail -n 200 wrangler.log || true
