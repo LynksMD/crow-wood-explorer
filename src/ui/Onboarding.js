@@ -580,7 +580,14 @@ function turnTowards(from, to, step) {
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (s?.v === 1) return { ...NEW_STATE(), ...s };
+    if (s?.v === 1) {
+      // field by field, so a corrupt or hand-edited value falls back instead of throwing later
+      const st = NEW_STATE();
+      const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+      for (const k of ['learned', 'tasks', 'visited']) if (isObj(s[k])) st[k] = s[k];
+      for (const k of ['met', 'done']) if (typeof s[k] === 'boolean') st[k] = s[k];
+      return st;
+    }
   } catch { /* private mode or junk */ }
   return NEW_STATE();
 }

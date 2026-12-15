@@ -154,6 +154,7 @@ export class Soundscape {
 
   footsteps(dt) {
     const p = this.player;
+    const frame = (this.stepFrame = (this.stepFrame || 0) + 1);
     const wet = this.weather ? clamp01(this.weather.wetness ?? 0) : 0;
     const onFoot = !this.vehicles?.active && !p.attached && p.object.visible;
     if (onFoot) this.walk(p.character, p.position, p.speed, p.grounded, wet, null, dt);
@@ -170,6 +171,9 @@ export class Soundscape {
       if (!n.character || n.object.position.distanceToSquared(p.position) > 25 * 25) continue;
       this.walk(n.character, n.object.position, n.speed ?? 0, true, wet, n.object.position, dt, 0.75);
     }
+    // forget walkers not heard for a few seconds (players who left, NPCs out of earshot), so the
+    // map doesn't keep every character ever met; a returning walker just starts a fresh cycle
+    if (frame % 120 === 0) for (const [c, s] of this.walkers) if (frame - s.frame > 180) this.walkers.delete(c);
   }
 
   /**
@@ -179,7 +183,8 @@ export class Soundscape {
    */
   walk(character, pos, speed, grounded, wet, at, dt, scale = 1) {
     let s = this.walkers.get(character);
-    if (!s) { s = { half: null, dist: 0, airborne: false, airT: 0, last: pos.clone() }; this.walkers.set(character, s); }
+    if (!s) { s = { half: null, dist: 0, airborne: false, airT: 0, last: pos.clone(), frame: 0 }; this.walkers.set(character, s); }
+    s.frame = this.stepFrame;
     const moved = Math.hypot(pos.x - s.last.x, pos.z - s.last.z);
     s.last.copy(pos);
     if (moved > 5) { s.half = null; s.dist = 0; return; } // teleported
@@ -229,7 +234,8 @@ export class Soundscape {
         const pos = { x: v.state.x, y: (v.group?.position.y ?? 0) + 0.6, z: v.state.z };
         let e = this.remoteEngines.get(r.id);
         if (!e) {
-          if (this.player.position.distanceTo(new THREE.Vector3(pos.x, pos.y, pos.z)) > 140) continue;
+          const me = this.player.position;
+          if ((me.x - pos.x) ** 2 + (me.y - pos.y) ** 2 + (me.z - pos.z) ** 2 > 140 * 140) continue;
           e = { engine: sfx.engine({ pos }), speed: 0 };
           this.remoteEngines.set(r.id, e);
         }
