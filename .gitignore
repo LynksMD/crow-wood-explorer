@@ -8,3 +8,11 @@ server/.data/
 # model bake inputs/outputs (regenerated: npm run fetch:bake-textures && npm run models)
 assets/textures-src/
 assets/blender/bake/
+# reference photos of real people for the character models: never commit (this repo is public)
+assets/characters/*/refs/
+# scratch .blend files from: npm run characters -- <id> --blend
+assets/characters/*/model.blend
+
+# Claude Code: personal settings and the head agent session list (see .claude/hooks/guard_git.py)
+.claude/settings.local.json
+.claude/*.local
