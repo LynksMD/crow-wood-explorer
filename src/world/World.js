@@ -448,6 +448,7 @@ export class World {
     }
     list.push(...this.streetLamps(list));
     this.benches = list.filter((p) => p.kind === 'bench');
+    this.lamps = list.filter((p) => p.kind === 'lamp' || p.kind === 'park_lamp'); // (lit at night: src/world/lampGlow.js)
     const { meshes, colliders } = buildProps(list, { atlas: this.atlas, uniforms: this.uniforms });
     this.add(meshes);
     for (const c of colliders) this.collision.addCircle(c.x, c.z, c.r);
@@ -540,7 +541,7 @@ export class World {
           if (!open && start === null) start = t;
           if ((open || k === n) && start !== null) {
             const t1 = open ? Math.max(start, (k - 1) / n) : 1;
-            if (t1 - start > 1e-3) this.collision.addSegment(ax + (bx - ax) * start, az + (bz - az) * start, ax + (bx - ax) * t1, az + (bz - az) * t1, { h: H, vault });
+            if (t1 - start > 1e-3) this.collision.addSegment(ax + (bx - ax) * start, az + (bz - az) * start, ax + (bx - ax) * t1, az + (bz - az) * t1, { h: H, vault, kind: b.kind === 'fence' ? b.style || 'fence' : b.kind });
             start = null;
           }
         }

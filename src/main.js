@@ -30,6 +30,7 @@ import { Soundscape } from './audio/Soundscape.js';
 import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
 import { LobbyGames } from './game/lobby/LobbyGames.js';
+import { DayNight } from './game/DayNight.js';
 import { Pavilion } from './game/story/Pavilion.js';
 import { Pcsos } from './game/story/Pcso.js';
 import { Story } from './game/story/Story.js';
@@ -270,6 +271,12 @@ async function main() {
   // Story Mode's missions (only run in Story Mode): Lano's ball on that roof
   const story = new Story({ world, scene, player, hud, camera, minimap, lano, pavilion, pcsos, follow });
   await story.load();
+  // Day and night: the clock runs (an hour every 10 minutes); at dark the park keeper locks the gates and
+  // searches with a torch till morning. Z waits till dark / till morning (src/game/DayNight.js)
+  const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek });
+  await night.init();
+  online.dayNight = night; // (one clock for a lobby; the keeper from the host's game)
+  document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.wait(); });
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
@@ -294,6 +301,7 @@ async function main() {
     setMenu(false);
     // Story Mode has its own goals (the mission panel) instead of Lano's list
     onboarding.suspended = mode === 'story';
+    night.holdDay(mode === 'story'); // (Story Mode's missions are in the daytime)
     if (mode === 'story') { if (hideSeek.active) hideSeek.stop(); story.start(); } // (Lano's needed for the mission)
     else { story.stop(); onboarding.start(); } // (the first time: welcome, face Lano, first hint)
   };
@@ -337,7 +345,7 @@ async function main() {
     if (state === 'connecting') onlineStatus('Connecting…');
     if (state === 'closed' && menu.isOpen) onlineStatus(why || 'Disconnected.', true);
     if (state === 'closed' && mode === 'online') { mode = 'freeroam'; menu.setPlaying(started, { mode }); }
-    if (state === 'online') { story.stop(); pavilion.reset(); } // (online: nobody else would see you climb)
+    if (state === 'online') { story.stop(); pavilion.reset(); night.holdDay(false); } // (online: nobody else would see you climb)
   };
   // (the Online button itself goes through the character screen first: Menu.js)
   menu.onOnlineBack = () => showOnlinePanel(false);
@@ -407,7 +415,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -437,8 +445,10 @@ async function main() {
       }
     }
     if (input.wasPressed('KeyT') && online.active) openChat();
+    if (input.wasPressed('KeyZ')) night.wait(); // wait till dark / till morning (Zzz)
     if (input.wasPressed('KeyL') && !driving && !interiors.inside) {
       if (hideSeek.active) hud.toast(`${lano?.name || 'Lano'} is playing hide and seek with you. K stops it.`);
+      else if (night.active) hud.toast(`${lano?.name || 'Lano'}'s gone home for the night.`);
       else play.toggleBuddy(); // Lano: come and play / go home
     }
     if (input.wasPressed('KeyK')) {
@@ -448,11 +458,13 @@ async function main() {
       else if (interiors.inside) hud.toast('Hide and seek is outside, in The Bongs and Crowy.');
       else if (mode === 'story' && !hideSeek.active) hud.toast('Hide and seek is in Free Roam. Lano needs his ball back first!');
       else if (pavilion.busy || pcsos.wanted) hud.toast(pavilion.busy ? 'Get down off the pavilion first.' : 'Not with the PCSOs after you!');
+      else if (night.active && !hideSeek.active) hud.toast(`${lano?.name || 'Lano'}'s gone home for the night. Hide from the park keeper instead!`);
       else hideSeek.toggle();
     }
     if (input.wasPressed('KeyB') && !driving && hideSeek.active) hud.toast('You\'re playing hide and seek. K stops it.');
     else if (input.wasPressed('KeyB') && !driving) {
-      if (online.active && lobbyGames.playing) lobbyGames.quit(); // sit out the lobby game
+      if (night.active && !football.inMatch) hud.toast('The cage is locked for the night.');
+      else if (online.active && lobbyGames.playing) lobbyGames.quit(); // sit out the lobby game
       else if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, Once Bounce is player v player: start it from the lobby box (top left).' : 'In a lobby, Once Bounce is player v player: the lobby host starts it from the lobby box.', 4500);
       else if (football.inMatch) { football.endMatch(); hud.toast('You left Once Bounce. The ball is yours to kick about.'); }
       else if (football.nearCage(player.position, 6) || football.canReach(player.position)) { play.leave(); football.startMatch(); }
@@ -483,6 +495,7 @@ async function main() {
     // street centres on its door
     vehicles.here = interiors.focus(player.position);
     life.update(dt, vehicles.here);
+    night.update(dt); // the clock, the light, the keeper's rounds (after the player and the people have moved)
     feel.applyCamera(camera); // football hit shake / FOV punch, on top of the camera rig (src/game/feel.js)
 
     // The ball: F kicks it when you're next to it (otherwise F talks to someone nearby).
@@ -500,7 +513,7 @@ async function main() {
     for (const npc of npcs) {
       npc.update(dt, camera, player);
       const d = npc.object.position.distanceTo(player.position);
-      if (!npc.controlled && !npc.down && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
+      if (npc.object.visible && !npc.controlled && !npc.down && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
     }
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
@@ -575,10 +588,10 @@ async function main() {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
         touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
-        touchBtn('touch-l', lano && !hideSeek.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
+        touchBtn('touch-l', lano && !hideSeek.active && !night.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
-        touchBtn('touch-k', online.active || mode === 'story' ? '' : hideSeek.active ? 'Stop hide & seek' : lano && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
+        touchBtn('touch-k', online.active || mode === 'story' ? '' : hideSeek.active ? 'Stop hide & seek' : lano && !night.active && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
         touchBtn('touch-r', '');
       }
     }

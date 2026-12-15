@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  *     skin, eyes,                          colours
  *     hair:    { color, style: "curly" | "short", volume },
  *     glasses: { color } | null,
+ *     beard:   { color } | null           a short, trimmed full beard and moustache
  *     outfit:  { top: "blazer" | "shirt", jacket, shirt, tie, badge, trousers, shoes }
  *   }
  *
@@ -225,6 +226,14 @@ export function buildCartoon(look = {}, fallbackColor = '#3a86c8') {
   if (hair.style === 'curly') body.add(curlyHair(head, hair.color || '#5a3a24', hair.volume ?? 1));
   else if (hair.color) body.add(shortHair(head, hair.color));
   if (look.glasses) body.add(glasses(head, look.glasses.color || '#2a2a2e'));
+  if (look.beard) {
+    // short and trimmed: round the jaw and chin, under the mouth, with a moustache above it
+    const bm = STD(look.beard.color || hair.color || '#2a2320', 0.95);
+    body.add(ball(1, bm, 0, head.cy - 0.135, 0.004, head.rx * 1.035, 0.085, head.rz * 0.97, 20));
+    const tache = box(0.075, 0.016, 0.014, bm, 0, head.cy - 0.066, -head.rz + 0.016);
+    tache.rotation.x = -0.25;
+    body.add(tache);
+  }
 
   body.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.renderOrder = 10; } });
   return { body, legs, arms };

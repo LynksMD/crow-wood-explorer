@@ -18,6 +18,9 @@
  *   Flip   tucked up in the air, turning right over by `pitch` (a backflip off the mega swing)
  *   Jiggle rattling a car door handle (breaking in)
  *   Skate  side-on on a board, knees bent, arms out
+ *   Pray   the positions of Muslim prayer (standing, bowing, prostrating, sitting), given as
+ *          `prayer` (src/game/dayNightRules.js PRAYER_POSES, eased by prayerAt): the body bends at
+ *          the hips (or kneels), so the park keeper can pray on his mat
  *
  * The cartoon and photo-head styles are posed limb by limb here. A rigged model (character.rig)
  * plays the matching clip (model.js poseClip(): Climb → the Ladder loop, Hang while moving →
@@ -43,7 +46,7 @@ function rigOffset(character, pose, hip) {
   return meta?.seat ? -meta.seat * scale : 0.06 - hip * 0.92;
 }
 
-export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t = 0, hands = 'chains', moving = 0 } = {}) {
+export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t = 0, hands = 'chains', moving = 0, prayer = null } = {}) {
   const root = character.object;
   if (!pose) return resetPose(character);
   const flip = pose === 'Flip';
@@ -137,6 +140,17 @@ export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t 
       legL.rotation.set(0.25, 0, -0.22); legR.rotation.set(-0.25, 0, 0.22);
       armL.rotation.set(0.1 + roll * 0.5, 0, -1.05); armR.rotation.set(0.1 - roll * 0.5, 0, 1.05);
       break;
+    case 'Pray': {
+      // the body (with the legs and arms on it) pitches about the hips; the offset keeps the hips,
+      // or the knees, where they should be; the legs and arms are set relative to the body
+      const q = prayer || {};
+      body.rotation.set(q.a || 0, q.turn || 0, 0);
+      body.position.set(0, (q.y || 0) * s, (q.z || 0) * s);
+      legL.rotation.x = legR.rotation.x = q.leg || 0;
+      armL.rotation.set(q.arm || 0, 0, q.armZ || 0);
+      armR.rotation.set(q.arm || 0, 0, -(q.armZ || 0));
+      break;
+    }
     default:
   }
   if (character.face) character.face.position.y += body.position.y - oldY;

@@ -1,7 +1,8 @@
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED,
   cleanName, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
-  ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace,
+  ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
+  CLOCK_START, WEEK, clockNow, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
@@ -42,6 +43,10 @@ export class Room {
     this.cars = new Map(); // car id → { p, r }: where someone last left it (late joiners get these)
     this.games = new Games(this); // the lobby games (server/games.js)
     this.lastBall = null; // the last ball position the ball host sent (cage goals are checked against it)
+    // the park's clock, one for everyone (set from the first player's own clock when they make the lobby)
+    this.clock = { m: CLOCK_START, at: now() };
+    this.keeper = null; // the park keeper as the host last sent him (late joiners get it), and when
+    this.keeperAt = 0;
   }
 
   get size() {
@@ -112,6 +117,9 @@ export class Room {
       case 'play': return this.onPlay(p, msg);
       case 'car': return this.onCarParked(p, msg);
       case 'in': return this.onSpace(p, msg);
+      case 'clk': return this.onClock(p, msg);
+      case 'kp': return this.onKeeper(p, msg);
+      case 'kc': return this.onCaught(p, msg);
       case 'g': return this.games.message(p, msg);
       default: return undefined;
     }
@@ -167,6 +175,12 @@ export class Room {
       p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], ballAt: 0, sayAt: 0,
       profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
     };
+    if (this.players.size === 0) {
+      // a new lobby: its clock starts from the time the creator's park was at
+      const m = Number(msg.clk);
+      this.clock = { m: Number.isFinite(m) && m >= 0 && m < WEEK ? m : CLOCK_START, at: this.now() };
+      this.keeper = null;
+    }
     this.players.set(p.id, p);
     c.player = p;
     if (this.hostId === null) this.hostId = p.id;
@@ -183,6 +197,8 @@ export class Room {
       profile: p.profile, you: p.p,
       cars: [...this.cars].map(([i, c]) => ({ i, ...c })),
       game: this.games.state(),
+      clock: Math.round(clockNow(this.clock, this.now()) * 100) / 100,
+      keeper: this.keeper && this.now() - this.keeperAt < 5000 ? this.keeper : null,
     };
   }
 
@@ -366,6 +382,59 @@ export class Room {
     if (!pos || !v) return;
     this.lastBall = pos;
     this.broadcast({ t: 'ball', p: pos, v }, p.id);
+  }
+
+  /** The host waited till dark (or morning): the lobby's clock moves for everyone. */
+  onClock(p, msg) {
+    if (p.id !== this.hostId) return;
+    const m = Number(msg.m), t = this.now();
+    if (!Number.isFinite(m) || m < 0 || m >= WEEK || t - (p.clockAt || 0) < 1000) return;
+    p.clockAt = t;
+    this.clock = { m, at: t };
+    this.broadcast({ t: 'clk', m: Math.round(m * 100) / 100 }, p.id);
+  }
+
+  /** The park keeper, simulated by the host's game: checked for sense, kept, and passed on (≤ 10/s). */
+  onKeeper(p, msg) {
+    if (p.id !== this.hostId) return;
+    const t = this.now();
+    if (t - (p.keeperAt || 0) < 80) return;
+    const num = (v, max) => (Number.isFinite(+v) && Math.abs(+v) <= max ? Math.round(+v * 100) / 100 : null);
+    const x = num(msg.p?.[0], MAP_LIMIT), z = num(msg.p?.[1], MAP_LIMIT), f = num(msg.f, 100), h = num(msg.h, 100);
+    const st = Number(msg.s), g = Number(msg.g);
+    if (!Array.isArray(msg.p) || x === null || z === null || f === null || h === null) return;
+    if (!Number.isInteger(st) || st < 0 || st >= KEEPER_STATES.length || !Number.isInteger(g) || g < 0 || g > 255) return;
+    const k = { t: 'kp', p: [x, z], f, h, s: st, g };
+    if (Array.isArray(msg.v) && msg.v.length === 3) {
+      const v = [num(msg.v[0], MAP_LIMIT), num(msg.v[1], MAP_LIMIT), num(msg.v[2], 100)];
+      if (v.every((n) => n !== null)) k.v = v;
+    }
+    if (Number.isInteger(msg.c) && this.players.has(msg.c)) k.c = msg.c;
+    if (Array.isArray(msg.u)) {
+      const u = msg.u.slice(0, 8).filter((e) => Array.isArray(e) && this.players.has(e[0]) && Number.isFinite(+e[1]))
+        .map(([id, sus]) => [id, Math.round(Math.max(0, Math.min(1, +sus)) * 100) / 100]);
+      if (u.length) k.u = u;
+    }
+    // the last thing he said (each game shows and speaks it), and how far into his prayers he is
+    if (Array.isArray(msg.l) && Number.isInteger(msg.l[0]) && msg.l[0] >= 0 && msg.l[0] < 1e7 && Number.isInteger(msg.l[1]) && msg.l[1] >= 0 && msg.l[1] < KEEPER_LINES_MAX) k.l = [msg.l[0], msg.l[1]];
+    const w = num(msg.w, 900);
+    if (w !== null && w >= 0) k.w = w;
+    p.keeperAt = t;
+    this.keeper = k;
+    this.keeperAt = t;
+    this.broadcast(k, p.id);
+  }
+
+  /** The keeper (the host's game) caught someone: only if they really are next to him. */
+  onCaught(p, msg) {
+    if (p.id !== this.hostId || !this.keeper) return;
+    const target = this.players.get(msg.id), t = this.now();
+    if (!target || !target.conn || !target.p || target.id === p.id || t - (target.caughtAt || 0) < 3000) return;
+    const [kx, kz] = this.keeper.p;
+    if (Math.hypot(target.p[0] - kx, target.p[2] - kz) > KEEPER_REACH) return;
+    target.caughtAt = t;
+    target.warpUntil = t + 5000; // (their game walks them out of the park: that move is allowed, like a game's)
+    this.send(target.conn, { t: 'kc' });
   }
 
   onSay(p, msg) {

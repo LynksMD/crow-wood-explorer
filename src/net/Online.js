@@ -102,7 +102,7 @@ export class Online {
     if (this.net) this.leave(true);
     try { localStorage.setItem(NAME_KEY, name); } catch { /* ignore */ }
     this.code = code;
-    const net = new NetClient({ url: lobbyUrl(code), hello: { name, character: this.getCharacterId(), token: this.token, create } });
+    const net = new NetClient({ url: lobbyUrl(code), hello: { name, character: this.getCharacterId(), token: this.token, create, clk: this.dayNight?.running ? this.dayNight.week : undefined } });
     this.net = net;
     net.on('status', ({ state, why }) => {
       this.setBadge(state);
@@ -141,6 +141,10 @@ export class Online {
       this.football.applyRemoteKick(m.v, m.p);
     });
     net.on('ball', (m) => this.football.netBall(m.p, m.v));
+    // the park's clock and its keeper (src/game/DayNight.js): one clock for the lobby, the keeper from the host's game
+    net.on('clk', ({ m }) => this.dayNight?.onLobbyClock(m, true));
+    net.on('kp', (m) => this.dayNight?.onKeeper(m));
+    net.on('kc', () => this.dayNight?.onCaught());
     // lobby games (src/game/lobby/LobbyGames.js; the server referees them in server/games.js)
     net.on('g', (m) => { this.games?.onState(m.g); this.renderPanel(); });
     net.on('ge', (m) => this.games?.onEvent(m));
@@ -168,6 +172,8 @@ export class Online {
     this.saveProfile();
     this.lastSent = null;
     this.games?.onState(m.game ?? null);
+    if (m.clock != null) this.dayNight?.onLobbyClock(m.clock);
+    this.dayNight?.onKeeper(m.keeper ?? null);
     if (this.interiors?.inside) this.enterSpace(this.interiors.spaceId); // (joined while in a shop)
     else this.sendState(true);
     this.renderPanel();
@@ -192,6 +198,7 @@ export class Online {
     this.hostId = null;
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
     this.games?.onState(null);
+    if (this.dayNight) this.dayNight.lobby = null; // (back to your own clock, carrying on from the lobby's time)
     this.football.setNet(null);
     this.panel.hidden = true;
     this.setBadge(null);
