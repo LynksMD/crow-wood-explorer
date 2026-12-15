@@ -29,13 +29,18 @@ const LANDMARK_TYPES = new Set(['pavilion', 'surface', 'flower_island', 'park_ga
  * trees and grass, street furniture, walls and fences, plus collision and the minimap.
  */
 export class World {
-  constructor({ config, projection, osm, textures, anisotropy = 8, onProgress = () => {} }) {
+  /**
+   * @param onBuilt optional (newObjects) => void, called after each build step with the meshes
+   *   it added, e.g. to start compiling their shaders while the next step runs (Graphics.precompile)
+   */
+  constructor({ config, projection, osm, textures, anisotropy = 8, onProgress = () => {}, onBuilt = () => {} }) {
     this.config = config;
     this.projection = projection;
     this.textures = textures;
     this.anisotropy = anisotropy;
     this.group = new THREE.Group();
     this.onProgress = onProgress;
+    this.onBuilt = onBuilt;
     this.uniforms = { uTime: { value: 0 } }; // shared by wind, signals, beacons
 
     this.features = parseOSM(osm, projection);
@@ -195,17 +200,32 @@ export class World {
       ['Building fences and walls', () => this.buildBarriers()],
       ['Drawing the minimap', () => this.buildMinimap()],
     ];
+    let built = 0; // group.children already handed to onBuilt
+    const signs = []; // their material only gets its texture (a different shader) at atlas.finalize()
+    const isSign = (o) => (Array.isArray(o.material) ? o.material : [o.material]).some((m) => this.atlas.materials.includes(m));
+    const handOver = () => {
+      const fresh = this.group.children.slice(built).filter((o) => {
+        if (!isSign(o)) return true;
+        signs.push(o);
+        return false;
+      });
+      if (fresh.length) this.onBuilt(fresh);
+      built = this.group.children.length;
+    };
     for (let i = 0; i < steps.length; i++) {
       this.onProgress(steps[i][0], i / steps.length);
       await new Promise((r) => setTimeout(r, 0)); // let the loading screen repaint
       const t0 = performance.now();
       steps[i][1]();
       this.timings = { ...this.timings, [steps[i][0]]: Math.round(performance.now() - t0) };
+      handOver(); // their shaders compile on the GPU while the next step runs
     }
     // the Blender models placed above, one instanced mesh per model
     this.add(models.buildMeshes());
     models.setAnisotropy(this.anisotropy);
+    handOver();
     this.atlas.finalize(this.anisotropy);
+    if (signs.length) this.onBuilt(signs);
     for (const m of this.group.children) {
       if (!m.isInstancedMesh && m.name !== 'trees') { m.matrixAutoUpdate = false; m.updateMatrix(); }
     }
