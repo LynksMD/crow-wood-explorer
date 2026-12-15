@@ -10,8 +10,9 @@ import * as THREE from 'three';
  * and, each frame, copies it back and draws only the casters that are moving (characters,
  * the ball, swinging gates) on top. The result is pixel-identical to a full redraw.
  *
- * - Moving objects are found automatically: any caster whose world matrix changed in the
- *   last second counts as dynamic, so nothing has to be tagged.
+ * - Moving objects are found automatically: any caster whose world matrix, or for an instanced
+ *   mesh whose instances or instance count, changed in the last second counts as dynamic, so
+ *   nothing has to be tagged.
  * - The cache is rebuilt whenever the shadow camera moves or when the static set changes in any way
  *   (an object shown/hidden by distance culling, a tree swapping detail level, an instanced
  *   mesh being rewritten, a quality change).
@@ -77,9 +78,14 @@ export class ShadowCache {
   render(lights, scene, camera) {
     const sm = this.shadowMap;
     if (!this.enabled || lights.length !== 1 || lights[0] !== this.light || sm.enabled === false) {
-      // The un-cached path may overwrite the map without keeping our saved copy in sync.
-      this.valid = false;
-      this.dirty.full = true;
+      // The un-cached path may overwrite the map without keeping our saved copy in sync, but
+      // only if it draws this light's map. three.js calls this on every renderer.render(), so
+      // each post-processing pass arrives here with no lights: invalidating on those threw the
+      // cache away every frame (rebuilt 100% of frames, re-used 0%).
+      if (lights.includes(this.light)) {
+        this.valid = false;
+        this.dirty.full = true;
+      }
       return this.original.call(sm, lights, scene, camera);
     }
     if (sm.autoUpdate === false && sm.needsUpdate === false) return;
@@ -271,10 +277,16 @@ export class ShadowCache {
       if (o.castShadow && (o.isMesh || o.isLine || o.isPoints) && o.layers.test(layers)) {
         const e = o.matrixWorld.elements;
         let t = track.get(o);
-        if (!t) { t = { m: new Float32Array(e), moved: -1e9 }; track.set(o, t); }
+        if (!t) { t = { m: new Float32Array(e), moved: -1e9, iv: -1, ic: -1 }; track.set(o, t); }
         else {
           const m = t.m;
           for (let i = 0; i < 16; i++) if (m[i] !== Math.fround(e[i])) { m.set(e); t.moved = frame; break; }
+        }
+        // Instances that move inside a still mesh (the bobbing crows, a car's wheels) count as
+        // moving too: otherwise their changing instance data rebuilt the static cache every frame.
+        if (o.isInstancedMesh) {
+          const v = o.instanceMatrix.version, n = o.count;
+          if (v !== t.iv || n !== t.ic) { if (t.iv !== -1) t.moved = frame; t.iv = v; t.ic = n; }
         }
         if (frame - t.moved < STILL_FRAMES || o.isSkinnedMesh || o.userData.shadowDynamic) dyn.push(o); // shadowDynamic: instanced crowds (src/game/life) rewrite their instances every frame
         else {
