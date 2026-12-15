@@ -37,6 +37,7 @@ export class Player {
     this.sprinting = false;
     this.attached = null; // { pose, pitch, roll, hands, speed } while on play equipment: the PlayKit moves us
     this.launched = null; // { onLand } flung off a swing or roundabout: keep the momentum until we land
+    this.surface = null; // { heightAt(x, z), clamp(x, z) → [x, z] } walking on a roof (story/Pavilion.js): no walls, its own floor
     this.setCharacter(character);
   }
 
@@ -133,6 +134,7 @@ export class Player {
   }
 
   teleport(x, z, facing = this.facing) {
+    this.surface = null;
     const free = this.world.collision.findFreeSpot(x, z, RADIUS);
     this.vault = null;
     this.launched = null;
@@ -165,7 +167,8 @@ export class Player {
 
     // Space next to a low fence climbs over it (if there's room to land); otherwise a jump.
     const hdx = mag > 0.01 ? dx : -Math.sin(this.facing), hdz = mag > 0.01 ? dz : -Math.cos(this.facing);
-    const v = this.grounded && !this.noJump ? this.findVault(hdx, hdz) : null;
+    const surf = this.surface;
+    const v = this.grounded && !this.noJump && !surf ? this.findVault(hdx, hdz) : null;
     this.vaultHint = v ? (v.to ? 'ok' : 'blocked') : null;
     if (this.grounded && !this.frozen && !this.noJump && input.wasPressed('Space')) {
       if (v?.to) {
@@ -184,7 +187,8 @@ export class Player {
     const steps = Math.max(1, Math.ceil(Math.hypot(stepX, stepZ) / (RADIUS * 0.5)));
     const startX = this.position.x, startZ = this.position.z;
     let x = startX, z = startZ;
-    for (let i = 0; i < steps; i++) {
+    for (let i = 0; i < steps && surf; i++) [x, z] = surf.clamp(x + stepX / steps, z + stepZ / steps);
+    for (let i = 0; i < steps && !surf; i++) {
       // (bins and the people around you aren't walls: you shove them, main.js / Vehicles.shoveBins)
       const res = this.world.collision.resolve(x + stepX / steps, z + stepZ / steps, RADIUS, PERSON_SHOVES);
       if (this.world.collision.insideBuilding(res.x, res.z)) break; // never end up inside a building
@@ -201,7 +205,7 @@ export class Player {
     this.position.x = x;
     this.position.z = z;
     this.position.y += this.velocity.y * dt;
-    const gy = this.world.heightAt ? this.world.heightAt(x, z) : 0;
+    const gy = surf ? surf.heightAt(x, z) : this.world.heightAt ? this.world.heightAt(x, z) : 0;
     // land, or stay glued to the ground walking down a slope (instead of a tiny fall every step)
     if (this.position.y <= gy || (this.grounded && this.velocity.y <= 0 && this.position.y - gy < 0.4)) {
       this.position.y = gy;

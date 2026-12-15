@@ -21,7 +21,7 @@ import { clockNow, KEEPER_STATES } from '../../shared/protocol.js';
 /**
  * Day and night. The park's clock always runs: an hour goes by every 10 real minutes, starting at
  * 5 pm when you arrive, and the sun, sky and light follow the real sun over Widnes on a late-spring
- * day (sunset about 9 pm, dark by 10, light again about 5 am). K, or the button, waits till dark
+ * day (sunset about 9 pm, dark by 10, light again about 5 am). Z, or the button, waits till dark
  * (or, at night, till morning).
  *
  * As it gets dark the people in the park head home (each goes once you aren't looking; Lano goes
@@ -126,8 +126,8 @@ const DRIVABLE = (r) => (r.kind === 'major' || r.kind === 'minor') && r.highway 
 const ON_FOOT = new Set(['walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave']);
 
 export class DayNight {
-  constructor({ scene, world, config, projection, player, camera, follow, hud, life, npcs = [], play, football, online, interiors, vehicles, atmosphere, profile }) {
-    Object.assign(this, { scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile });
+  constructor({ scene, world, config, projection, player, camera, follow, hud, life, npcs = [], play, football, online, interiors, vehicles, atmosphere, profile, hideSeek }) {
+    Object.assign(this, { scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek });
     this.phase = 'day'; // 'night' from the keeper's arrival to his unlocking in the morning
     this.dark = 0;
     this.wasInside = false;
@@ -454,10 +454,22 @@ export class DayNight {
   /** Night from the keeper locking up till he unlocks in the morning (Lano and the cage are shut). */
   get active() { return this.phase === 'night' || this.lanoAway; }
 
-  /** K / the button: wait till dark (by day) or till morning (at night). */
+  /**
+   * Story Mode keeps the park in daylight (its missions need Lano and the day's people): the clock
+   * stops, and if it's dusk or night it goes back to the afternoon.
+   */
+  holdDay(on) {
+    this.hold = !!on;
+    if (this.hold && this.running && (this.phase === 'night' || this.dark > 0.15)) {
+      this.setTime(this.week - this.minutes + CLOCK.START);
+    }
+  }
+
+  /** Z / the button: wait till dark (by day) or till morning (at night). */
   wait() {
     if (!this.running) { this.hud.toast('The clock is off (?clock=off).'); return; }
-    if (!this.authority) { this.hud.toast('In a lobby, only the host can make time pass (K).', 3500); return; }
+    if (this.hold) { this.hud.toast('Story Mode happens in the daytime.'); return; }
+    if (!this.authority) { this.hud.toast('In a lobby, only the host can make time pass (Z).', 3500); return; }
     if (this.phase === 'night' || this.dark > 0.5) {
       const m = minutesUntil(this.minutes, (k) => k <= CLOCK.OPEN_DARK);
       if (m > 0) this.setTime(this.week + m);
@@ -587,7 +599,7 @@ export class DayNight {
     if (this.online?.active && this.lobby) this.week = clockNow(this.lobby, performance.now()); // (the lobby's clock)
     else {
       this.lobby = null;
-      this.week = (this.week + (dt * CLOCK.SPEED) / 60) % WEEK;
+      if (!this.hold) this.week = (this.week + (dt * CLOCK.SPEED) / 60) % WEEK; // (Story Mode: held in the day)
     }
     this.minutes = this.week % 1440;
     this.sun = sunAtClock(this.minutes);
@@ -638,9 +650,13 @@ export class DayNight {
     if (this.life) this.life.closed = this.phase === 'night' || this.dark >= 0.45;
     const away = this.dark >= 0.75 || (this.phase === 'night' && this.dark > 0.3);
     if (away === !!this.lanoAway) return;
+    if (away) {
+      // hide and seek with Lano stops (he's off home), and so does him following you about
+      if (this.hideSeek?.active) { this.hideSeek.stop(); this.hud.toast(`It's getting dark: ${this.hideSeek.lano?.name || 'Lano'}'s off home.`, 4000); }
+      if (this.play?.buddy?.following) this.play.toggleBuddy();
+    }
     for (const n of this.npcs) {
-      if (away && (!n.object.visible || n.controlled)) continue;
-      if (away && this.play?.buddy?.following) this.play.toggleBuddy();
+      if (away && (!n.object.visible || this.football?.plays?.(n))) continue; // (a Once Bounce game on: he finishes it)
       n.object.visible = !away;
       n.collider.disabled = away;
       if (!away) n.goHome?.();
@@ -697,7 +713,8 @@ export class DayNight {
   }
 
   updateHud() {
-    if (!this.hudShown) { this.hudEl.classList.add('show'); this.hudShown = true; }
+    const show = !this.hold; // (Story Mode has its own strip up there: #heat)
+    if (show !== this.hudShown) { this.hudEl.classList.toggle('show', show); this.hudShown = show; }
     const night = this.phase === 'night', st = this.kp?.state, who = this.who === 1 ? 'Yusuf' : 'The keeper';
     let what = '';
     if (night) {
@@ -868,7 +885,8 @@ export class DayNight {
       for (const r of this.online.remotes.values()) {
         if (r.away || !r.ready) continue;
         const q = r.object.position;
-        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: !!r.space || r.carId != null || !this.inPark(q.x, q.z) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
+        const spared = this.spared?.id === r.id && (kp.t || 0) < this.spared.until; // (just caught: on their way out)
+        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: spared || !!r.space || r.carId != null || !this.inPark(q.x, q.z) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
       }
     }
     return out;
@@ -954,6 +972,8 @@ export class DayNight {
       if (canSee && dt2 < NIGHT.CATCH) {
         if (t.id === 'me') return this.caught();
         this.caughtOther(t);
+        this.placeKeeper(dt);
+        return; // (not straight back to watching: they're still in front of him till their game walks them out)
       } else if (kp.lost > NIGHT.LOSE_AFTER) {
         kp.state = 'look';
         kp.wait = LOOK_TIME;
@@ -1004,6 +1024,7 @@ export class DayNight {
   /** Caught another player in the lobby: the server checks it and tells them; he gets on with his rounds. */
   caughtOther(t) {
     this.online?.send({ t: 'kc', id: t.id });
+    this.spared = { id: t.id, until: (this.kp.t || 0) + 4 }; // (their game walks them out: a moment to get there)
     this.say('caught');
     this.sus.set(t.id, 0);
     this.kp.state = 'look';
@@ -1222,7 +1243,7 @@ export class DayNight {
     this.caughtAt = performance.now();
     if (this.authority) this.say('caught');
     else this.hear(LINE_IDS.caught[0], true); // (said to us: the host's game sends it to everyone else)
-    this.hud.banner('Caught!', 'The park keeper walked you out. Sneak back in if you dare, or wait till morning (K).', '', 4500);
+    this.hud.banner('Caught!', 'The park keeper walked you out. Sneak back in if you dare, or wait till morning (Z).', '', 4500);
     sfx.pointLost();
     this.caughtTonight = true;
     // out through the nearest gate that leads out of the park

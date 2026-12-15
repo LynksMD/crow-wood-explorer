@@ -358,4 +358,16 @@ test('the park keeper comes from the host, is passed on, and catches only someon
   assert.equal(b.last('kc'), undefined);
   await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
   assert.ok(b.last('kc'));
+  // walked out of the park: that move is allowed even straight after a map travel (normally one per 3 s)
+  clock.advance(5000);
+  await room.message(b, JSON.stringify({ t: 'tp', p: [11, 0, 20] }));
+  clock.advance(500);
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  clock.advance(100);
+  await room.message(b, JSON.stringify({ t: 'tp', p: [60, 0, 90] }));
+  assert.deepEqual(room.players.get(bid).p, [60, 0, 90]);
+  // (an ordinary second map travel that soon is still refused)
+  clock.advance(100);
+  await room.message(b, JSON.stringify({ t: 'tp', p: [70, 0, 90] }));
+  assert.deepEqual(room.players.get(bid).p, [60, 0, 90]);
 });

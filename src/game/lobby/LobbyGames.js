@@ -1,15 +1,17 @@
 import { TagMode } from './TagMode.js';
 import { RaceMode } from './RaceMode.js';
 import { CageMode } from './CageMode.js';
+import { HideMode } from './HideMode.js';
 import { sfx } from '../sfx.js';
 import { clock } from './format.js';
 
-export const GAME_NAMES = { bounce: 'Once Bounce', tag: 'Tag in The Bongs', race: 'Car race', cage: 'Cage football' };
+export const GAME_NAMES = { bounce: 'Once Bounce', tag: 'Tag in The Bongs', race: 'Car race', cage: 'Cage football', hide: 'Hide and seek' };
 const BUTTONS = [
   ['bounce', 'Once Bounce', 'Player v player in the cage. Winner stays on.'],
   ['tag', 'Tag', 'In The Bongs. Least time as "it" wins.'],
   ['race', 'Car race', 'Through checkpoints between landmarks.'],
   ['cage', 'Cage 2v2', 'Football in the cage, first to 5.'],
+  ['hide', 'Hide & seek', 'In The Bongs and Crowy. A random seeker counts; everyone else hides.'],
 ];
 
 /**
@@ -18,8 +20,8 @@ const BUTTONS = [
  * who plays, the score and the clock; this side moves you to your spot, shows what's going on,
  * and tells the server about tags, checkpoints, goals and keepy-uppies.
  *
- * Once Bounce runs through Football.js (its online mode); tag, the race and cage football
- * have their own modes (TagMode, RaceMode, CageMode).
+ * Once Bounce runs through Football.js (its online mode); tag, the race, cage football and
+ * hide and seek have their own modes (TagMode, RaceMode, CageMode, HideMode).
  */
 export class LobbyGames {
   constructor({ online, world, scene, player, hud, football, vehicles, play, profile }) {
@@ -56,9 +58,14 @@ export class LobbyGames {
     return this.playing;
   }
 
-  /** No cars in tag. */
+  /** No cars in tag or hide and seek. */
   get blocksCars() {
-    return this.playing && this.g.k === 'tag';
+    return this.playing && (this.g.k === 'tag' || this.g.k === 'hide');
+  }
+
+  /** Hide and seek: no name over a hider's head while you're seeking. */
+  hidesLabel(id) {
+    return !!this.mode?.hidesLabel?.(id);
   }
 
   name(id) {
@@ -88,6 +95,7 @@ export class LobbyGames {
     if (kind === 'tag') setup = { arena: TagMode.arena(this.world) };
     if (kind === 'race') setup = { route: RaceMode.route(this.world) };
     if (kind === 'cage') setup = { goals: CageMode.goals(this.world) };
+    if (kind === 'hide') setup = HideMode.setup(this.world) || { areas: null };
     if (Object.values(setup).some((v) => !v)) { this.hud.toast(`Can't set up ${GAME_NAMES[kind]} on this map.`); return; }
     this.send({ a: 'start', k: kind, setup });
   }
@@ -112,7 +120,7 @@ export class LobbyGames {
     if (kind !== 'bounce' && this.football.link) this.football.endMatch();
     if (kind && kind !== 'bounce' && !this.mode) {
       this.leaveActivities(kind);
-      const M = { tag: TagMode, race: RaceMode, cage: CageMode }[kind];
+      const M = { tag: TagMode, race: RaceMode, cage: CageMode, hide: HideMode }[kind];
       this.mode = new M(this);
     }
     if (kind === 'bounce') this.bounceState(g);
@@ -180,6 +188,11 @@ export class LobbyGames {
       won = r.winner != null && r.winner === mine;
       const title = r.winner == null ? 'It\'s a draw' : won ? 'Your team wins!' : `${CageMode.TEAM[r.winner]} win`;
       this.hud.banner(title, `${CageMode.TEAM[0]} ${r.score[0]}–${r.score[1]} ${CageMode.TEAM[1]}`, won ? 'you' : 'cpu', 6000);
+    } else if (g.k === 'hide' && r.order) {
+      won = r.seekersWon ? r.seeker === this.myId : r.hidden.includes(this.myId);
+      const title = r.seekersWon ? (r.seeker === this.myId ? 'You found everyone!' : `${this.name(r.seeker)} found everyone`) : won ? 'You stayed hidden!' : `${r.hidden.map((id) => this.who(id)).join(' and ')} stayed hidden`;
+      text = r.order.map((o) => `${this.who(o.id)} ${o.ms == null ? 'never found' : `found at ${clock(o.ms)}`}`).join(' · ');
+      this.hud.banner(title, text, won ? 'you' : 'cpu', 6000);
     } else if (g.why === 'stopped') {
       this.hud.toast(`The host stopped ${GAME_NAMES[g.k]}.`);
     } else if (g.why === 'not-enough') {

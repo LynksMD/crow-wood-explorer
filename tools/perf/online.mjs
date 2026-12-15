@@ -1,7 +1,7 @@
 // Two-browser online test: two separate Chrome instances play in one lobby against a real lobby server.
 //   node online.mjs [url]       e.g. http://127.0.0.1:8791/ (npx wrangler dev) or the deployed address
 // Covers: create a lobby → join by invite link → each sees the other → movement arrives →
-// ball kick shared → chat → gate shared → character change → drop + reconnect → leave.
+// ball kick shared → chat → gate shared → sat on a bench → character change → drop + reconnect → leave.
 // Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high.
 import puppeteer from 'puppeteer-core';
 
@@ -135,6 +135,22 @@ try {
   const gi = await A.ev(() => { const gs = window.game.world.gates; const g = gs?.gates?.[0]; if (!g) return null; const open = !gs.isOpen(g); gs.toggle(g, open); return open; });
   if (gi === null) check('gate found', false);
   else check('gate is shared', await waitFor(B, (open) => window.game.world.gates.isOpen(window.game.world.gates.gates[0]) === open, gi), `open=${gi}`);
+
+  // --- play equipment: B sits on a bench, A sees B sat on it (PlayKit.afterNet)
+  const seat = await B.ev(() => {
+    const g = window.game, p = g.player.position;
+    const bench = g.play.items.filter((it) => it.type === 'seats').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    const s = bench.spots[0];
+    g.player.teleport(s.x, s.z); g.online.travelled();
+    s.act();
+    return { id: bench.id, x: bench.seats[0].x, z: bench.seats[0].z, riding: g.play.riding };
+  });
+  check('a bench to sit on', seat.riding, seat.id);
+  check('the other player sees them sat on the bench', await waitFor(A, (s) => {
+    const r = [...window.game.online.remotes.values()][0];
+    return r?.pose === 'Sit' && Math.hypot(r.object.position.x - s.x, r.object.position.z - s.z) < 0.3;
+  }, seat, 20000));
+  await B.ev(() => window.game.play.leave());
 
   // --- character change shows for the other player
   const chB0 = await A.ev(() => [...window.game.online.remotes.values()][0].characterId);

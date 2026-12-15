@@ -433,6 +433,7 @@ export class Room {
     const [kx, kz] = this.keeper.p;
     if (Math.hypot(target.p[0] - kx, target.p[2] - kz) > KEEPER_REACH) return;
     target.caughtAt = t;
+    target.warpUntil = t + 5000; // (their game walks them out of the park: that move is allowed, like a game's)
     this.send(target.conn, { t: 'kc' });
   }
 

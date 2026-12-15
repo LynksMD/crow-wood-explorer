@@ -33,7 +33,7 @@
             </button>
             <button id="btn-story" class="menu-btn" disabled aria-disabled="true" title="Story Mode isn't available yet">
               <span class="menu-btn-title">Story Mode</span>
-              <span class="menu-btn-sub"><span class="soon">Coming soon</span> · missions around the park with Lano and the locals</span>
+              <span class="menu-btn-sub" id="story-sub"><span class="soon">Coming soon</span> · missions around the park with Lano and the locals</span>
             </button>
             <button id="btn-online" class="menu-btn" disabled>
               <span class="menu-btn-title">Online</span>
@@ -147,6 +147,19 @@
       <button id="ob-start" type="button">Start<span class="on-keys"> — <kbd>F</kbd></span></button>
     </div>
 
+    <!-- Hide and seek (src/game/hide): who hides, and the eyes-shut screen while the seeker counts -->
+    <div id="hs-card" class="panel" role="dialog" aria-labelledby="hs-title" hidden>
+      <div class="game-title" id="hs-title">Hide and seek with Lano</div>
+      <p>In The Bongs and Crowy. Hide in a den, behind a log pile or in the bushes (<span class="on-keys"><kbd>F</kbd></span><span class="on-touch"><b>Hide</b></span> next to one).</p>
+      <div class="hs-picks">
+        <button type="button" data-hs="hide"><b>I'll hide</b><span>Lano counts to 30</span></button>
+        <button type="button" data-hs="seek"><b>I'll seek</b><span>Count, then find Lano</span></button>
+        <button type="button" data-hs="random"><b>Pick for me</b><span>Heads or tails</span></button>
+      </div>
+      <div class="ob-intro-keys"><span class="on-keys"><kbd>1</kbd> hide · <kbd>2</kbd> seek · <kbd>3</kbd> pick for me · <kbd>Esc</kbd>/<kbd>K</kbd> not now</span></div>
+    </div>
+    <div id="hs-blind" hidden aria-live="assertive"><div class="hs-blind-title">Eyes shut!</div><div class="hs-blind-count"></div><div class="hs-blind-sub"></div></div>
+
     <!-- Top-left: where am I -->
     <div id="place" class="panel">
       <div id="place-name"></div>
@@ -174,7 +187,7 @@
       <button id="char-switch" title="Change character (C)">Change (C)</button>
       <button id="btn-quality" title="Graphics quality (G)">Graphics: <span id="quality-label">High</span></button>
       <button id="btn-board" title="Challenges, crows, wardrobe and friends' records (J)">★ Challenges</button>
-      <button id="btn-night" title="Wait till dark, when the park keeper locks up (K)">☾ Wait till dark</button>
+      <button id="btn-night" title="Wait till dark, when the park keeper locks up (Z)">☾ Wait till dark</button>
       <button id="btn-help" title="Controls (H)">?</button>
       <button id="btn-menu" title="Main menu (Esc)">Menu</button>
     </div>
@@ -200,6 +213,7 @@
         <tr><td><kbd>W A S D</kbd> / arrows</td><td>Walk</td></tr>
         <tr><td><kbd>Shift</kbd></td><td>Sprint (uses stamina: the bar under your character's name)</td></tr>
         <tr><td><kbd>Space</kbd></td><td>Jump · next to a low fence or railing: climb over it (only if there's room to land)</td></tr>
+        <tr id="help-climb" hidden><td><kbd>F</kbd> at the pavilion's drainpipe</td><td>Climb onto the roof (round the back, by the gap in the hedge): <kbd>A</kbd> <kbd>D</kbd> <kbd>A</kbd> <kbd>D</kbd>… hand over hand, not too fast and never the same hand twice, before your grip runs out · <kbd>S</kbd> climb down. On the roof: <kbd>F</kbd> at the pipe to climb down, <kbd>Space</kbd> at an edge to jump down. If anyone sees you up there they ring the PCSOs: get away and out of their sight until they give up</td></tr>
         <tr><td>Drag mouse / <kbd>Q</kbd> <kbd>E</kbd></td><td>Look around (also aims your kicks)</td></tr>
         <tr><td>Mouse wheel</td><td>Zoom</td></tr>
         <tr><td><kbd>F</kbd> / <kbd>Enter</kbd></td><td>Kick the ball when you're next to it · otherwise talk to someone nearby</td></tr>
@@ -210,6 +224,8 @@
         <tr><td>Skateboard</td><td><kbd>W</kbd> push · <kbd>S</kbd> brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> ollie, <kbd>A</kbd>/<kbd>D</kbd> in the air to spin (land straight or you bail) · <kbd>F</kbd> step off</td></tr>
         <tr><td><kbd>L</kbd></td><td>Ask Lano to come and play (he pushes your swing, takes the other end of the see-saw, spins the roundabout, sits with you) · <kbd>L</kbd> again sends him home</td></tr>
         <tr><td><kbd>B</kbd></td><td>Start / stop Once Bounce (at the football cage)</td></tr>
+        <tr><td><kbd>K</kbd></td><td>Hide and seek with Lano (near him): you hide or you seek, in The Bongs and Crowy · <kbd>K</kbd>/<kbd>Esc</kbd> stops it</td></tr>
+        <tr><td><kbd>F</kbd> at a den, log pile or bushes</td><td>Hide in it (<kbd>F</kbd> again to come out) · seeking: look in it</td></tr>
         <tr><td><kbd>R</kbd></td><td>Once Bounce: restart the match (0–0) · otherwise bring the ball back to the cage</td></tr>
         <tr><td><kbd>F</kbd> next to a parked car</td><td>Break into it (jiggle the door; sometimes the alarm goes off) · get in a car you've already taken</td></tr>
         <tr><td>In a car</td><td><kbd>W</kbd>/<kbd>S</kbd> accelerate / brake and reverse · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> handbrake · <kbd>X</kbd> horn · <kbd>R</kbd> back onto the road · <kbd>F</kbd> get out (slow down first)</td></tr>
@@ -219,7 +235,7 @@
         <tr><td><kbd>P</kbd></td><td>Copy current lat/lon</td></tr>
         <tr><td><kbd>G</kbd></td><td>Graphics quality (High / Medium / Low)</td></tr>
         <tr><td><kbd>U</kbd></td><td>Weather: showers come and go / rain / dry</td></tr>
-        <tr><td><kbd>K</kbd></td><td>Wait till dark (or, at night, till morning). The park's clock always runs: an hour every 10 minutes, from 5 pm. At dark everyone goes home, the street lamps come on, and the park keeper drives in, locks the park gates and searches the park with a torch all night. Hide till he unlocks in the morning and drives off: keep out of the beam, behind walls, hedges and trees, or inside one of the big bushes round the edge, and don't sprint near him (he hears it). Listen for his footsteps and keys. On Friday nights Yusuf is the keeper, and he prays on the football pitch before he searches. If he gets a good look he chases you, and if he catches you he walks you out. In an online lobby everyone shares the clock and the keeper, and only the host can wait</td></tr>
+        <tr><td><kbd>Z</kbd></td><td>Wait till dark (or, at night, till morning). The park's clock always runs: an hour every 10 minutes, from 5 pm. At dark everyone goes home, the street lamps come on, and the park keeper drives in, locks the park gates and searches the park with a torch all night. Hide till he unlocks in the morning and drives off: keep out of the beam, behind walls, hedges and trees, or inside one of the big bushes round the edge, and don't sprint near him (he hears it). Listen for his footsteps and keys. On Friday nights Yusuf is the keeper, and he prays on the football pitch before he searches. If he gets a good look he chases you, and if he catches you he walks you out. In an online lobby everyone shares the clock and the keeper, and only the host can wait</td></tr>
         <tr><td><kbd>J</kbd></td><td>Challenge board: daily and weekly challenges, hidden crows, things to wear, friends' records</td></tr>
         <tr><td><kbd>H</kbd></td><td>Show / hide this help</td></tr>
         <tr><td><kbd>`</kbd></td><td>Frame-rate (FPS) readout</td></tr>
@@ -249,6 +265,7 @@
     <div id="touch-actions">
       <button id="touch-r" data-key="KeyR" hidden>Reset</button>
       <button id="touch-b" data-key="KeyB" hidden>Once Bounce</button>
+      <button id="touch-k" data-key="KeyK" hidden>Hide &amp; seek</button>
       <button id="touch-l" data-key="KeyL" hidden>Lano</button>
       <button id="touch-f" data-key="KeyF" hidden>Kick</button>
       <button id="touch-jump" data-key="Space">Jump</button>

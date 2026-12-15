@@ -12,7 +12,7 @@ Version 2 gives the place a realistic look:
 - UK street furniture.
 - A late-afternoon sky with drifting clouds, height haze that warms toward the sun, soft sun shadows, ambient occlusion and a filmic grade, framed by an over-the-shoulder follow camera.
 
-It opens on a main menu: **Free Roam** is playable now; **Story Mode** is shown as *Coming soon*. In the football cage you can kick a ball about or play **Once Bounce** against Lano.
+It opens on a main menu: **Free Roam**, **Story Mode** and **Online**. On the playtest site Story Mode still shows *Coming soon*: it's being built up (its first mission: get Lano's ball back off the pavilion roof without getting caught by the PCSOs; see [Story Mode](#story-mode-and-the-pavilion-roof)). In the football cage you can kick a ball about or play **Once Bounce** against Lano.
 
 You can add people from photos (see [Adding your characters](#adding-your-characters)). **Online** lets up to 4 friends share a private lobby by link (see [Playing online](#playing-online)); what's planned next is in [`docs/roadmap.md`](docs/roadmap.md).
 
@@ -76,6 +76,8 @@ The first time you play, the game shows you round instead of listing every key a
 | Sprint (uses stamina; the bar next to your name) | hold `Shift` | Push the joystick all the way |
 | Jump | `Space` | **Jump** button |
 | Climb over a fence (up to 2 m) | `Space` while walking into it (a prompt shows when it's possible) | **Climb** button (the Jump button changes) |
+| Climb the pavilion's drainpipe (round the back, by the gap in the hedge; not on the playtest site yet) | `F` at its foot, then `A` `D` `A` `D`… hand over hand; `S` climbs down | **Climb**, then push the joystick left, right, left… |
+| On the pavilion roof: climb down / jump down | `F` at the top of the pipe / `Space` at an edge | **Climb** / **Jump down** button |
 | Look around | Drag with the mouse, or `Q` / `E` | Drag with your right thumb |
 | Zoom | Mouse wheel | Pinch |
 | Kick the ball / open or close a gate / talk to someone nearby | `F` or `Enter` | **Kick** / **Open** / **Close** / **Talk** button |
@@ -86,6 +88,8 @@ The first time you play, the game shows you round instead of listing every key a
 | Use the play equipment (swing, see-saw, roundabout, springer, slide, monkey bars, climbing frames, benches, the skateboard) | `F` next to it (the prompt says what it does); `F` again gets off | **Use** / **Off** button |
 | On it: pump the swing, push the roundabout, lean on the board · jump off, push off, ollie | `W` (and `A`/`D`, `S` to slow down) · `Space` | Joystick · **Jump** / **Push** / **Ollie** button |
 | Ask Lano to come and play (and to go home again) | `L` near Lano | **Lano** / **Bye Lano** button |
+| Hide and seek with Lano (Lano near you, or following you) / stop it | `K` | **Hide & seek** / **Stop hide & seek** button |
+| Hide in a den, log pile or bushes / come out · seeker: look in a hiding spot | `F` at the spot | **Hide** / **Look** button |
 | Go into a shop, the chippy or a pub / buy something at the counter / back out | `F` at the door / at the counter / at the door inside | **Door** / **Buy** button |
 | Break into a parked car or van (jiggle the door; sometimes the alarm goes off) / get in one you've taken before | `F` next to it | **Car** button |
 | Drive: accelerate / brake, then reverse / steer | `W` / `S` / `A` `D` | Joystick |
@@ -99,7 +103,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Graphics quality (High / Medium / Low) | `G` or the **Graphics** button | **Graphics** button |
 | FPS and performance readout | `` ` `` (backquote), or add `?fps` to the address | – |
 | Challenge board (challenges, hidden crows, wardrobe, friends' records) | `J` or **★ Challenges** | **★ Challenges** button, or tap the Today list |
-| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the street lamps come on, the park keeper drives in along the roads with his headlights on, locks the gates and searches the park with a torch, so hide till morning (the big bushes round the edge of the park are good for it). Owls call, and you can hear his footsteps, keys and what he says. On Friday nights the keeper is Yusuf, who prays Isha on a mat on the football pitch before he searches. At daybreak he unlocks and drives off. In an online lobby everyone shares one clock (and day of the week), one keeper and his lines, and only the host can wait | `K` or **☾ Wait till dark** | **☾ Wait till dark** button |
+| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the street lamps come on, the park keeper drives in along the roads with his headlights on, locks the gates and searches the park with a torch, so hide till morning (the big bushes round the edge of the park are good for it). Owls call, and you can hear his footsteps, keys and what he says. On Friday nights the keeper is Yusuf, who prays Isha on a mat on the football pitch before he searches. At daybreak he unlocks and drives off. In an online lobby everyone shares one clock (and day of the week), one keeper and his lines, and only the host can wait | `Z` or **☾ Wait till dark** | **☾ Wait till dark** button |
 | Help | `H` | `?` button |
 | Close the map or help, end a match, or open the main menu | `Esc` or the **Menu** button | **Menu** button |
 
@@ -147,6 +151,37 @@ Everything in the playgrounds works. Walk up to a piece of equipment and a promp
 
 Online, everyone sees who's on what, and the see-saw and roundabout are shared: push the roundabout and everyone on it goes round.
 
+## Story Mode and the pavilion roof
+
+> **Not on the playtest site yet.** Story Mode, the pavilion climb and the PCSOs are being built up until it's ready: they're switched on in the dev server (`npm run dev`) and in builds made with `VITE_STORY=1`, and off in a normal build (`src/game/story/enabled.js`), where the menu still says "Coming soon".
+
+**Story Mode** (main menu) runs missions on top of the same park. Its goals show top-left in place of Lano's list, with a ▼ over the next one and a marker on the minimap. Free Roam and Online don't load them.
+
+**Ball on the Roof**, the first mission: someone's booted Lano's ball onto the pavilion roof (the "Crowy building").
+
+1. **Talk to Lano** by the playground (`F`).
+2. **Climb the drainpipe** at the back of the pavilion, by the gap in the hedge. `F` at its foot starts the climb, then go hand over hand: `A`, `D`, `A`, `D`… (on a phone, push the joystick left, right, left…). Use the same hand twice or grab too fast and you slip back down. Your grip runs out after about 8 seconds (a bit longer with good hops), and if it does you fall off.
+3. **Grab the ball** off the café roof (`F` next to it). That's at the front, where the whole park can see you.
+4. **Get down** (`F` at the pipe, or `Space` at any edge to jump) and **take it back to Lano**.
+
+**Don't get seen.** Anyone who catches sight of you up the pipe or on the roof gets suspicious: a `?` over their head, then `!` and a shout (your cue to get out of view). If they keep watching, they ring the **PCSOs**. People notice you faster the closer they are, if you're right in front of them, and if you're moving. **Barry**, the park keeper, walks a beat round the pavilion (front, east side, round the back by the drainpipe) and stops to look about. He's sharper than the people walking through, so time your climb for when he's looking the other way.
+
+**The PCSOs** turn up a few seconds after the call, from somewhere you're not looking, and run to where you were seen. While you're on the roof they wait underneath. On the ground they chase you while they can see you; a sprint beats them while your stamina lasts. They run round fences but can't climb them, so vault one to gain ground. Break their line of sight and they search where they last saw you, then give up. If they catch you, they take your name (you're held for a few seconds) and the ball goes back on the roof for another try. Map travel is off while they're after you.
+
+Finishing the mission shows your time and whether anyone saw you; talk to Lano to go again. Progress is saved in this browser (localStorage `explorer.story`).
+
+In **Free Roam** the drainpipe climbs too, with the same risk: anyone walking past can ring the PCSOs. Online, the climb is off.
+
+## Hide and seek
+
+The Bongs and Crow Wood Park have hiding spots: **The Den** (a big stick den with a log seat and a fire ring, in the middle of the wood) plus smaller stick dens, log piles and thick bushes dotted through the wood and the park. Walk up to one and `F` hides you in it; `F` again comes out.
+
+- **With Lano:** press `K` with Lano nearby (or following you) and pick **Hide**, **Seek** or **Random** (`1`/`2`/`3`).
+  - **You hide:** Lano turns round and counts to 30 while you find a spot. Then Lano checks hiding spots one by one, and goes straight for you if they see you in the open (they can't see through walls). Stay hidden for 2½ minutes to win.
+  - **You seek:** your screen goes dark while you count to 15 and Lano hides. Hiding spots rustle when you get near the right one, and Lano shouts every 40 seconds (the toast says roughly which way). Walk up to a spot and `F` looks in it. You have 3 minutes.
+  - You can't leave The Bongs and the park during the game. `K` or `Esc` stops it.
+- **Online:** the lobby host starts it from the lobby box (see [Lobby games](#lobby-games)).
+
 ## Challenges, hidden crows and things to wear
 
 Press `J` (or **★ Challenges**) for the challenge board. There are three **daily** challenges (new at midnight) and three **weekly** ones (new on Monday), built from the records the game already keeps: swing jumps, slide speed, roundabout spins, monkey bars, skateboard air and spins, drifts, Once Bounce, and the crows. Everyone gets the same challenges on the same day. Today's list sits under the minimap. Challenges earn **stars**, and a daily challenge done keeps your **streak** going.
@@ -161,14 +196,15 @@ Menu → **Online**: type a nickname, then **Create lobby**. The game starts and
 
 ### Lobby games
 
-The lobby host (whoever made the lobby) has four buttons in the lobby box. Each one starts a game for everyone in the lobby; the server keeps the score, the turn order and the clock, and checks every tag, checkpoint and goal.
+The lobby host (whoever made the lobby) has five buttons in the lobby box. Each one starts a game for everyone in the lobby; the server keeps the score, the turn order and the clock, and checks every tag, checkpoint and goal.
 
 - **Once Bounce**: the usual rules, player v player in the cage. Two play while the others watch and queue. Winner stays on, and the loser goes to the back of the queue.
 - **Tag**: everyone is put in The Bongs, and one player is "it". Run into someone to tag them; no tag-backs for 3 seconds. You can't leave the wood or use a car until it's over. After 3 minutes, whoever spent the least time as "it" wins.
 - **Car race**: a route between named places on the map (a start, two checkpoints and a finish). Everyone is put in a car on the grid. Go when the lights go green, then drive through the yellow columns in order (the white one is the finish), any way you like. The panel at the top shows the times. One player can race on their own against the clock.
 - **Cage 2v2**: football in the cage, Red v Blue (2v2, 2v1 or 1v1), first to 5 goals or the most after 4 minutes. Everyone goes back to their own half for each kick-off.
+- **Hide and seek**: everyone meets at The Den and one player, picked at random, seeks. The seeker's screen goes dark for 45 seconds while everyone else hides in The Bongs or the park; the seeker has to stay at The Den. Then the seeker has 4 minutes to find people: `F` looks in a hiding spot, and running into someone in the open finds them too. Anyone found joins the seekers. Every 30 seconds the hiders shout, which gives away roughly where they are. The seekers win if everyone's found; anyone still hidden at the end wins.
 
-`B` sits out the game you're in, and the host can stop it from the lobby box. Map travel is off while you're playing. Anyone who joins during Once Bounce joins the queue, and anyone who joins during tag or cage football joins in straight away.
+`B` sits out the game you're in, and the host can stop it from the lobby box. Map travel is off while you're playing. Anyone who joins during Once Bounce joins the queue, anyone who joins during tag or cage football joins in straight away, and anyone who joins during hide and seek becomes a seeker.
 
 Online needs the small lobby server in `server/`:
 
@@ -240,7 +276,7 @@ What keeps it fast:
 
 ## Game modes and characters
 
-Opening the game shows the **mode select**: **Free Roam**, **Story Mode** (coming soon) and **Online**. After picking a mode you **choose a character**: a grid of everyone in `characters.json`, a 3D model you can drag to turn, their bio and their **stats**. `C` (or **Change** in the bottom-left panel) brings the character screen back mid-game.
+Opening the game shows the **mode select**: **Free Roam**, **Story Mode** (see [Story Mode](#story-mode-and-the-pavilion-roof)) and **Online**. After picking a mode you **choose a character**: a grid of everyone in `characters.json`, a 3D model you can drag to turn, their bio and their **stats**. `C` (or **Change** in the bottom-left panel) brings the character screen back mid-game.
 
 Each character has five stats from 1 to 10. 6 is average and plays exactly as the game did before stats; the five must add up to 30 or less, so a strength costs a weakness somewhere else.
 
@@ -493,6 +529,8 @@ src/game/sfx.js             Little synthesised sound effects (Once Bounce, engin
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online
 src/game/carFx.js           Skid marks, tyre smoke, sparks, brake and reversing lights
+src/game/story/             Story Mode and the pavilion roof: Story.js (missions, Barry the keeper), Pavilion.js
+                            (drainpipe, roof), Pcso.js (witnesses, the PCSOs), climb.js / heat.js / nav.js (rules, tested by npm test)
 src/ui/                     Main menu, HUD, minimap, full map, the first-visit guide (Onboarding.js) and the FPS readout (PerfOverlay.js)
 docs/roadmap.md             Plan for online play with friends, vehicles, items and Story Mode
 docs/online.md              Running and hosting the online lobby (free tier)

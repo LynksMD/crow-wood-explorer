@@ -71,6 +71,19 @@ export class TagMode {
     let cx = 0, cz = 0;
     for (const [x, z] of a) { cx += x; cz += z; }
     cx /= a.length; cz /= a.length;
+    // (the corners' average can be outside a bent wood: then the nearest point inside it)
+    if (!pointInPoly(cx, cz, a)) {
+      let best = null, bestD = Infinity;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of a) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      for (let x = x0; x <= x1; x += 2) {
+        for (let z = z0; z <= z1; z += 2) {
+          const d = Math.hypot(x - cx, z - cz);
+          if (d < bestD && pointInPoly(x, z, a) && pointInPoly(x + 3, z, a) && pointInPoly(x - 3, z, a) && pointInPoly(x, z + 3, a) && pointInPoly(x, z - 3, a)) { best = [x, z]; bestD = d; }
+        }
+      }
+      if (best) [cx, cz] = best;
+    }
     // spread out round the middle (the one who's it in the middle)
     const i = g.ids.indexOf(this.me), n = g.ids.length;
     const ang = (i / n) * Math.PI * 2, r = g.it === this.me ? 0 : 9;

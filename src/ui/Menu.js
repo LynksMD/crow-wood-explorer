@@ -1,11 +1,12 @@
 import { STATS, STAT_MAX, STAT_AVERAGE } from '../characters/stats.js';
 import { CharacterPreview } from './CharacterPreview.js';
 import { mountWhatsNew } from './whatsNew.js';
+import { STORY_ON } from '../game/story/enabled.js';
 
 /** Game modes on the first menu screen. A mode that isn't `available` shows its badge instead. */
 export const MODES = {
   freeroam: { title: 'Free Roam', available: true },
-  story: { title: 'Story Mode', available: false, badge: 'Coming soon' },
+  story: { title: 'Story Mode', available: STORY_ON, badge: 'Coming soon' }, // (off on the site for now: game/story/enabled.js)
   online: { title: 'Online', available: true },
 };
 
@@ -17,7 +18,7 @@ export const MODES = {
  *   online      name + create / join a lobby (main.js fills this in)
  *
  * Callbacks (set by main.js):
- *   onPick({ mode, characterId })  "Play as …" pressed. mode is 'freeroam', 'online' or 'switch'
+ *   onPick({ mode, characterId })  "Play as …" pressed. mode is 'freeroam', 'story', 'online' or 'switch'
  *                                   (changing character from in the game).
  *   onResume()                      back to the game.
  *   onOnlineBack()                  Esc / Back on the online step.
@@ -83,6 +84,11 @@ export class Menu {
       if (btn) btn.disabled = !m.available;
     }
     this.$('freeroam-sub').textContent = 'Explore the park and its streets · play Once Bounce in the cage';
+    if (STORY_ON) {
+      this.$('btn-story').removeAttribute('title');
+      this.$('btn-story').removeAttribute('aria-disabled');
+      this.$('story-sub').textContent = 'Missions round the park with Lano · first up: get his ball back off the pavilion roof';
+    }
     this.preview = new CharacterPreview(this.$('char-preview'), this.library);
     this.buildGrid();
     this.focusFirst();
@@ -128,7 +134,7 @@ export class Menu {
     this.showCharacters(mode);
   }
 
-  /** mode: 'freeroam' | 'online' | 'switch'. note: optional line above the grid (an invite). */
+  /** mode: 'freeroam' | 'story' | 'online' | 'switch'. note: optional line above the grid (an invite). */
   showCharacters(mode, note = '') {
     this.mode = mode;
     this.$('chars-mode').textContent = mode === 'switch' ? 'Change character' : MODES[mode]?.title || '';
@@ -190,7 +196,7 @@ export class Menu {
     const current = def.id === this.getCharacterId() && this.mode === 'switch';
     this.$('btn-pick-label').textContent = current ? `Keep playing as ${def.name}` : `Play as ${def.name}`;
     this.$('btn-pick-sub').textContent = {
-      freeroam: 'Start Free Roam', online: 'Then create or join a lobby', switch: 'Back to the game',
+      freeroam: 'Start Free Roam', story: 'Start Story Mode: Ball on the Roof', online: 'Then create or join a lobby', switch: 'Back to the game',
     }[this.mode] || '';
     this.preview?.show(def.id);
   }

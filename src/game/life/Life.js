@@ -71,7 +71,7 @@ export class Life {
     let off = false;
     try { off = localStorage.getItem('explorer.life') === '0'; } catch { /* private mode */ }
     this.enabled = !off;
-    this.closed = false; // night: no new walkers, and the ones about go home (src/game/NightWatch.js)
+    this.closed = false; // night: no new walkers, and the ones about go home (src/game/DayNight.js)
     this.counts = COUNTS.High;
     this.shoutLabels = [];
     this.activeLabels = [];
@@ -275,7 +275,7 @@ export class Life {
     for (let i = W.length - 1; i >= 0; i--) {
       const w = W[i];
       const d = Math.hypot(w.x - p.x, w.z - p.z);
-      // at night (src/game/NightWatch.js) everyone heads home: gone as soon as you look away
+      // at night (src/game/DayNight.js) everyone heads home: gone as soon as you look away
       if (d > DESPAWN.walkers || ((d > SPAWN.walkers[1] || this.closed) && !this.inView(w.x, w.z, d))) this.removeWalker(w);
     }
     const CARS = this.traffic.cars;

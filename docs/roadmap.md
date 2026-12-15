@@ -12,7 +12,7 @@ The immediate priority is a **stable, playable Online Mode**. Everything below i
 |---|---|
 | **Technology** | Static web app: Vite 8, three.js 0.187, `postprocessing` + N8AO (ambient occlusion), no framework. Builds to plain files (`npm run build` → `dist/`). Online lobby: `server/` (Node `ws` locally, Cloudflare Worker + Durable Objects for hosting). Landmark props modelled in Blender (`tools/blender/`, GLB in `public/models/`). |
 | **World data** | OpenStreetMap extract (`public/data/map.osm.json`) for a ~1.1 km square centred on the park, plus hand-placed corrections and landmarks in `location.config.json`. The whole 3D world (≈2,000 buildings, roads, gardens, park kit, trees) is generated in the browser at load (≈5–10 s on an M4 MacBook). |
-| **Modes** | Main menu on load: pick a mode (**Free Roam**, **Story Mode** *Coming soon*, **Online**), then a character on the character screen (3D preview, bio, five stats that change movement and football). `Esc` / **Menu** returns to the menu, `C` to the character screen. Characters can be rigged Blender models (see [`characters.md`](characters.md)). |
+| **Modes** | Main menu on load: pick a mode (**Free Roam**, **Story Mode** (first mission: *Ball on the Roof*), **Online**), then a character on the character screen (3D preview, bio, five stats that change movement and football). `Esc` / **Menu** returns to the menu, `C` to the character screen. Characters can be rigged Blender models (see [`characters.md`](characters.md)). |
 | **Controls** | `WASD`/arrows walk, `Shift` run, `Space` jump (next to a low fence: climb over it), mouse drag or `Q`/`E` look, wheel zoom, `F`/`Enter` kick the ball, open a gate or talk, `T` chat online, `B` Once Bounce (in a match: `F` keepy-uppy, `Space` return, `A`/`D` aim), `R` restart match / return ball, `M` map, `C` switch character, `G` graphics quality, `H` help, `` ` `` FPS readout, `Esc` menu. Touch joystick plus contextual Jump/Climb, Kick/Open/Talk, Once Bounce and Reset buttons on touch screens. |
 | **Movement** | `src/player/Player.js`: kinematic character, camera-relative, walk 4.2 m/s, run 8.5 m/s, jump ≈0.75 m, sub-stepped collision so it can't tunnel; climbs fences up to 2 m (not hedges) only when there's a free landing spot. Third-person follow camera that stays out of buildings. |
 | **Map boundary** | The wider streets are kept (your call). The playable area is the generated square; collision clamps you to it. Rear-garden fences now follow the real park boundary. |
@@ -246,7 +246,10 @@ Your answer: GTA-style, with only **one gun**. It will be one original, cartoony
 
 **Acceptance criteria:** hits agree on all screens; cooldowns can't be bypassed by a modified client; turning the toggle off disables all throwing immediately.
 
-### Phase 8 — Story Mode  *(LATER — keep "Coming soon" until Online Mode is stable)*
+### Phase 8 — Story Mode  *(STARTED: the first mission is in)*
+
+Done (December 2026, issue #41): Story Mode on the menu, a mode layer (`src/game/story/Story.js`) that only runs in Story Mode, and the first mission, **Ball on the Roof**: talk to Lano, climb the pavilion's drainpipe (a grip mini-game), grab his ball off the roof without being seen, and take it back. Witnesses (passers-by and Barry the keeper) ring the PCSOs, who chase you round the park's fences. Progress and best times are saved in localStorage. The missions are written in code for now, not `missions/*.json`. Still to come: more missions and co-op.
+
 
 - Data-driven missions (`missions/*.json`): triggers (enter area, talk to NPC, collect item, win Once Bounce), objectives, dialogue lines, rewards.
 - A **mode layer** on top of the same world: Story Mode loads mission state and NPC scripts; Free Roam and Online never load it, so they're unaffected.

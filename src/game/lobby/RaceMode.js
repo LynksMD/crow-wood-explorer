@@ -33,12 +33,16 @@ export class RaceMode {
   /** A route: [{ p: [x, z], n: name }…] — start, checkpoints, finish. */
   static route(world, rand = Math.random) {
     const seen = new Set(), places = [];
+    // only places on the map: the OSM data (and its labels) runs past the edge, and the server
+    // refuses a checkpoint further out than MAP_LIMIT
+    const b = world.bounds, edge = 15;
+    const onMap = (x, z) => x > b.minX + edge && x < b.maxX - edge && z > b.minZ + edge && z < b.maxZ - edge;
     for (const l of world.features.labels) {
-      if (!l.name || seen.has(l.name)) continue;
+      if (!l.name || seen.has(l.name) || !onMap(l.x, l.z)) continue;
       const near = world.roadIndex.nearest(l.x, l.z, 70, (r) => DRIVABLE.has(r.highway));
       if (!near) continue;
       const q = onRoad(near.road, l.x, l.z);
-      if (!q) continue;
+      if (!q || !onMap(q.x, q.z)) continue;
       seen.add(l.name);
       places.push({ p: [Math.round(q.x * 10) / 10, Math.round(q.z * 10) / 10], n: l.name.slice(0, 40) });
     }

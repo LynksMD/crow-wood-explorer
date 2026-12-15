@@ -23,6 +23,7 @@ export const BUSH = {
   FENCE_CLEAR: 8, // m: no bush this close to a fence, railing or gate (so none stand in front of one)
   GATE_CLEAR: 9, // m kept clear round a gate
   PATH_CLEAR: 1.2, // m off a path's edge
+  HIDEOUT_CLEAR: 2.6, // m kept clear round a hide-and-seek spot (its opening too)
 };
 const FENCES = new Set(['railing', 'mesh', 'lap', 'concrete', 'picket', 'wallrail', 'fence', 'gate', null, undefined]);
 
@@ -76,7 +77,7 @@ export function placeBushes(rings, ok, { seed = 0xb05e5, o = BUSH } = {}) {
 
 /**
  * Where a bush can go in the real park: in it, clear of buildings, trees, benches and the like,
- * of paths and roads, of pitches, courts and playgrounds, of gates, and of fences and railings
+ * of paths and roads, of pitches, courts and playgrounds, of gates, of hide and seek's spots, and of fences and railings
  * (it would hide them, or block a way over). Hedges and walls are fine to plant against.
  */
 export function bushSpotTest({ world, rings, gates = [] }) {
@@ -91,6 +92,7 @@ export function bushSpotTest({ world, rings, gates = [] }) {
       if (!inside(x + Math.cos(a) * r * 0.9, z + Math.sin(a) * r * 0.9)) return false;
     }
     if (gatePoints.some(([gx, gz]) => Math.hypot(gx - x, gz - z) < BUSH.GATE_CLEAR + r)) return false;
+    if (world.nearHideout?.(x, z, r + BUSH.HIDEOUT_CLEAR)) return false; // (hide and seek's dens, logs and bushes: src/world/hideouts.js)
     const road = world.roadIndex.nearest(x, z, r + BUSH.PATH_CLEAR + 2);
     if (road && road.distance < r + BUSH.PATH_CLEAR) return false;
     for (const a of keepOff) {

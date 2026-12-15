@@ -346,3 +346,107 @@ test('cage: the host keeps the score, so they can\'t sit out, and the game ends 
   assert.equal(room.games.g.why, 'host-left');
   assert.ok(c.ev('end').length);
 });
+
+const PARK = [[-20, -70], [20, -70], [20, -20], [-20, -20]]; // Crowy, next to the Bongs (ARENA)
+
+test('hide and seek: a random seeker counts in place, finds only count close up, found players seek, all found ends it', async () => {
+  const { clock, join, room } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  for (const p of [a, b, c]) await p.at(-40, -40);
+  await a.g({ a: 'start', k: 'hide', setup: { areas: [[[1, 2]]], start: [-40, -40] } });
+  assert.match(a.last('gno').why, /play area/);
+  await a.g({ a: 'start', k: 'hide', setup: { areas: [ARENA, PARK], start: [300, 300] } });
+  assert.match(a.last('gno').why, /meeting point/);
+  // the seeker is picked at random
+  const seen = new Set();
+  for (let i = 0; i < 40 && seen.size < 3; i++) {
+    await a.g({ a: 'start', k: 'hide', setup: { areas: [ARENA, PARK], start: [-40, -40] } });
+    seen.add(a.last('g').g.seeker);
+    await a.g({ a: 'stop' });
+    clock.advance(GAME.overMs);
+  }
+  assert.equal(seen.size, 3);
+  await a.g({ a: 'start', k: 'hide', setup: { areas: [ARENA, PARK], start: [-40, -40] } });
+  room.games.g.seeker = a.id; room.games.g.seekers = [a.id]; // Ann seeks
+  assert.equal(b.last('g').g.phase, 'ready');
+  clock.advance(GAME.readyMs);
+  assert.equal(b.last('g').g.phase, 'hide');
+  // counting: Ann stays put, the others run off (Crowy counts as in)
+  await a.at(-40, -50);
+  assert.deepEqual(a.last('fix').p, [-40, 0, -40]);
+  clock.advance(3000);
+  await b.at(-25, -40);
+  clock.advance(3000);
+  await c.at(-10, -40); // in Crowy
+  assert.equal(c.last('fix'), undefined);
+  // no finding before the seeking starts
+  await a.g({ a: 'find', id: b.id });
+  assert.equal(b.ev('found').length, 0);
+  clock.advance(GAME.hideMs);
+  assert.equal(b.last('g').g.phase, 'seek');
+  // too far (15 m), then close
+  await a.g({ a: 'find', id: b.id });
+  assert.equal(b.ev('found').length, 0);
+  await a.at(-36, -40);
+  clock.advance(1000);
+  await a.at(-28, -40);
+  await a.g({ a: 'find', id: b.id });
+  assert.deepEqual(b.ev('found').at(-1), { t: 'ge', e: 'found', by: a.id, id: b.id });
+  assert.deepEqual(b.last('g').g.seekers, [a.id, b.id]);
+  // a hider can't find anyone; a found player helps look
+  await c.g({ a: 'find', id: b.id });
+  assert.equal(b.ev('found').length, 1);
+  // hiders shout every so often, roughly where they are
+  clock.advance(GAME.hideShoutMs);
+  const shout = a.ev('shout').at(-1);
+  assert.equal(shout.at.length, 1);
+  assert.ok(Math.abs(shout.at[0][0] + 10) <= GAME.hideShoutBlur / 2 && Math.abs(shout.at[0][1] + 40) <= GAME.hideShoutBlur / 2);
+  // running out of the area: put back; cars and map travel are off
+  await c.at(-10, -25);
+  clock.advance(2000);
+  await c.at(-10, -12);
+  assert.deepEqual(c.last('fix').p, [-10, 0, -25]);
+  await room.message(c, JSON.stringify({ t: 'st', p: [-10, 0, -26], f: 0, s: 0, m: 'car', v: 3 }));
+  assert.deepEqual(c.last('fix').p, [-10, 0, -25]);
+  await c.say({ t: 'tp', p: [100, 0, 100] });
+  assert.deepEqual(c.last('fix').p, [-10, 0, -25]);
+  // Ben (found) finds Cat: everyone's found, the seekers win
+  await b.at(-20, -40); clock.advance(2000); await b.at(-12, -32); clock.advance(2000); await b.at(-10, -27);
+  await b.g({ a: 'find', id: c.id });
+  const g = c.last('g').g;
+  assert.equal(g.phase, 'over');
+  assert.equal(g.why, 'all-found');
+  assert.equal(g.result.seekersWon, true);
+  assert.deepEqual(g.result.order.map((o) => o.id), [c.id, b.id]); // found last first
+  assert.equal(g.result.order[0].by, b.id);
+});
+
+test('hide and seek: still hidden when time runs out wins; the seeker leaving hands it on; late joiners seek', async () => {
+  const { clock, join, room } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  for (const p of [a, b, c]) await p.at(-40, -40);
+  await a.g({ a: 'start', k: 'hide', setup: { areas: [ARENA, PARK], start: [-40, -40] } });
+  room.games.g.seeker = c.id; room.games.g.seekers = [c.id];
+  clock.advance(GAME.readyMs);
+  // the seeker drops out while counting: someone else counts
+  room.disconnect(c, true);
+  let g = a.last('g').g;
+  assert.ok(g.phase === 'hide' || g.phase === 'seek');
+  assert.equal(g.seekers.length, 1);
+  assert.ok([a.id, b.id].includes(g.seekers[0]));
+  const seeker = g.seekers[0], hider = seeker === a.id ? b : a;
+  // a late joiner helps look
+  const d = await join('Dan');
+  g = a.last('g').g;
+  assert.ok(g.seekers.includes(d.id));
+  clock.advance(GAME.hideMs + GAME.seekMs);
+  g = a.last('g').g;
+  assert.equal(g.phase, 'over');
+  assert.equal(g.result.seekersWon, false);
+  assert.deepEqual(g.result.hidden, [hider.id]);
+  assert.ok(!g.result.order.some((o) => o.id === d.id));
+});

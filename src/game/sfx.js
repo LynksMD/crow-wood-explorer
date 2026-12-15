@@ -232,6 +232,17 @@ Object.assign(sfx, {
   thump() { tone({ freq: 95, to: 55, dur: 0.12, type: 'sine', vol: 0.7 }); },
   /** Feet (or a board) back on the ground. */
   land() { tone({ freq: 120, to: 70, dur: 0.08, type: 'triangle', vol: 0.45 }); burst({ dur: 0.06, vol: 0.2, freq: 500 }); },
+  /** Leaves and twigs: someone moving in a den or a bush (hide and seek). */
+  rustle(strong = false) {
+    const n = strong ? 6 : 4;
+    for (let i = 0; i < n; i++) burst({ dur: 0.06 + rnd() * 0.05, vol: strong ? 0.32 : 0.22, freq: 2400 + rnd() * 1800, q: 0.9, type: 'bandpass', delay: i * (0.05 + rnd() * 0.05) });
+    burst({ dur: 0.04, vol: 0.18, freq: 4200, q: 4, type: 'bandpass', delay: n * 0.06 }); // a twig snaps
+  },
+  /** "Coo-ee!" from a hider (two notes, up then down). */
+  cooee() {
+    tone({ freq: 640, to: 720, dur: 0.3, type: 'triangle', vol: 0.32 });
+    tone({ freq: 720, to: 540, dur: 0.55, type: 'triangle', vol: 0.32, delay: 0.36 });
+  },
   /** Grabbing the monkey bars. */
   clank() { tone({ freq: 1250, to: 1150, dur: 0.12, type: 'triangle', vol: 0.12 }); },
   /** Skateboard wheels over a joint in the concrete; faster = brighter. */
