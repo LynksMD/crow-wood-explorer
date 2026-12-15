@@ -76,29 +76,46 @@ function splitMerged(mesh, cell) {
   if (!g.boundingSphere) g.computeBoundingSphere();
   if (g.boundingSphere.radius < cell * 0.8) return null;
   const e = mesh.matrixWorld.elements;
-  const vx = (i) => e[0] * pos.getX(i) + e[4] * pos.getY(i) + e[8] * pos.getZ(i) + e[12];
-  const vz = (i) => e[2] * pos.getX(i) + e[6] * pos.getY(i) + e[10] * pos.getZ(i) + e[14];
-  const vi = index ? (k) => index.getX(k) : (k) => k;
-  const cells = new Map();
+  // Read the plain position array directly where possible (this runs over ~1M triangles at load;
+  // the attribute getters were most of its time). Interleaved/normalized buffers use the getters.
+  const P = !pos.isInterleavedBufferAttribute && !pos.normalized && pos.itemSize === 3 ? pos.array : null;
+  const X = P ? (i) => P[i * 3] : (i) => pos.getX(i);
+  const Y = P ? (i) => P[i * 3 + 1] : (i) => pos.getY(i);
+  const Z = P ? (i) => P[i * 3 + 2] : (i) => pos.getZ(i);
+  const vx = (i) => e[0] * X(i) + e[4] * Y(i) + e[8] * Z(i) + e[12];
+  const vz = (i) => e[2] * X(i) + e[6] * Y(i) + e[10] * Z(i) + e[14];
+  const I = index && !index.isInterleavedBufferAttribute ? index.array : null;
+  const vi = !index ? (k) => k : I ? (k) => I[k] : (k) => index.getX(k);
+  const cells = new Map(); // tile → vertex indices; key = tile x * 65536 + tile z (tiles are well within ±32768)
   for (let t = 0; t < triCount; t++) {
     const a = vi(t * 3), b = vi(t * 3 + 1), c = vi(t * 3 + 2);
     const cx = (vx(a) + vx(b) + vx(c)) / 3, cz = (vz(a) + vz(b) + vz(c)) / 3;
-    const key = `${Math.floor(cx / cell)},${Math.floor(cz / cell)}`;
+    const key = Math.floor(cx / cell) * 65536 + Math.floor(cz / cell);
     let list = cells.get(key);
     if (!list) cells.set(key, (list = []));
     list.push(a, b, c);
   }
   if (cells.size < 2) return null;
   const out = [];
-  const box = new THREE.Box3(), v = new THREE.Vector3();
+  const box = new THREE.Box3();
   for (const list of cells.values()) {
     const sub = new THREE.BufferGeometry();
     for (const [name, attr] of Object.entries(g.attributes)) sub.setAttribute(name, attr);
     const Arr = pos.count > 65535 ? Uint32Array : Uint16Array;
     sub.setIndex(new THREE.BufferAttribute(new Arr(list), 1));
     // bounds of just this tile's vertices (computeBoundingSphere would use the whole buffer)
-    box.makeEmpty();
-    for (const i of list) box.expandByPoint(v.fromBufferAttribute(pos, i));
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const i of list) {
+      const x = X(i), y = Y(i), z = Z(i);
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    box.min.set(x0, y0, z0);
+    box.max.set(x1, y1, z1);
     sub.boundingBox = box.clone();
     sub.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     const p = new THREE.Mesh(sub, mesh.material);

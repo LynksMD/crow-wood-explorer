@@ -93,11 +93,15 @@ async function main() {
     document.getElementById('online-status').textContent = `You've been invited to lobby ${invited}. Enter your name and press Join.`;
   }
 
+  // Post-processing first (G cycles High / Medium / Low), so each part of the world has its
+  // shaders compiled in the background, on the GPU, as soon as it's built rather than all at the end.
+  graphics.init(scene, camera);
   const osm = await mapReady;
   const world = await new World({
     config, projection, osm, textures,
     anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     onProgress: (t, p) => hud.setLoading(t, 0.03 + p * 0.82),
+    onBuilt: (objects) => graphics.precompile(objects),
   }).build();
   scene.add(world.group);
   if (world.gates) scene.add(world.gates.group);
@@ -181,9 +185,7 @@ async function main() {
     await texturesReady; // (nothing has been drawn yet; the warm-up below uploads them)
   }
 
-  // Post-processing + quality presets (G cycles High / Medium / Low)
   hud.setLoading('Compiling shaders', 0.95);
-  graphics.init(scene, camera);
   graphics.onChange((q, level) => {
     atmosphere.setShadowQuality(q.shadow, q.shadowRange);
     world.setQuality(q);

@@ -9,6 +9,7 @@ import { patchN8AO, tagMaterials } from './aoIndirect.js';
 import { CinematicGradeEffect } from './CinematicGrade.js';
 import { FrameGovernor } from './frameGovernor.js';
 import { SharpenEffect, sharpenFor } from './Sharpen.js';
+import { configureAlphaCoverage } from './alphaCoverage.js';
 
 /**
  * Renderer + post-processing (ambient occlusion, bloom, colour grade, PBR Neutral tone mapping)
@@ -149,6 +150,41 @@ export class Graphics {
     if (sun && new URLSearchParams(location.search).get('shadowcache') !== '0') this.shadowCache = new ShadowCache(r, sun);
     this.apply();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /**
+   * Starts compiling the shaders of `objects` (not yet in the scene) in the background, so the
+   * GPU driver compiles them while the CPU keeps generating the rest of the world: World.build
+   * hands over each step's meshes (its onBuilt option). warmUp() then finds most programs ready
+   * instead of compiling them all at the end. They're compiled exactly as warmUp would (scene
+   * lights, fog and environment, the post-processing buffer as target, AO tags, this level's
+   * alpha-coverage defines), so the programs are reused, not built twice. Needs init() first.
+   * @param {THREE.Object3D | THREE.Object3D[]} objects
+   */
+  precompile(objects) {
+    if (!this.scene) return Promise.resolve();
+    const r = this.renderer;
+    const list = Array.isArray(objects) ? objects : [objects];
+    // compileAsync only calls traverse/traverseVisible on its first argument, so a batch can be
+    // compiled without reparenting it into a temporary group
+    const root = {
+      traverse: (fn) => { for (const o of list) o.traverse(fn); },
+      traverseVisible: (fn) => { for (const o of list) o.traverseVisible(fn); },
+    };
+    if (this.aoIndirect) tagMaterials(root);
+    // as World.setQuality will set them, so that call finds nothing left to change
+    root.traverse((o) => { for (const m of Array.isArray(o.material) ? o.material : [o.material]) configureAlphaCoverage(m, this.q.msaa); });
+    const prev = r.getRenderTarget();
+    let done;
+    try {
+      if (this.composer) r.setRenderTarget(this.composer.inputBuffer);
+      done = r.compileAsync(root, this.camera, this.scene);
+    } catch (err) {
+      done = Promise.reject(err);
+    } finally {
+      r.setRenderTarget(prev);
+    }
+    return done.catch((err) => console.warn('[graphics] precompile skipped', err));
   }
 
   /**
