@@ -1,0 +1,422 @@
+import { laneAt } from './network.js';
+import { VEHICLE_TYPES, createVehicleState, collide, carContact } from '../vehicleSim.js';
+import { CAR_IGNORES_CARS } from '../../world/collision.js';
+
+/**
+ * Ambient traffic: cars and vans driving the road graph (network.js), keeping left, slowing for
+ * bends, queuing behind each other, giving way at junctions, edging round cars parked at the kerb,
+ * stopping for people in the road, and getting knocked about when you ram them.
+ *
+ * No three.js or DOM here, so it runs in Node (traffic.test.mjs). Life.js draws the cars and feeds
+ * in what's around them.
+ *
+ * Layers (game-ai): perceive (obstacles in a corridor ahead, junction state) → decide (a target
+ * speed and lane offset) → path (lane + distance along it, the next lane picked on entry) →
+ * steer (pure pursuit of a point a little way ahead) → move.
+ *
+ * Junctions: where 3+ ways meet, a node has a box (node.radius). One car at a time "holds" a
+ * box; a car on a lesser road also waits for traffic on the main road that's about to arrive
+ * (UK give way). A car that has waited far too long goes anyway (no gridlock).
+ */
+
+const CRUISE = { 3: 12.5, 2: 8.5, 1: 5 }; // m/s by road rank (≈ 28 mph, 19 mph, 11 mph)
+const ACCEL = 2.6, BRAKE = 7, HARD = 9;
+const STOP_GAP = 2.2; // m bumper to obstacle when queued
+const GIVE_WAY_LOOK = 32; // m: main-road cars nearer the junction than this have priority
+const IMPATIENT = 14; // s waiting at a junction before going anyway
+const ROUTE_STEP = 1.5, ROUTE_MAX = 40; // how finely the road ahead is sampled for perception
+const KNOCK_MIN = 1.2; // m/s closing speed that knocks a car off its line
+const MASS = { car: 1, van: 1.6 };
+/** Paint colours for traffic (a carjacked car's id says which: Vehicles.js). At most 16. */
+export const TRAFFIC_COLOURS = ['#c9ccce', '#8e9399', '#1c1d20', '#f1f1ee', '#2c3e5c', '#7d1d1f', '#3a5f8f', '#5b5f63', '#a9adb1', '#24262a', '#e6e5df', '#4b5a4a', '#b8322a', '#d9a521'];
+
+let nextId = 1;
+
+export class TrafficSim {
+  /** net: a Network of carriageways; collision: CollisionWorld (optional: knocked cars hit walls). */
+  constructor(net, { rand = Math.random, collision = null } = {}) {
+    this.net = net;
+    this.rand = rand;
+    this.collision = collision;
+    this.cars = [];
+    this.events = []; // { type: 'honk' | 'shout' | 'crash', car, text?, strength? } drained by the caller
+    this.weight = (l, from) => {
+      if (l.rank <= 0) return 0;
+      const deadEnd = l.to.out.length <= 1;
+      // nobody doubles back through a junction at a hairpin angle if there's another way
+      const a = laneAt(from, from.len, 0, _w0), b = laneAt(l, 0, 0, _w1);
+      const hairpin = a.dx * b.dx + a.dz * b.dz < -0.3; // sharper than ~107° (estate corners are ~90°)
+      return (l.rank * l.rank + 0.5) * (deadEnd ? 0.15 : 1) * (hairpin ? 0.03 : 1);
+    };
+  }
+
+  /** Puts a car on `lane` at distance s (it starts at cruising speed unless told otherwise). */
+  spawn(lane, s, { van = false, color = '#888888', speed = null } = {}) {
+    const T = VEHICLE_TYPES[van ? 'van' : 'car'];
+    const lat = baseLat(lane);
+    const p = laneAt(lane, s, lat);
+    const yaw = Math.atan2(-p.dx, -p.dz);
+    const car = {
+      id: nextId++, van, color, T, mass: MASS[van ? 'van' : 'car'],
+      state: createVehicleState(p.x, p.z, yaw),
+      lane, next: null, s, lat, latTarget: lat, latHold: 0,
+      speed: speed ?? cruise(lane) * 0.8, target: 0,
+      mode: 'drive', t: 0, // drive | knocked | shaken | jacked (someone's pulling the driver out)
+      holds: [], // the junction nodes this car has claimed (the one it's crossing, maybe the next)
+      waited: 0, // seconds stopped (for honking / impatience)
+      stuck: 0, // seconds with no progress at all
+      blockedBy: null, // what it's stopped for: 'player' | 'car' | 'junction' | 'person' | null
+      blocker: null, // the car it's stopped for
+      ghost: 0, // seconds left of ignoring other cars (gridlock breaker)
+      route: new Float32Array(ROUTE_MAX * 4), // the road ahead, sampled each frame: x, z, dx, dz
+      honkCd: 0,
+    };
+    car.next = this.net.next(lane, this.rand, this.weight);
+    this.cars.push(car);
+    return car;
+  }
+
+  remove(car) {
+    this.release(car);
+    const i = this.cars.indexOf(car);
+    if (i >= 0) this.cars.splice(i, 1);
+  }
+
+  release(car) {
+    for (const n of car.holds) if (n.holder === car) n.holder = null;
+    car.holds.length = 0;
+  }
+
+  /** Lets go of one junction. */
+  unhold(car, n) {
+    if (n.holder === car) n.holder = null;
+    const i = car.holds.indexOf(n);
+    if (i >= 0) car.holds.splice(i, 1);
+  }
+
+  /**
+   * Advances every car by dt.
+   * ctx.obstacles: [{ x, z, r, vx, vz, kind }] things in the road that aren't traffic
+   *   (kind 'static' parked cars, 'player', 'person', 'car' for the player's or other loose cars).
+   */
+  step(dt, ctx = {}) {
+    const obstacles = ctx.obstacles || [];
+    for (const car of this.cars) {
+      car.honkCd -= dt;
+      if (car.mode === 'drive') this.drive(car, dt, obstacles);
+      else if (car.mode !== 'jacked') this.knocked(car, dt); // (jacked: Vehicles.js has it)
+    }
+    this.shunts();
+  }
+
+  /** A car knocked off its line into another: pushed apart by mass, and the one it hit is knocked too. */
+  shunts() {
+    const cars = this.cars;
+    for (let i = 0; i < cars.length; i++) {
+      for (let j = i + 1; j < cars.length; j++) {
+        const a = cars[i], b = cars[j];
+        if (a.mode !== 'knocked' && b.mode !== 'knocked') continue; // (driving ones keep their distance)
+        if (Math.abs(a.state.x - b.state.x) > 7 || Math.abs(a.state.z - b.state.z) > 7) continue;
+        // a driving car's velocity lives in .speed: put it in the state for the contact
+        for (const c of [a, b]) if (c.mode === 'drive') { c.state.vx = -Math.sin(c.state.yaw) * c.speed; c.state.vz = -Math.cos(c.state.yaw) * c.speed; }
+        const hit = carContact(a.state, a.T, a.mass, b.state, b.T, b.mass);
+        if (hit > KNOCK_MIN) for (const c of [a, b]) if (c.mode !== 'knocked' && c.mode !== 'jacked') this.knock(c, Math.min(1, hit / 18));
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ driving */
+
+  drive(car, dt, obstacles) {
+    const s0 = car.s;
+    const st = car.state;
+    // --- path: move along the lane; pick the next one when entering a new lane
+    car.s += car.speed * dt;
+    while (car.s >= car.lane.len) {
+      car.s -= car.lane.len;
+      const from = car.lane;
+      car.lane = car.next || from.reverse || from;
+      car.next = this.net.next(car.lane, this.rand, this.weight);
+      car.latTarget = baseLat(car.lane);
+    }
+    // leaving the junction box behind: let the next car in
+    for (let i = car.holds.length - 1; i >= 0; i--) {
+      const n = car.holds[i];
+      if (n !== car.lane.to && (n !== car.lane.from || car.s > n.radius + 2)) this.unhold(car, n);
+    }
+
+    // --- perceive: obstacles measured along our own route, as (distance along it, offset from our
+    // line), so on a bend the oncoming lane isn't "dead ahead"
+    const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
+    const halfW = car.T.width / 2, halfL = car.T.length / 2;
+    const range = 8 + car.speed * 2.2;
+    const R = car.route, r0 = car.s - halfL - ROUTE_STEP;
+    let nR = 0;
+    for (let d = r0; d <= car.s + range + halfL + ROUTE_STEP && nR < ROUTE_MAX; d += ROUTE_STEP, nR++) {
+      const q = this.pointAhead(car, Math.max(0, d), 0, _p0);
+      R[nR * 4] = q.x; R[nR * 4 + 1] = q.z; R[nR * 4 + 2] = q.dx; R[nR * 4 + 3] = q.dz;
+    }
+    const reachMax = range + halfL + 4;
+    // where we actually are across the road (cutting a corner puts us off our planned line)
+    const k0 = Math.min(nR - 1, Math.round((car.s - r0) / ROUTE_STEP));
+    const myLat = (st.x - R[k0 * 4]) * R[k0 * 4 + 3] - (st.z - R[k0 * 4 + 1]) * R[k0 * 4 + 2];
+    let limit = cruise(car.lane);
+    let blockedBy = null;
+    let carLimit = Infinity; // speed allowed by the traffic ahead alone (queueing)
+    let blocker = null, other = null; // the car we're stopping for / the one being looked at
+    // gridlock breakers: in a two-car standoff the lower id goes; after a long wait only a car
+    // going our way (a real queue) holds us up, not one across our path
+    const patient = car.waited < 6;
+    let staticAhead = null; // nearest parked thing in our lane, for edging round it (_sa, reused)
+    const base = baseLat(car.lane);
+    const shifted = Math.abs(car.lat - base) > 0.5;
+    const consider = (ox, oz, or, kind, ovx, ovz, ohx = 0, ohz = 0) => {
+      if ((ox - st.x) ** 2 + (oz - st.z) ** 2 > reachMax * reachMax) return;
+      let k = 0, best = Infinity;
+      for (let i = 0; i < nR; i++) {
+        const d2 = (ox - R[i * 4]) ** 2 + (oz - R[i * 4 + 1]) ** 2;
+        if (d2 < best) { best = d2; k = i; }
+      }
+      const reach = halfW + or + 0.15;
+      if (best > (reach + Math.abs(car.lat) + ROUTE_STEP) ** 2) return;
+      const px = R[k * 4], pz = R[k * 4 + 1], dx = R[k * 4 + 2], dz = R[k * 4 + 3];
+      const rx = ox - px, rz = oz - pz;
+      const along = r0 + k * ROUTE_STEP + rx * dx + rz * dz - car.s;
+      if (along < -halfL || along > range + halfL) return;
+      // left of our line: measured from where we are for things close by, from our planned line further on
+      const side = rx * dz - rz * dx - (along < 8 ? myLat : car.lat);
+      if (Math.abs(side) > reach) return;
+      const gap = along - halfL - or;
+      // parked cars, and people at the edge of the road: pull out round them (below)
+      // (but not round you standing in the middle of the lane: they stop and lean on the horn)
+      const edgeable = kind === 'static' || kind === 'person' || (kind === 'player' && Math.abs(side) > halfW * 0.8);
+      if (edgeable) {
+        if (gap > -halfL && (!staticAhead || gap < staticAhead.gap)) { staticAhead = _sa; _sa.gap = gap; _sa.side = side; _sa.r = or + (kind === 'static' ? 0 : 0.5); _sa.kind = kind; }
+        if (along < 0) return; // alongside: we're already edging past it
+        if (kind !== 'static' && gap < 12) limit = Math.min(limit, 4); // slow past people
+      }
+      const vAlong = ovx * dx + ovz * dz;
+      if (kind === 'traffic' && ohx * dx + ohz * dz < -0.5) kind = 'oncoming';
+      if (kind === 'oncoming') {
+        // a car coming the other way in our path: only matters if we've pulled out, or it's close
+        if (!shifted && gap > 7) return;
+        // neither has pulled out but our paths still cross (a tight bend): one waits, the other creeps
+        // by; a car waiting at a junction's line never holds up traffic coming out of the junction
+        const waitingAtLine = other && other.blockedBy === 'junction';
+        if (!shifted && (!other || car.id < other.id || waitingAtLine)) { limit = Math.min(limit, 2); return; }
+      }
+      if (edgeable && Math.abs(side) > 0.25 && gap > 1.5) return; // we'll edge round it (below)
+      const v = Math.max(0, vAlong) + Math.sqrt(2 * BRAKE * Math.max(0, gap - STOP_GAP));
+      if (other) {
+        if (car.ghost > 0) return;
+        if (other.blocker === car && car.id < other.id) return;
+        if (!patient && ((-Math.sin(other.state.yaw)) * fx + (-Math.cos(other.state.yaw)) * fz) < 0.7) return;
+      }
+      if ((kind === 'traffic' || kind === 'oncoming') && v < carLimit) carLimit = v;
+      if (v < limit) { limit = v; blockedBy = kind === 'oncoming' || kind === 'traffic' ? 'car' : kind; blocker = other; }
+    };
+    for (const o of this.cars) {
+      if (o === car) continue;
+      const dx = o.state.x - st.x, dz = o.state.z - st.z;
+      if (dx * dx + dz * dz > (range + 6) ** 2) continue;
+      const ofx = -Math.sin(o.state.yaw), ofz = -Math.cos(o.state.yaw);
+      // a car is three circles along its length
+      other = o;
+      for (const k of o.T.circles) {
+        consider(o.state.x + ofx * k, o.state.z + ofz * k, o.T.radius, 'traffic', o.state.vx, o.state.vz, ofx, ofz);
+      }
+    }
+    other = null;
+    for (let i = 0; i < obstacles.length; i++) { const o = obstacles[i]; consider(o.x, o.z, o.r, o.kind || 'static', o.vx || 0, o.vz || 0); }
+
+    // --- decide: edge round a parked car (towards the centre line) if there's room
+    if (staticAhead && staticAhead.gap < 14) {
+      const want = car.lat + staticAhead.side - (halfW + staticAhead.r + 0.25) * Math.sign(staticAhead.side || 1);
+      if (Math.abs(want - base) < base * 1.6 + 0.6) {
+        car.latTarget = staticAhead.side >= 0 ? Math.min(car.latTarget, want) : Math.max(car.latTarget, want);
+        car.latHold = 1.2;
+      }
+      else {
+        const v = Math.sqrt(2 * BRAKE * Math.max(0, staticAhead.gap - STOP_GAP));
+        if (v < limit) { limit = v; blockedBy = staticAhead.kind; }
+      }
+    } else if ((car.latHold -= dt) <= 0) car.latTarget = base;
+    car.lat += clamp(car.latTarget - car.lat, -1.4 * dt, 1.4 * dt);
+
+    // bends: slow for the turn coming up
+    const here = laneAt(car.lane, car.s, 0, _p0);
+    const ahead = this.pointAhead(car, car.s + 12, 0, _p1);
+    const bend = Math.acos(clamp(here.dx * ahead.dx + here.dz * ahead.dz, -1, 1));
+    if (bend > 0.35) limit = Math.min(limit, bend > 1.1 ? 4.2 : bend > 0.7 ? 6 : 8.5);
+
+    // junction at the end of this lane
+    const j = car.lane.to;
+    const dEnd = car.lane.len - car.s;
+    // stuck in a queue while holding the box (not in it yet): let someone else have it
+    const holding = car.holds.includes(j);
+    if (holding && dEnd > j.radius && carLimit < 1 && car.waited > 3) this.unhold(car, j);
+    if (j.radius > 0 && !holding && dEnd < j.radius + 10 + car.speed * 1.5) {
+      // only the car at the front of the queue claims the box (a queued car holding it would block the way through)
+      const can = carLimit > 2.5 && this.mayEnter(car, j);
+      if (can) { if (j.holder) this.unhold(j.holder, j); j.holder = car; car.holds.push(j); }
+      else {
+        const stopAt = dEnd - j.radius - halfL; // front bumper at the edge of the box, clear of cars turning out
+        const v = Math.sqrt(2 * BRAKE * Math.max(0, stopAt - 0.5));
+        if (v < limit) { limit = v; blockedBy = 'junction'; }
+      }
+    }
+
+    // last resort for a jam nothing else untangles (lanes that merge right before a junction):
+    // after 10 s stopped, creep on through the other cars for a few seconds
+    if (car.ghost > 0) { car.ghost -= dt; limit = Math.max(limit, Math.min(3, cruise(car.lane))); }
+    else if (car.waited > 10 && car.blockedBy !== 'player' && car.blockedBy !== 'person') { car.ghost = 3; car.waited = 0; }
+
+    // --- speed
+    car.target = limit;
+    const dv = limit - car.speed;
+    car.speed += dv > 0 ? Math.min(dv, ACCEL * dt) : Math.max(dv, -(dv < -6 ? HARD : BRAKE) * dt);
+    if (car.speed < 0.05) car.speed = 0;
+    car.blockedBy = car.speed < 0.3 ? blockedBy : null;
+    car.blocker = limit < 0.5 ? blocker : null;
+    car.waited = car.speed < 0.3 ? car.waited + dt : 0;
+    if (car.waited > 2.2 && car.blockedBy === 'player' && car.honkCd <= 0) {
+      car.honkCd = 3.5 + this.rand() * 2;
+      this.events.push({ type: 'honk', car });
+      if (this.rand() < 0.5) this.events.push({ type: 'shout', car, text: pick(this.rand, ROAD_SHOUTS) });
+    }
+
+    // --- steer: pure pursuit of a point ahead on the lane
+    const look = 2.4 + car.speed * 0.6; // short at low speed, so tight bends aren't cut into the other lane
+    const c = this.pointAhead(car, car.s + look, car.lat, _p2);
+    const want = Math.atan2(-(c.x - st.x), -(c.z - st.z));
+    const maxTurn = (car.speed / 4.5 + 0.4) * dt; // tightest turn about 4.5 m radius
+    st.yaw += clamp(wrap(want - st.yaw), -maxTurn, maxTurn);
+    st.x += -Math.sin(st.yaw) * car.speed * dt;
+    st.z += -Math.cos(st.yaw) * car.speed * dt;
+    st.vx = -Math.sin(st.yaw) * car.speed;
+    st.vz = -Math.cos(st.yaw) * car.speed;
+    st.yawRate = 0;
+    // keep s in step with where the car actually is (it cuts corners a little)
+    const p = laneAt(car.lane, car.s, car.lat, _p3);
+    const err = (st.x - p.x) * p.dx + (st.z - p.z) * p.dz;
+    car.s = Math.max(0, car.s + clamp(err, -0.5, 0.5) * Math.min(1, dt * 4));
+    car.stuck = Math.abs(car.s - s0) < 0.01 && car.speed < 0.05 ? car.stuck + dt : 0;
+  }
+
+  /** May this car go into junction j now? */
+  mayEnter(car, j) {
+    if (car.ghost > 0) return true;
+    if (j.holder && j.holder !== car && j.holder.holds.includes(j) && this.cars.includes(j.holder)) {
+      if (car.waited < IMPATIENT) return false;
+    }
+    // give way to main-road traffic that's about to arrive
+    if (car.lane.rank < j.rank && car.waited < IMPATIENT) {
+      const dEnd = car.lane.len - car.s;
+      if (dEnd > j.radius + car.T.length / 2 + 2.5) return false; // creep up to the line first
+      for (const o of this.cars) {
+        if (o === car || o.mode !== 'drive' || o.lane.to !== j || o.lane.rank < j.rank) continue;
+        const od = o.lane.len - o.s;
+        if (od < GIVE_WAY_LOOK && od > -1 && o.speed > 1) return false;
+      }
+    }
+    return true;
+  }
+
+  /** A point s metres along the car's route (running on into its next lane). */
+  pointAhead(car, s, lat, out) {
+    if (s <= car.lane.len || !car.next) return laneAt(car.lane, Math.min(s, car.lane.len), lat, out);
+    return laneAt(car.next, Math.min(s - car.lane.len, car.next.len), car.next === car.lane.reverse ? lat : baseLatFor(car, lat), out);
+  }
+
+  /* ------------------------------------------------------------------ knocked */
+
+  /**
+   * A shove from outside (the player's car): sets the car's velocity and spin (vehicleSim
+   * convention) and takes it off its line until it has stopped and the driver has recovered.
+   */
+  knock(car, strength) {
+    if (car.mode === 'drive') car.speed = 0;
+    car.mode = 'knocked';
+    car.t = 0;
+    this.release(car);
+    if (car.honkCd <= 0) {
+      car.honkCd = 1.5;
+      this.events.push({ type: 'crash', car, strength });
+    }
+  }
+
+  knocked(car, dt) {
+    const st = car.state;
+    car.t += dt;
+    if (car.mode === 'knocked') {
+      st.x += st.vx * dt;
+      st.z += st.vz * dt;
+      st.yaw += st.yawRate * dt;
+      const v = Math.hypot(st.vx, st.vz);
+      const nv = Math.max(0, v - 5 * dt) * Math.exp(-0.8 * dt);
+      if (v > 1e-6) { st.vx *= nv / v; st.vz *= nv / v; }
+      st.yawRate *= Math.exp(-3 * dt);
+      // walls and posts stop it; other cars are pushed apart by mass (below, and Life.js for parked ones)
+      if (this.collision) collide(st, car.T, this.collision, CAR_IGNORES_CARS);
+      if (nv < 0.25 && Math.abs(st.yawRate) < 0.15) {
+        st.vx = st.vz = st.yawRate = 0;
+        car.mode = 'shaken';
+        car.t = 0;
+        this.events.push({ type: 'honk', car }, { type: 'shout', car, text: pick(this.rand, CRASH_SHOUTS) });
+      }
+    } else if (car.t > 3 + this.rand() * 2) {
+      // back to driving: pick up the lane from the nearest point to where the car ended up
+      car.s = nearestS(car.lane, st.x, st.z);
+      car.speed = 0;
+      car.lat = signedLat(car.lane, car.s, st.x, st.z);
+      car.latTarget = baseLat(car.lane);
+      car.mode = 'drive';
+    }
+  }
+}
+
+/* -------------------------------------------------------------------- helpers */
+
+const ROAD_SHOUTS = ['Get out the road!', 'Move, will you!', 'Are you lost, mate?', 'Pavement\'s over there!'];
+const CRASH_SHOUTS = ['Oi! Watch it!', 'You what?!', 'My car!', 'Learn to drive!', 'I\'m getting your reg!'];
+
+const _sa = { gap: 0, side: 0, r: 0, kind: 'static' };
+const _w0 = { x: 0, z: 0, dx: 0, dz: 0 }, _w1 = { x: 0, z: 0, dx: 0, dz: 0 };
+const _p0 = { x: 0, z: 0, dx: 0, dz: 0 }, _p1 = { ...(_p0) }, _p2 = { ...(_p0) }, _p3 = { ...(_p0) };
+
+export function cruise(lane) {
+  return CRUISE[lane.rank] ?? 5;
+}
+
+/** How far left of the centre line a car drives in this lane (0 on one-way streets). */
+export function baseLat(lane) {
+  if (!lane.reverse) return 0;
+  return Math.min(2.2, lane.edge.road.width / 4);
+}
+
+function baseLatFor(car, lat) {
+  return car.next ? baseLat(car.next) + (lat - baseLat(car.lane)) : lat;
+}
+
+/** Distance along a lane nearest to (x, z) (to 1 m). */
+export function nearestS(lane, x, z) {
+  let best = 0, bestD = Infinity;
+  const p = { x: 0, z: 0, dx: 0, dz: 0 };
+  for (let s = 0; s <= lane.len; s += 1) {
+    laneAt(lane, s, 0, p);
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return best;
+}
+
+function signedLat(lane, s, x, z) {
+  const p = laneAt(lane, s, 0, { x: 0, z: 0, dx: 0, dz: 0 });
+  // left of travel is (dz, -dx)
+  return (x - p.x) * p.dz + (z - p.z) * -p.dx;
+}
+
+export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const pick = (rand, list) => list[Math.floor(rand() * list.length)];
+export { KNOCK_MIN };
