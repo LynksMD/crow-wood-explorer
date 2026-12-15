@@ -71,6 +71,8 @@ export class TextureLibrary {
           .catch(() => {
             console.warn(`[textures] missing ${name}/${m}.jpg — run "npm run fetch-textures"`);
             this.tex[name][m].image = new ImageData(new Uint8ClampedArray(NEUTRAL[m] || NEUTRAL.diff), 1, 1);
+            // the shaders divide the colour map by its average: keep them in step with the fallback
+            if (m === 'diff') this.avg[name].setRGB(1, 1, 1);
           })
           .finally(() => { this.tex[name][m].needsUpdate = true; onProgress(++done / jobs.length); }),
       ),

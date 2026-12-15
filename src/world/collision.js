@@ -142,6 +142,21 @@ export class CollisionWorld {
     return c;
   }
 
+  /** Moves a circle made by addCircle (a pushed wheelie bin), re-filing it when it changes cells. */
+  moveCircle(c, x, z) {
+    const r = c.r, k = this.cell, f = Math.floor;
+    const same = f((c.x - r) / k) === f((x - r) / k) && f((c.x + r) / k) === f((x + r) / k)
+      && f((c.z - r) / k) === f((z - r) / k) && f((c.z + r) / k) === f((z + r) / k);
+    if (!same) {
+      this.forCells(c.x - r, c.z - r, c.x + r, c.z + r, (cx, cz) => {
+        const b = this.bucket(cx, cz, false), i = b ? b.circles.indexOf(c) : -1;
+        if (i >= 0) b.circles.splice(i, 1);
+      });
+      this.forCells(x - r, z - r, x + r, z + r, (cx, cz) => this.bucket(cx, cz, true).circles.push(c));
+    }
+    c.x = x; c.z = z;
+  }
+
   /**
    * Pushes a circle at (x, z) with radius r out of any overlapping walls/circles.
    * Returns the corrected position. ignore: { kind: true } for the kinds of circle (KINDS) the

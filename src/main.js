@@ -412,7 +412,10 @@ async function main() {
       shovePeople();
     }
     follow.update(dt, player, input);
-    life.update(dt); // after the cars and the player have moved (it shunts traffic you ram)
+    // after the cars and the player have moved (it shunts traffic you ram); inside a shop the
+    // street centres on its door
+    vehicles.here = interiors.focus(player.position);
+    life.update(dt, vehicles.here);
     feel.applyCamera(camera); // football hit shake / FOV punch, on top of the camera rig (src/game/feel.js)
 
     // The ball: F kicks it when you're next to it (otherwise F talks to someone nearby).
@@ -490,7 +493,7 @@ async function main() {
         touchBtn('touch-r', 'Road');
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
-        touchBtn('touch-f', onboarding.intro ? 'Next' : play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : '');
+        touchBtn('touch-f', onboarding.intro ? 'Next' : play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : '');
         touchBtn('touch-l', lano && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : cageNear ? 'Once Bounce' : '');
@@ -504,6 +507,7 @@ async function main() {
     world.update(dt, here);
     atmosphere.update(dt, player.position, camera);
 
+        touchBtn('touch-l', ''); // (L does nothing while driving)
     const ll = projection.toLatLon(here.x, here.z);
     hud.updatePosition(ll, player.facing);
     whereTimer -= dt;

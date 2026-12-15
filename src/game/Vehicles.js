@@ -53,6 +53,7 @@ const JACK_SHOUTS = ['Oi! Get off me!', 'That\'s my car!', 'What are you doing?!
 const AMBIENT = 3000;
 const G = 9.81;
 const MAX_KNOCKED_BINS = 30;
+const BIN_COMBO_MS = 4000; // bins hit closer together than this count as one combo ("Bin! ×3")
 const BEST_KEY = 'crowy-best-drift';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
@@ -329,7 +330,8 @@ export class Vehicles {
   }
 
   anyoneNear(v, r) {
-    const list = [this.player.position, ...(this.online?.positions() || [])];
+    // (inside a shop you count as at its door: a car you left outside stays put)
+    const list = [this.here || this.player.position, ...(this.online?.positions() || [])];
     return list.some((q) => Math.hypot(q.x - v.state.x, q.z - v.state.z) < r);
   }
 
@@ -732,8 +734,17 @@ export class Vehicles {
   moveBin(b, x, z) {
     const dx = x - b.x, dz = z - b.z;
     if (Math.abs(dx) + Math.abs(dz) < 1e-6) return;
+    // re-file it in the 8 m bin grid (binsNear) and the collision grid, or a bin pushed a few
+    // metres would drop out of both and become a ghost nothing can hit
+    const G = this.bins.grid, from = `${Math.floor(b.x / 8)},${Math.floor(b.z / 8)}`, to = `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+    if (from !== to) {
+      const old = G.get(from), i = old ? old.indexOf(b) : -1;
+      if (i >= 0) old.splice(i, 1);
+      if (!G.has(to)) G.set(to, []);
+      G.get(to).push(b);
+    }
     b.x = x; b.z = z;
-    b.collider.x = x; b.collider.z = z;
+    if (b.collider) this.world.collision.moveCircle(b.collider, x, z);
     const y = this.world.heightAt(x, z);
     for (const it of this.bins.inst.get(b.id) || []) {
       const e = it.matrix.elements;
@@ -785,6 +796,10 @@ export class Vehicles {
     sfx.crash(Math.min(0.5, sp / 30));
     this.fx.dust(b.x, fly.y - 0.4, b.z, 5, false);
     if (!mine) return;
+    // a combo: bins hit within a few seconds of each other
+    const t = performance.now();
+    if (t - (this.binAt || 0) > BIN_COMBO_MS) this.binsHit = 0;
+    this.binAt = t;
     this.binsHit = (this.binsHit || 0) + 1;
     this.hud.pop(this.binsHit > 1 ? `Bin! ×${this.binsHit}` : 'Bin!', 'good');
   }

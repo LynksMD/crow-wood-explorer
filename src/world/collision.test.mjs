@@ -25,3 +25,13 @@ test('heavier movers pass through the kinds they shove; lighter ones are stopped
   npc.disabled = false;
   assert.equal(moved(0), true);
 });
+
+test('a circle moved across cells (a pushed bin) still blocks where it is, and not where it was', () => {
+  const col = new CollisionWorld();
+  const bin = col.addCircle(1, 1, 0.4);
+  for (let x = 1; x <= 40; x += 0.5) col.moveCircle(bin, x, 1);
+  const hit = col.resolve(40.2, 1, 0.3);
+  assert.ok(Math.hypot(hit.x - 40.2, hit.z - 1) > 0.1, 'blocks at its new spot');
+  const old = col.resolve(1.2, 1, 0.3);
+  assert.ok(Math.hypot(old.x - 1.2, old.z - 1) < 1e-9, 'nothing left behind');
+});

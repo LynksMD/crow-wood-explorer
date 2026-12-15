@@ -34,7 +34,15 @@ export class Games {
       return;
     }
     if (!this.g) return;
-    if (a === 'quit') return this.g.plays(p) ? this.g.remove(p.id, 'quit') : undefined;
+    if (a === 'quit') {
+      // (a finished game is only showing its results: leaving it mustn't start another match)
+      if (this.g.phase === 'over' || !this.g.plays(p)) return;
+      // the host's game watches the cage goals, so the host can't sit cage football out
+      if (this.g.kind === 'cage' && p.id === this.room.hostId) {
+        return this.room.send(p.conn, { t: 'gno', why: 'You keep the score in cage football, so you can\'t sit out. Stop the game to end it.' });
+      }
+      return this.g.remove(p.id, 'quit');
+    }
     this.g.event(p, msg);
   }
 
@@ -85,7 +93,14 @@ export class Games {
   }
 
   removed(p) {
-    if (this.g?.plays(p)) this.g.remove(p.id, 'left');
+    if (this.g && this.g.phase !== 'over' && this.g.plays(p)) this.g.remove(p.id, 'left');
+  }
+
+  /** The ball host changed. Only the host's game watches the cage goals, so cage football can't
+   * go on with a host who isn't playing in it: nobody would ever score. */
+  hostChanged() {
+    const g = this.g;
+    if (g && g.kind === 'cage' && g.phase !== 'over' && !g.ids.includes(this.room.hostId)) g.end('host-left');
   }
 
   /** May this player use map travel now? (A game's own warp always goes through.) */

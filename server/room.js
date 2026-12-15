@@ -209,6 +209,7 @@ export class Room {
     const next = [...this.players.values()].filter((p) => !p.away).sort((a, b) => a.id - b.id)[0];
     this.hostId = next ? next.id : null;
     if (next) this.broadcast({ t: 'host', id: next.id });
+    this.games.hostChanged();
   }
 
   /* ------------------------------------------------------------- messages */

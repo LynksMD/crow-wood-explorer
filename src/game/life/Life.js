@@ -197,16 +197,19 @@ export class Life {
   /* ------------------------------------------------------------------ per frame */
 
   /** After vehicles.update and player.update: the AI, reactions, contacts, then the instances. */
-  update(dt) {
+  update(dt, focus = null) {
     if (!this.enabled) return;
     const t0 = performance.now();
     const p = this.player.position;
     const v = this.vehicles;
     const myCar = v?.driving || null;
     this.camera.getWorldDirection(_fwd);
-    this.spawnAndCull(dt, p);
+    this.spawnAndCull(dt, here);
+    // where the street centres itself: inside a shop that's its door, not the room off the map
+    // (src/game/interiors), so the street carries on as you left it
+    const here = focus || p;
     this.slotTimer -= dt;
-    if (this.slotTimer <= 0) { this.slotTimer = 0.5; this.findNearSlots(p); }
+    if (this.slotTimer <= 0) { this.slotTimer = 0.5; this.findNearSlots(here); }
 
     // the traffic's own solid circles (for you on foot) mustn't shove a knocked car off itself
     for (const c of this.solidCars) c.disabled = true;
