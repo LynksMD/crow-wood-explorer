@@ -18,6 +18,7 @@ import { buildEstate, HardMask } from './estate.js';
 import { buildPark } from './park.js';
 import { SwingGates } from './gates.js';
 import { buildLandmarks } from './landmarks.js';
+import { planHideouts, buildHideouts, hideAreas } from './hideouts.js';
 import { models } from './models.js';
 import { chunkWorld, DistanceCuller } from './chunking.js';
 
@@ -195,6 +196,7 @@ export class World {
       ['Adding local landmarks', () => this.buildLandmarks()],
       ['Laying out gardens, drives and fences', () => this.buildEstate()],
       ['Fitting out the park', () => this.buildPark()],
+      ['Making dens and hiding spots', () => this.buildHideouts()],
       ['Planting trees and hedges', () => this.buildVegetation()],
       ['Placing street furniture', () => this.buildStreetFurniture()],
       ['Building fences and walls', () => this.buildBarriers()],
@@ -301,6 +303,66 @@ export class World {
     for (const g of park.swingGates) this.gates.add(g);
   }
 
+  /**
+   * Hide and seek's dens, log piles and bushes in The Bongs and Crowy (src/world/hideouts.js),
+   * before the trees so none grows through them. Online, every game must agree on them: they
+   * only depend on the map.
+   */
+  buildHideouts() {
+    const avoid = this.features.areas.filter((a) => ['pitch', 'playground', 'parking', 'water', 'plaza'].includes(a.kind));
+    const b = this.bounds;
+    // fences and hedges aren't solid yet (barrierCollision comes later): keep off the ones round the play areas
+    const { bongs, park } = hideAreas(this.features.areas);
+    const box = [bongs, park].filter(Boolean).flatMap((a) => a.rings[0]).reduce((m, [x, z]) => [Math.min(m[0], x), Math.min(m[1], z), Math.max(m[2], x), Math.max(m[3], z)], [Infinity, Infinity, -Infinity, -Infinity]);
+    const segs = [];
+    for (const f of this.features.barriers) {
+      for (let i = 0; i < f.points.length - 1; i++) {
+        const [ax, az] = f.points[i], [bx, bz] = f.points[i + 1];
+        if (Math.max(ax, bx) > box[0] - 20 && Math.min(ax, bx) < box[2] + 20 && Math.max(az, bz) > box[1] - 20 && Math.min(az, bz) < box[3] + 20) segs.push([ax, az, bx, bz]);
+      }
+    }
+    const nearFence = (x, z, d) => segs.some(([ax, az, bx, bz]) => {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(ax + dx * t - x, az + dz * t - z) < d;
+    });
+    // (and off the walls and fences that are solid already: landmarks, the park's own)
+    const nearWall = (x, z, d) => {
+      let hit = false;
+      this.collision.eachSegment(x, z, d + 1, (sg) => { if (!hit && CollisionWorld.closest(sg, x, z).d < d) hit = true; });
+      return hit;
+    };
+    const ok = (x, z, r) => (!b || (x > b.minX + 10 && x < b.maxX - 10 && z > b.minZ + 10 && z < b.maxZ - 10))
+      && !nearFence(x, z, r + 1.5) && !nearWall(x, z, r + 1.5)
+      && !this.roadIndex.isNear(x, z, r + 1.2) && !this.collision.insideBuilding(x, z) && !this.nearBuilding(x, z, r + 1.5)
+      && !this.hardMask.test(x, z) && !this.landmarkMask.test(x, z) && this.collision.isFree(x, z, r)
+      && !avoid.some((a) => pointInPolygon(x, z, a.rings));
+    // the opening faces the nearest path, if there's one close by (and nothing's in the way of it)
+    const doorDir = (x, z) => {
+      let best = null, bd = Infinity;
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2, dx = -Math.sin(a), dz = -Math.cos(a);
+        if (nearFence(x + dx * 3.5, z + dz * 3.5, 1) || this.collision.crossesWall(x, z, x + dx * 4, z + dz * 4)) continue;
+        const n = this.roadIndex.nearest(x + dx * 8, z + dz * 8, 30);
+        if (n && n.distance < bd) { bd = n.distance; best = a; }
+      }
+      return best;
+    };
+    const spots = planHideouts(this.features.areas, { ok, doorDir });
+    const built = buildHideouts(spots, { heightAt: (x, z) => this.heightAt(x, z), uniforms: this.uniforms });
+    this.add(built.meshes);
+    for (const c of built.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h);
+    this.features.trees.push(...built.trees);
+    this.playDefs.push(...built.play);
+    this.hideouts = spots;
+    const main = spots.find((s) => s.main);
+    if (main) this.features.labels.push({ x: main.x, z: main.z, name: main.name, kind: 'den' });
+  }
+
+  /** Near a hiding spot (no trees planted here). */
+  nearHideout(x, z, d = 3) {
+    return !!this.hideouts?.some((s) => Math.abs(s.x - x) < d && Math.abs(s.z - z) < d && Math.hypot(s.x - x, s.z - z) < d);
+  }
+
   buildLandmarks() {
     const lm = buildLandmarks(this.config, { projection: this.projection, collision: this.collision, hardMask: this.hardMask, keepOut: this.landmarkMask, textures: this.textures, atlas: this.atlas, terrain: this.terrain });
     this.add(lm.meshes);
@@ -313,7 +375,7 @@ export class World {
     const trees = [];
     const inBounds = (x, z, pad = 0) =>
       x > this.mapMin.x + pad && x < -this.mapMin.x - pad && z > this.mapMin.z + pad && z < -this.mapMin.z - pad;
-    const blocked = (x, z, margin) => this.roadIndex.isNear(x, z, margin) || this.collision.insideBuilding(x, z) || this.nearBuilding(x, z, 2.5) || this.hardMask.test(x, z);
+    const blocked = (x, z, margin) => this.roadIndex.isNear(x, z, margin) || this.collision.insideBuilding(x, z) || this.nearBuilding(x, z, 2.5) || this.hardMask.test(x, z) || this.nearHideout(x, z);
     const avoidAreas = this.features.areas.filter((a) => ['pitch', 'playground', 'parking', 'water', 'plaza', 'commercial'].includes(a.kind));
     const inAvoid = (x, z) => avoidAreas.some((a) => pointInPolygon(x, z, a.rings));
 

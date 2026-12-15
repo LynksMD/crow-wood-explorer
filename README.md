@@ -86,6 +86,8 @@ The first time you play, the game shows you round instead of listing every key a
 | Use the play equipment (swing, see-saw, roundabout, springer, slide, monkey bars, climbing frames, benches, the skateboard) | `F` next to it (the prompt says what it does); `F` again gets off | **Use** / **Off** button |
 | On it: pump the swing, push the roundabout, lean on the board · jump off, push off, ollie | `W` (and `A`/`D`, `S` to slow down) · `Space` | Joystick · **Jump** / **Push** / **Ollie** button |
 | Ask Lano to come and play (and to go home again) | `L` near Lano | **Lano** / **Bye Lano** button |
+| Hide and seek with Lano (Lano near you, or following you) / stop it | `K` | **Hide & seek** / **Stop hide & seek** button |
+| Hide in a den, log pile or bushes / come out · seeker: look in a hiding spot | `F` at the spot | **Hide** / **Look** button |
 | Go into a shop, the chippy or a pub / buy something at the counter / back out | `F` at the door / at the counter / at the door inside | **Door** / **Buy** button |
 | Break into a parked car or van (jiggle the door; sometimes the alarm goes off) / get in one you've taken before | `F` next to it | **Car** button |
 | Drive: accelerate / brake, then reverse / steer | `W` / `S` / `A` `D` | Joystick |
@@ -146,6 +148,16 @@ Everything in the playgrounds works. Walk up to a piece of equipment and a promp
 
 Online, everyone sees who's on what, and the see-saw and roundabout are shared: push the roundabout and everyone on it goes round.
 
+## Hide and seek
+
+The Bongs and Crow Wood Park have hiding spots: **The Den** (a big stick den with a log seat and a fire ring, in the middle of the wood) plus smaller stick dens, log piles and thick bushes dotted through the wood and the park. Walk up to one and `F` hides you in it; `F` again comes out.
+
+- **With Lano:** press `K` with Lano nearby (or following you) and pick **Hide**, **Seek** or **Random** (`1`/`2`/`3`).
+  - **You hide:** Lano turns round and counts to 30 while you find a spot. Then Lano checks hiding spots one by one, and goes straight for you if they see you in the open (they can't see through walls). Stay hidden for 2½ minutes to win.
+  - **You seek:** your screen goes dark while you count to 15 and Lano hides. Hiding spots rustle when you get near the right one, and Lano shouts every 40 seconds (the toast says roughly which way). Walk up to a spot and `F` looks in it. You have 3 minutes.
+  - You can't leave The Bongs and the park during the game. `K` or `Esc` stops it.
+- **Online:** the lobby host starts it from the lobby box (see [Lobby games](#lobby-games)).
+
 ## Challenges, hidden crows and things to wear
 
 Press `J` (or **★ Challenges**) for the challenge board. There are three **daily** challenges (new at midnight) and three **weekly** ones (new on Monday), built from the records the game already keeps: swing jumps, slide speed, roundabout spins, monkey bars, skateboard air and spins, drifts, Once Bounce, and the crows. Everyone gets the same challenges on the same day. Today's list sits under the minimap. Challenges earn **stars**, and a daily challenge done keeps your **streak** going.
@@ -160,14 +172,15 @@ Menu → **Online**: type a nickname, then **Create lobby**. The game starts and
 
 ### Lobby games
 
-The lobby host (whoever made the lobby) has four buttons in the lobby box. Each one starts a game for everyone in the lobby; the server keeps the score, the turn order and the clock, and checks every tag, checkpoint and goal.
+The lobby host (whoever made the lobby) has five buttons in the lobby box. Each one starts a game for everyone in the lobby; the server keeps the score, the turn order and the clock, and checks every tag, checkpoint and goal.
 
 - **Once Bounce**: the usual rules, player v player in the cage. Two play while the others watch and queue. Winner stays on, and the loser goes to the back of the queue.
 - **Tag**: everyone is put in The Bongs, and one player is "it". Run into someone to tag them; no tag-backs for 3 seconds. You can't leave the wood or use a car until it's over. After 3 minutes, whoever spent the least time as "it" wins.
 - **Car race**: a route between named places on the map (a start, two checkpoints and a finish). Everyone is put in a car on the grid. Go when the lights go green, then drive through the yellow columns in order (the white one is the finish), any way you like. The panel at the top shows the times. One player can race on their own against the clock.
 - **Cage 2v2**: football in the cage, Red v Blue (2v2, 2v1 or 1v1), first to 5 goals or the most after 4 minutes. Everyone goes back to their own half for each kick-off.
+- **Hide and seek**: everyone meets at The Den and one player, picked at random, seeks. The seeker's screen goes dark for 45 seconds while everyone else hides in The Bongs or the park; the seeker has to stay at The Den. Then the seeker has 4 minutes to find people: `F` looks in a hiding spot, and running into someone in the open finds them too. Anyone found joins the seekers. Every 30 seconds the hiders shout, which gives away roughly where they are. The seekers win if everyone's found; anyone still hidden at the end wins.
 
-`B` sits out the game you're in, and the host can stop it from the lobby box. Map travel is off while you're playing. Anyone who joins during Once Bounce joins the queue, and anyone who joins during tag or cage football joins in straight away.
+`B` sits out the game you're in, and the host can stop it from the lobby box. Map travel is off while you're playing. Anyone who joins during Once Bounce joins the queue, anyone who joins during tag or cage football joins in straight away, and anyone who joins during hide and seek becomes a seeker.
 
 Online needs the small lobby server in `server/`:
 

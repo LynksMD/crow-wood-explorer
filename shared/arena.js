@@ -1,4 +1,4 @@
-/** Polygon helpers shared by the tag arena check on the server (server/games.js) and in the game. */
+/** Polygon helpers shared by the tag and hide-and-seek arena checks on the server (server/games.js) and in the game. */
 
 /** Is (x, z) inside the polygon [[x, z]…]? */
 export function pointInPoly(x, z, poly) {
@@ -25,4 +25,9 @@ export function distToPoly(x, z, poly) {
 /** Inside the polygon, or no more than `margin` metres outside it. */
 export function nearPoly(x, z, poly, margin) {
   return pointInPoly(x, z, poly) || distToPoly(x, z, poly) <= margin;
+}
+
+/** Inside (or within `margin` metres of) any of the polygons: hide and seek's play area is The Bongs and Crowy. */
+export function nearAnyPoly(x, z, polys, margin = 0) {
+  return polys.some((poly) => (margin > 0 ? nearPoly(x, z, poly, margin) : pointInPoly(x, z, poly)));
 }
