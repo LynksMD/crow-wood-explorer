@@ -28,9 +28,6 @@ async function launch(tag) {
   page.on('pageerror', (e) => errors.push(`[${tag} pageerror] ${e.message}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
-    // the sound files aren't committed yet (public/audio has only CREDITS.md; built by tools/audio/build.sh):
-    // their 404s are a known gap, not a failure of online play. Any other 404 still fails.
-    if (/\/audio\/[\w-]+\.mp3$/.test(m.location()?.url || '')) return;
     errors.push(`[${tag} console.error] ${m.text()}`);
   });
   await page.evaluateOnNewDocument((q) => {

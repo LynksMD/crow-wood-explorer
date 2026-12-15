@@ -15,8 +15,16 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error' || /\[audio\]/.test(m.text())) errors.push(`[console.${m.type()}] ${m.text()}`); });
 await page.evaluateOnNewDocument(() => { localStorage.setItem('explorer.quality', 'low'); localStorage.setItem('explorer.drs', '0'); localStorage.removeItem('explorer.audio'); });
+// Puppeteer's evaluate counts as a user gesture (and the page keeps that activation), which would
+// unlock audio before the test means to: until the first real key press, read the page over CDP
+// with userGesture off.
+const cdp = await page.createCDPSession();
+const quiet = async (expression) => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: false })).result.value;
 await page.goto(url, { waitUntil: 'load' });
-await page.waitForFunction(() => window.game?.sound && !document.getElementById('btn-freeroam')?.disabled, { timeout: 600000 });
+for (const t0 = Date.now(); !(await quiet("!!(window.game?.sound && !document.getElementById('btn-freeroam')?.disabled)")); ) {
+  if (Date.now() - t0 > 600000) throw new Error('the game never got ready');
+  await new Promise((r) => setTimeout(r, 250));
+}
 
 const ok = [], fail = [], notes = [];
 const check = (name, cond, info = '') => (cond ? ok : fail).push(`${name} ${info}`.trim());
@@ -37,16 +45,18 @@ const meter = async (ms) => {
 };
 
 // 1. Locked until a gesture, then running
-check('silent before any gesture', !(await stats()).running);
+check('silent before any gesture', !(await quiet('window.game.sound.stats().running')));
 await page.mouse.move(640, 300);
-await page.keyboard.press('ShiftLeft'); // a key press unlocks audio (and does nothing in the menu)
+await page.keyboard.press('KeyZ'); // a key press unlocks audio (Z does nothing; a bare Shift isn't a user activation)
 await page.waitForFunction(() => window.game.sound.stats().running, { timeout: 10000 }).catch(() => {});
 check('audio unlocks on a key press', (await stats()).running);
 
 // 2. Samples load; menu music plays while the menu is open
-await page.waitForFunction(() => window.game.sound.stats().loaded.length >= 12, { timeout: 120000 }).catch(() => {});
+// every file src/audio/assets.js lists (sprites + loops)
+const fileCount = await ev(async () => { const a = await import('/src/audio/assets.js'); return Object.keys(a.SPRITES).length + Object.keys(a.LOOPS).length; });
+await page.waitForFunction((n) => window.game.sound.stats().loaded.length >= n, { timeout: 120000 }, fileCount).catch(() => {});
 let s = await stats();
-check('all 13 sound files decoded', s.loaded.length === 13, s.loaded.join(','));
+check(`all ${fileCount} sound files decoded`, s.loaded.length === fileCount, s.loaded.join(','));
 await page.waitForFunction(() => window.game.sound.stats().music === 'on', { timeout: 30000 }).catch(() => {});
 check('menu music on with the menu open', (await stats()).music === 'on');
 await sleep(2000);
@@ -69,18 +79,26 @@ const spots = await ev(async () => {
   const g = window.game, w = g.world;
   const { zoneAt, surfaceAt } = await import('/src/audio/surfaces.js');
   const { pointInPolygon } = await import('/src/world/osm.js');
-  const find = (test, step = 8) => {
+  // the same surface for 5 m all round, whichever way the camera sends the walk
+  const same = (x, z, want) => {
+    for (let r = 1; r <= 5; r++) for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      if (surfaceAt(w, x + Math.cos(a) * r, z + Math.sin(a) * r) !== want) return false;
+    }
+    return true;
+  };
+  const find = (test, want, step = 8) => {
     const b = w.bounds || { minX: -600, maxX: 600, minZ: -600, maxZ: 600 };
     const x0 = b.minX ?? b.min?.x ?? -600, x1 = b.maxX ?? b.max?.x ?? 600, z0 = b.minZ ?? b.min?.y ?? -600, z1 = b.maxZ ?? b.max?.y ?? 600;
     for (let x = x0; x < x1; x += step) for (let z = z0; z < z1; z += step) {
       if (!w.collision.isFree?.(x, z, 0.5)) continue;
-      if (test(x, z)) return { x, z };
+      if (test(x, z) && (!want || same(x, z, want))) return { x, z };
     }
     return null;
   };
-  const wood = find((x, z) => zoneAt(w, x, z).woods > 0.8 && w.features.areas.some((a) => a.kind === 'wood' && pointInPolygon(x, z, a.rings)));
-  const road = find((x, z) => zoneAt(w, x, z).traffic > 0.9 && surfaceAt(w, x, z) === 'hard');
-  const open = find((x, z) => { const v = zoneAt(w, x, z); return v.open > 0.85 && v.traffic < 0.3 && surfaceAt(w, x, z) === 'grass'; });
+  const wood = find((x, z) => zoneAt(w, x, z).woods > 0.8 && w.features.areas.some((a) => a.kind === 'wood' && pointInPolygon(x, z, a.rings)), 'soft');
+  const road = find((x, z) => zoneAt(w, x, z).traffic > 0.9, 'hard', 4);
+  const open = find((x, z) => { const v = zoneAt(w, x, z); return v.open > 0.85 && v.traffic < 0.3; }, 'grass');
   return { wood, road, open };
 });
 notes.push(`spots: ${JSON.stringify(spots)}`);
@@ -90,7 +108,7 @@ const visit = async (name, spot) => {
   await ev((p) => window.game.player.teleport(p.x, p.z, 0), spot);
   await sleep(1800); // the beds glide (1.2 s time constant)
   const before = (await stats()).steps.count;
-  await hold('KeyW', 2200);
+  await hold('KeyW', 1400); // ~4 m: stays on the spot's surface (see find)
   const after = await stats();
   const lv = await meter(1500);
   notes.push(`${name}: steps ${after.steps.count - before} on ${after.steps.last}, mix ${JSON.stringify(after.mix && Object.fromEntries(Object.entries(after.mix).filter(([k]) => k !== 'zone').map(([k, v]) => [k, Array.isArray(v) ? v : Math.round(v * 100) / 100])))}, level ${JSON.stringify(lv)}`);
