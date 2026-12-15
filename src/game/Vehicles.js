@@ -158,7 +158,7 @@ export class Vehicles {
     if (!v.slot.ambient) this.setParked(v.slot, true); // (a carjacked one just goes)
   }
 
-  /** True if nothing else (another live car) is sitting where v was parked, so it can go back. */
+  /** True if nothing else (another live car, or traffic) is sitting where v was parked, so it can go back. */
   slotClear(v) {
     if (v.slot.ambient) return true;
     const home = slotPose(v.slot), T = slotType(v.slot);
@@ -167,6 +167,11 @@ export class Vehicles {
       const dx = o.state.x - home.x, dz = o.state.z - home.z;
       if (dx * dx + dz * dz > 64) continue;
       if (boxOverlap(home, T, o.state, o.type, _ov)) return false;
+    }
+    // nor a passing traffic car (a slot parked in the road)
+    for (const c of this.ambient?.trafficCars || []) {
+      const dx = c.state.x - home.x, dz = c.state.z - home.z;
+      if (dx * dx + dz * dz < 64 && boxOverlap(home, T, c.state, c.T, _ov)) return false;
     }
     return true;
   }
@@ -684,10 +689,12 @@ export class Vehicles {
   /**
    * Some other car (knocked-about traffic: src/game/life) against the parked and loose cars:
    * pushed apart by mass, a parked one woken up and shoved. Returns the hardest hit (m/s).
+   * wake: false leaves parked cars be (traffic driving past only brushes them); mine: false
+   * leaves out the car I'm driving (Life.ramTraffic has already done that contact).
    */
-  shoveFrom(s, T, mass) {
+  shoveFrom(s, T, mass, { wake = true, mine = true } = {}) {
     let hardest = 0;
-    for (const slot of this.slots) {
+    if (wake) for (const slot of this.slots) {
       if (this.live.has(slot.id)) continue;
       const dx = slot.x - s.x, dz = slot.z - s.z;
       if (dx * dx + dz * dz > 49 || !boxOverlap(s, T, slotPose(slot), slotType(slot), _ov)) continue;
@@ -696,6 +703,7 @@ export class Vehicles {
     const now = performance.now() / 1000;
     for (const o of this.live.values()) {
       if (o.driver !== null && o.driver !== 'me') continue; // someone else's: their game moves it
+      if (!mine && o === this.driving) continue;
       const dx = o.state.x - s.x, dz = o.state.z - s.z;
       if (dx * dx + dz * dz > 49) continue;
       const hit = carContact(s, T, mass, o.state, o.type, MASS[o.type.label]);

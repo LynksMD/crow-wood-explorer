@@ -203,6 +203,25 @@ test('traffic: a car that has given up waiting still stops at another car\'s bod
   assert.ok(back.ghost !== 0 || back.waited > 0, 'it did try to creep on');
 });
 
+test('traffic: a stopped car doesn\'t turn on the spot (its corners would swing into parked cars)', () => {
+  const net = plus();
+  const sim = new TrafficSim(net, { rand: seeded(6) });
+  const lane = laneOf(net, 1, 5);
+  const lead = sim.spawn(lane, 40, { speed: 0 });
+  const back = sim.spawn(lane, 35.5, { speed: 0 }); // 0.4 m between the bumpers: it can't pull up any closer
+  lead.mode = 'shaken'; lead.t = -1e9; // the lead car isn't going anywhere
+  back.state.yaw += 0.3; // knocked a little off its line
+  const yaw0 = back.state.yaw;
+  let stoppedFrames = 0;
+  for (let i = 0; i < 30 * 4; i++) {
+    sim.step(DT);
+    if (back.speed !== 0) continue;
+    stoppedFrames++;
+    assert.ok(Math.abs(back.state.yaw - yaw0) < 1e-9, `turned ${(back.state.yaw - yaw0).toFixed(3)} rad while stopped at step ${i}`);
+  }
+  assert.ok(stoppedFrames > 60, `it was stopped for ${stoppedFrames} frames`);
+});
+
 /* ------------------------------------------------------------------ walkers */
 
 const pavement = () => ({ left: 1.8, right: 1.8, verge: 0 });

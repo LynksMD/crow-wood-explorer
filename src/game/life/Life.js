@@ -7,7 +7,7 @@ import { Crowd, personGeometry, dogGeometry, crowGeometry } from './meshes.js';
 import { carModel } from '../../world/estate.js';
 import { sidewalks } from '../../world/roads.js';
 import { pointInRing } from '../../world/osm.js';
-import { VEHICLE_TYPES, carContact } from '../vehicleSim.js';
+import { VEHICLE_TYPES, carContact, boxOverlap } from '../vehicleSim.js';
 import { PERSON_SHOVES } from '../../world/collision.js';
 import { sfx } from '../sfx.js';
 
@@ -37,6 +37,7 @@ const COUNTS = {
 const MAX = { walkers: 18, dogs: 6, cars: 9, vans: 3, crows: 60 };
 const SPAWN = { walkers: [40, 125], cars: [70, 165] };
 const DESPAWN = { walkers: 150, cars: 195 };
+const SLOT_RANGE = DESPAWN.cars + 5; // m: parked cars the traffic is told about (it can't drive through them)
 const SHOUT_TIME = 2.8;
 const CHAR_KNOCK = 2.5; // m/s (≈ 6 mph): a car going faster than this knocks a character over
 const CHAR_HIT_SHOUTS = ['Ow! Watch where you\'re driving!', 'You\'ve run me over!', 'Oof! My back!', 'Are you blind?!'];
@@ -56,6 +57,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 const _v = new THREE.Vector3(), _s = new THREE.Vector3(), _fwd = new THREE.Vector3(), _snd = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const _hit = { x: 0, z: 0, nx: 0, nz: 0 };
+const _pose = { x: 0, z: 0, yaw: 0 };
 /** A positional sound at (x, y, z), if the sound pass's sfx.at() is there. */
 const at = (x, y, z) => { _snd.set(x, y, z); return sfx.at?.(_snd); };
 
@@ -87,7 +89,9 @@ export class Life {
     this.solidWalkers = Array.from({ length: 6 }, () => Object.assign(world.collision.addDynamicCircle(0, 0, 0.32, { kind: 'npc' }), { disabled: true }));
     this.solidCars = Array.from({ length: 9 }, () => Object.assign(world.collision.addDynamicCircle(0, 0, 0.95, { kind: 'car' }), { disabled: true }));
     this.obstacles = [];
-    this.obPool = Array.from({ length: 320 }, () => ({ x: 0, z: 0, r: 0, vx: 0, vz: 0, kind: 'static' }));
+    this.bodies = []; // the same parked and loose cars as boxes { x, z, yaw, T } (traffic never drives into one)
+    this.bodyPool = Array.from({ length: 400 }, () => ({ x: 0, z: 0, yaw: 0, T: null }));
+    this.obPool = Array.from({ length: 900 }, () => ({ x: 0, z: 0, r: 0, vx: 0, vz: 0, kind: 'static' }));
     this.movingCars = [];
     this.mcPool = Array.from({ length: 24 }, () => ({ x: 0, z: 0, vx: 0, vz: 0, r: 1.2, reckless: false }));
     this.threats = [];
@@ -211,21 +215,27 @@ export class Life {
     const v = this.vehicles;
     const myCar = v?.driving || null;
     this.camera.getWorldDirection(_fwd);
-    this.spawnAndCull(dt, here);
     this.slotTimer -= dt;
     if (this.slotTimer <= 0) { this.slotTimer = 0.5; this.findNearSlots(here); }
+    this.spawnAndCull(dt, here);
 
     // the traffic's own solid circles (for you on foot) mustn't shove a knocked car off itself
     for (const c of this.solidCars) c.disabled = true;
     // what the traffic has to avoid
     this.gatherObstacles(p, myCar);
-    this.traffic.step(dt, { obstacles: this.obstacles });
+    this.traffic.step(dt, { obstacles: this.obstacles, bodies: this.bodies });
     if (myCar) this.ramTraffic(myCar);
     // cars against the characters: knocked flat when it's going, nudged aside when it's creeping
     this.carsVsCharacters(myCar);
-    // knocked-about traffic shoves parked and loose cars (by mass) and knocks bins over
+    // knocked-about traffic shoves parked and loose cars (by mass) and knocks bins over; any other
+    // traffic and a loose car (one you've shoved, or left rolling) push each other apart too
     for (const car of this.traffic.cars) {
-      if (car.mode !== 'knocked') continue;
+      if (car.mode === 'jacked') continue;
+      if (car.mode !== 'knocked') {
+        const hit = this.vehicles?.shoveFrom?.(car.state, car.T, car.mass, { wake: false, mine: false }) || 0;
+        if (hit > KNOCK_MIN) this.traffic.knock(car, Math.min(1, hit / 18));
+        continue;
+      }
       this.vehicles?.shoveFrom?.(car.state, car.T, car.mass);
       this.vehicles?.knockBinsBy?.(car.state, car.T);
     }
@@ -363,8 +373,23 @@ export class Life {
     const color = van ? (this.rand() < 0.7 ? '#f1f1ee' : CAR_COLOURS[Math.floor(this.rand() * CAR_COLOURS.length)]) : CAR_COLOURS[Math.floor(this.rand() * CAR_COLOURS.length)];
     const car = this.traffic.spawn(lane, s, { van, color });
     car.slot = slot;
+    if (this.spotTaken(car)) { this.removeCar(car); return; } // (fleet slot still unpainted: just handed back)
     fleet.body.setColorAt(slot, _c.set(color));
     fleet.body.instanceColor.needsUpdate = true;
+  }
+
+  /** Would a traffic car here sit inside a parked or loose car (or another bit of traffic)? */
+  spotTaken(car) {
+    const st = car.state, V = this.vehicles;
+    const near = (x, z) => Math.abs(x - st.x) < 7 && Math.abs(z - st.z) < 7;
+    for (const s of V?.slots || []) {
+      if (!near(s.x, s.z) || V.live.has(s.id)) continue;
+      _pose.x = s.x; _pose.z = s.z; _pose.yaw = s.rot;
+      if (boxOverlap(st, car.T, _pose, VEHICLE_TYPES[s.van ? 'van' : 'car'])) return true;
+    }
+    for (const o of V?.live?.values() || []) if (near(o.state.x, o.state.z) && boxOverlap(st, car.T, o.state, o.type)) return true;
+    for (const o of this.traffic.cars) if (o !== car && near(o.state.x, o.state.z) && boxOverlap(st, car.T, o.state, o.T)) return true;
+    return false;
   }
 
   removeCar(car) {
@@ -439,7 +464,7 @@ export class Life {
   findNearSlots(p) {
     this.nearSlots.length = 0;
     for (const s of this.vehicles?.slots || []) {
-      if (Math.abs(s.x - p.x) < 140 && Math.abs(s.z - p.z) < 140 && !this.vehicles.live.has(s.id)) this.nearSlots.push(s);
+      if (Math.abs(s.x - p.x) < SLOT_RANGE && Math.abs(s.z - p.z) < SLOT_RANGE && !this.vehicles.live.has(s.id)) this.nearSlots.push(s);
     }
   }
 
@@ -452,6 +477,7 @@ export class Life {
 
   gatherObstacles(p, myCar) {
     this.obstacles.length = 0;
+    this.bodies.length = 0;
     const circles = this.circles;
     for (const w of this.walkers.walkers) {
       if (Math.abs(w.x - p.x) > 120 || Math.abs(w.z - p.z) > 120) continue;
@@ -490,8 +516,10 @@ export class Life {
     return out;
   }
 
-  /** A car's three body circles as traffic obstacles. */
+  /** A car's three body circles as traffic obstacles (and its box, for the traffic's hard stop). */
   circles = (x, z, yaw, T, kind, vx = 0, vz = 0) => {
+    const b = this.bodyPool[this.bodies.length];
+    if (b) { b.x = x; b.z = z; b.yaw = yaw; b.T = T; this.bodies.push(b); }
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     for (const k of T.circles) this.ob(x + fx * k, z + fz * k, T.radius, kind, vx, vz);
   };
