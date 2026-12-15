@@ -4,7 +4,7 @@
  *
  * client → server
  *   hello  { name, character, token?, create, clk? } join (create: make the lobby if it's empty; clk: the time on my
- *                                                     park clock, which a new lobby starts from)
+ *                                                     park clock in minutes since Monday 00:00, which a new lobby starts from)
  *   st     { p:[x,y,z], f, s, m?, v? }               my position, facing, speed, mode ('car' + v: the car's id while driving)
  *   car    { i, p:[x,y,z], r, u?:[vx,vz], k? }       I left car i here, facing r (u: still rolling; sent again when it stops; k:1 still locked: a parked car I shunted)
  *   tp     { p:[x,y,z] }                             I travelled (map click); rate-limited
@@ -16,10 +16,11 @@
  *   play   { id, s:[n…] }                            shared play-equipment state ('seesaw:0' tilt, 'roundabout:1' spin)
  *   (st also carries r?, ra?: what I'm on, e.g. r 'swing:2/1' (item/seat), 'p:Hang' (a pose), 'skate'; ra its angles)
  *   save   { progress, equipped }                    my saved progress (kept between sessions)
- *   clk    { m }                                     host only: set the lobby's clock to m minutes after midnight (waiting till dark / morning)
+ *   clk    { m }                                     host only: set the lobby's clock to m minutes after Monday 00:00 (waiting till dark / morning)
  *   kp     { p:[x,z], f, h, s, g, v?, c?, u? }       host only, ≤ 10/s: the park keeper (src/game/DayNight.js): where he is, facing f,
  *                                                     torch heading h, state s (KEEPER_STATES index), g gates locked (bits),
- *                                                     v [x,z,r] his van while it's out, c the id he's chasing, u [[id, suspicion 0…1]…]
+ *                                                     v [x,z,r] his van while it's out, c the id he's chasing, u [[id, suspicion 0…1]…],
+ *                                                     l [n, line]: the last thing he said (KEEPER_LINES index; n counts up), w seconds into his prayers
  *   kc     { id }                                    host only: the keeper caught player id (they must be near him)
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
@@ -45,16 +46,22 @@ export const MODE_SPEED = { walk: 13, car: 40 };
 // positions inside one are east of this line, and you leave one close to where you went in.
 export const ROOM_MIN_X = 575;
 
-// The park's clock (src/game/DayNight.js): an hour goes by every 10 real minutes, from 5 pm. A lobby
-// keeps one clock for everyone (the server's), so day and night come at the same time for all.
+// The park's clock (src/game/DayNight.js): an hour goes by every 10 real minutes, from 5 pm. It
+// counts minutes through the week (0 = Monday 00:00), so everyone also agrees which day it is. A
+// lobby keeps one clock for everyone (the server's), so day and night come at the same time for all.
 export const CLOCK_SPEED = 6; // game seconds per real second
-export const CLOCK_START = 17 * 60; // minutes after midnight
-/** Minutes after midnight on a clock that read `m` at time `at` (ms), now (ms). */
+export const CLOCK_START = 17 * 60; // minutes after Monday 00:00 (a lobby whose creator sent no time)
+export const WEEK = 7 * 1440;
+/** Minutes since Monday 00:00 on a clock that read `m` at time `at` (ms), now (ms). */
 export function clockNow({ m, at }, now) {
-  return ((m + ((now - at) / 1000) * CLOCK_SPEED / 60) % 1440 + 1440) % 1440;
+  return ((m + ((now - at) / 1000) * CLOCK_SPEED / 60) % WEEK + WEEK) % WEEK;
 }
-/** What the park keeper is doing (kp.s). */
-export const KEEPER_STATES = ['off', 'van', 'walk', 'lock', 'look', 'patrol', 'investigate', 'chase'];
+/**
+ * What the park keeper is doing (kp.s): van = driving in, pray = at his prayers on the pitch,
+ * leave = walking back to his van in the morning, away = driving off.
+ */
+export const KEEPER_STATES = ['off', 'van', 'walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave', 'away'];
+export const KEEPER_LINES_MAX = 64; // his lines (src/game/DayNight.js SAY) are sent by number
 export const KEEPER_REACH = 6; // metres: a catch counts this close to where the host last said he was (lag slack)
 export const ROOM_EXIT_RANGE = 30;
 

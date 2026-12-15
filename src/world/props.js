@@ -103,7 +103,7 @@ const builders = {
     tube(b, [0, 5.98, -0.55], [0, 6.02, -0.95], 0.032, GALV, 6);
     b.set(0.45, 0.4);
     addBox(b, 0, 5.96, -1.18, 0.26, 0.09, 0.62, 0, C('#5d6266'));
-    b.set(0.15, 0, 5);
+    b.set(0.15, 0, 6); // (6: a street lamp's lantern, lit at night: lampLight)
     addBox(b, 0, 5.945, -1.16, 0.2, 0.016, 0.46, 0, C('#fbf6e6'));
   },
   park_lamp(b) {
@@ -113,7 +113,7 @@ const builders = {
     tube(b, [0, 4.95, 0], [0, 5.05, -0.32], 0.03, C('#1c1e1f'), 6);
     b.set(0.4, 0.3);
     addBox(b, 0, 4.98, -0.5, 0.2, 0.09, 0.42, 0, C('#2b2e30'));
-    b.set(0.15, 0, 5);
+    b.set(0.15, 0, 6);
     addBox(b, 0, 4.965, -0.5, 0.15, 0.016, 0.32, 0, C('#fbf6e6'));
   },
   bench(b) {
@@ -305,10 +305,17 @@ export const PROP_RADIUS = {
 const MODEL_PROPS = { bench: 'park_bench', bin: 'litter_bin' };
 export const PROP_KINDS = [...Object.keys(builders), 'info_board', 'noticeboard'];
 
+/**
+ * How lit the street lamps are, 0 (day) … 1 (night): set by the day/night clock
+ * (src/game/DayNight.js), shared by every prop material.
+ */
+export const lampLight = { value: 0 };
+
 export function propMaterial(uniforms) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uLamps = lampLight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aRM; varying vec3 vRM; varying float vPhase;')
       .replace(
@@ -323,7 +330,7 @@ export function propMaterial(uniforms) {
         vPhase = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vRM; varying float vPhase;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uLamps; varying vec3 vRM; varying float vPhase;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;')
       .replace(
@@ -340,13 +347,15 @@ export function propMaterial(uniforms) {
           if (code < 4.5) {
             totalEmissiveRadiance += diffuseColor.rgb * on * 2.6;
             diffuseColor.rgb *= mix(0.1, 1.0, on);
+          } else if (code > 5.5) {
+            totalEmissiveRadiance += diffuseColor.rgb * mix(0.12, 4.0, uLamps); // a street lamp: on at night
           } else {
             totalEmissiveRadiance += diffuseColor.rgb * 0.12;
           }
         }`,
       );
   };
-  mat.customProgramCacheKey = () => 'props-v2';
+  mat.customProgramCacheKey = () => 'props-v3';
   return mat;
 }
 

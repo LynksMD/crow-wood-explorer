@@ -78,9 +78,11 @@ export class CollisionWorld {
    * A thin wall (fence, railing, garden wall) the player can't walk through.
    * h: height in metres (the ball can fly over lower ones); vault: low enough to climb over.
    */
-  addSegment(ax, az, bx, bz, { h = 2.5, vault = false, y0 = 0 } = {}) {
+  addSegment(ax, az, bx, bz, { h = 2.5, vault = false, y0 = 0, kind = null } = {}) {
     if (Math.hypot(bx - ax, bz - az) < 1e-4) return null;
-    const seg = { ax, az, bx, bz, h, vault, y0, off: false }; // y0 > 0: starts overhead (only stops the ball); off: an open gate
+    // y0 > 0: starts overhead (only stops the ball); off: an open gate; kind: what it is, where known
+    // ('railing', 'mesh', 'hedge', 'wall', 'gate'…: FenceKit's types)
+    const seg = { ax, az, bx, bz, h, vault, y0, off: false, kind };
     this.forCells(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), (cx, cz) => this.bucket(cx, cz, true).segs.push(seg));
     return seg;
   }

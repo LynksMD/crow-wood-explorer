@@ -99,7 +99,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Graphics quality (High / Medium / Low) | `G` or the **Graphics** button | **Graphics** button |
 | FPS and performance readout | `` ` `` (backquote), or add `?fps` to the address | – |
 | Challenge board (challenges, hidden crows, wardrobe, friends' records) | `J` or **★ Challenges** | **★ Challenges** button, or tap the Today list |
-| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the park keeper locks the gates and searches the park with a torch, so hide till morning. In an online lobby everyone shares one clock and one keeper, and only the host can wait | `K` or **☾ Wait till dark** | **☾ Wait till dark** button |
+| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the street lamps come on, the park keeper drives in along the roads with his headlights on, locks the gates and searches the park with a torch, so hide till morning (the big bushes round the edge of the park are good for it). Owls call, and you can hear his footsteps, keys and what he says. On Friday nights the keeper is Yusuf, who prays Isha on a mat on the football pitch before he searches. At daybreak he unlocks and drives off. In an online lobby everyone shares one clock (and day of the week), one keeper and his lines, and only the host can wait | `K` or **☾ Wait till dark** | **☾ Wait till dark** button |
 | Help | `H` | `?` button |
 | Close the map or help, end a match, or open the main menu | `Esc` or the **Menu** button | **Menu** button |
 
@@ -485,7 +485,10 @@ src/game/Ball.js            The football: bounces, walls, posts and nets, dribbl
 src/game/Football.js        Kicking, the cage, Once Bounce (camera, court, keepy-uppy timing, rings) and Lano's play
 src/game/onceBounceRules.js Once Bounce rules and scoring (no three.js; tested by npm test)
 src/game/DayNight.js        Day and night: the clock, sun and light; at dark the park keeper's van, locking the gates, his torch search
-src/game/dayNightRules.js   The clock, where the sun is, what the keeper's torch sees, suspicion, path finding (no three.js; tested by npm test)
+src/game/dayNightRules.js   The week clock, where the sun is, what the keeper's torch sees, suspicion, hiding in bushes, the qibla and prayer timeline, the van's road route (no three.js; tested by npm test)
+src/game/keeperVoice.js     The keeper's spoken lines (the browser's own speech voice, quieter the further away he is)
+src/world/bushes.js         Bushes round the edge of the park: where they go (never in front of gates or fences), which you can hide in
+src/world/lampGlow.js       The pools of light under the street and park lamps at night
 src/game/sfx.js             Little synthesised sound effects (Once Bounce, engine, horn, alarm, crashes)
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online

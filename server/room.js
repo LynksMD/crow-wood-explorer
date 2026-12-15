@@ -2,7 +2,7 @@ import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED,
   cleanName, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
-  CLOCK_START, clockNow, KEEPER_STATES, KEEPER_REACH,
+  CLOCK_START, WEEK, clockNow, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
@@ -178,7 +178,7 @@ export class Room {
     if (this.players.size === 0) {
       // a new lobby: its clock starts from the time the creator's park was at
       const m = Number(msg.clk);
-      this.clock = { m: Number.isFinite(m) && m >= 0 && m < 1440 ? m : CLOCK_START, at: this.now() };
+      this.clock = { m: Number.isFinite(m) && m >= 0 && m < WEEK ? m : CLOCK_START, at: this.now() };
       this.keeper = null;
     }
     this.players.set(p.id, p);
@@ -388,7 +388,7 @@ export class Room {
   onClock(p, msg) {
     if (p.id !== this.hostId) return;
     const m = Number(msg.m), t = this.now();
-    if (!Number.isFinite(m) || m < 0 || m >= 1440 || t - (p.clockAt || 0) < 1000) return;
+    if (!Number.isFinite(m) || m < 0 || m >= WEEK || t - (p.clockAt || 0) < 1000) return;
     p.clockAt = t;
     this.clock = { m, at: t };
     this.broadcast({ t: 'clk', m: Math.round(m * 100) / 100 }, p.id);
@@ -415,6 +415,10 @@ export class Room {
         .map(([id, sus]) => [id, Math.round(Math.max(0, Math.min(1, +sus)) * 100) / 100]);
       if (u.length) k.u = u;
     }
+    // the last thing he said (each game shows and speaks it), and how far into his prayers he is
+    if (Array.isArray(msg.l) && Number.isInteger(msg.l[0]) && msg.l[0] >= 0 && msg.l[0] < 1e7 && Number.isInteger(msg.l[1]) && msg.l[1] >= 0 && msg.l[1] < KEEPER_LINES_MAX) k.l = [msg.l[0], msg.l[1]];
+    const w = num(msg.w, 900);
+    if (w !== null && w >= 0) k.w = w;
     p.keeperAt = t;
     this.keeper = k;
     this.keeperAt = t;

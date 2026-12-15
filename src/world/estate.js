@@ -196,7 +196,7 @@ export class FenceKit {
     const vault = canClimb(type, H);
     const pieces = this.pieces(ax, az, bx, bz, 1.2, clearance);
     for (const [x0, z0, x1, z1] of pieces) {
-      if (collide) this.collision.addSegment(x0, z0, x1, z1, { h: H, vault });
+      if (collide) this.collision.addSegment(x0, z0, x1, z1, { h: H, vault, kind: type });
       if (!draw) continue;
       if (type === 'hedge') this.hedges.push({ kind: 'hedge', points: [[x0, z0], [x1, z1]], h: h || 1.1, collided: collide });
       else if (type === 'wall') this.wall(x0, z0, x1, z1, h || 0.6, false, tint);

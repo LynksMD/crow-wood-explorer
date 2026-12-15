@@ -102,7 +102,7 @@ export class Online {
     if (this.net) this.leave(true);
     try { localStorage.setItem(NAME_KEY, name); } catch { /* ignore */ }
     this.code = code;
-    const net = new NetClient({ url: lobbyUrl(code), hello: { name, character: this.getCharacterId(), token: this.token, create, clk: this.dayNight?.running ? this.dayNight.minutes : undefined } });
+    const net = new NetClient({ url: lobbyUrl(code), hello: { name, character: this.getCharacterId(), token: this.token, create, clk: this.dayNight?.running ? this.dayNight.week : undefined } });
     this.net = net;
     net.on('status', ({ state, why }) => {
       this.setBadge(state);

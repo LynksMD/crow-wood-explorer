@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   CLOCK, NIGHT, clockAt, formatClock, sunPosition, sunAtClock, darknessAt, minutesUntil,
   facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
+  WEEK, dayOf, eveningOf, formatWeek, weekStart, keeperFor, qiblaBearing, prayerTimeline, prayerAt, PRAYER_TIME, PRAYER_POSES,
+  bushAt, hiddenInBush, offsetPath, pathLengths, pointAlong, vanSpeed,
 } from './dayNightRules.js';
 import { CollisionWorld } from '../world/collision.js';
 import { Network } from './life/network.js';
@@ -98,4 +100,68 @@ test('the keeper finds the way round along the paths', () => {
   assert.deepEqual(route(nearestNode(net, 0, 100), nearestNode(net, 100, 0)).length, 3);
   assert.equal(route(a, nearestNode(net, 510, 500)), null, 'cut off');
   assert.equal(nearestNode(net, 2, 1, (n) => n.id !== 1).id !== 1, true);
+});
+
+test('the clock runs through the week, and Yusuf has the Friday night shift', () => {
+  const fri = 4 * 1440;
+  assert.equal(dayOf(0), 0);
+  assert.equal(dayOf(fri + 21 * 60), 4);
+  assert.equal(dayOf(WEEK + 5), 0, 'Sunday night rolls over to Monday');
+  assert.equal(formatWeek(fri + 21 * 60 + 5), 'Fri 21:05');
+  assert.equal(eveningOf(fri + 21 * 60), 4, 'Friday evening');
+  assert.equal(eveningOf(fri + 1440 + 3 * 60), 4, '3 am on Saturday is still Friday night');
+  assert.equal(keeperFor(fri + 21 * 60), 1);
+  assert.equal(keeperFor(fri + 1440 + 4 * 60), 1, 'he stays till morning');
+  assert.equal(keeperFor(fri - 1440 + 21 * 60), 0, 'Thursday night: the usual keeper');
+  assert.equal(keeperFor(fri + 1440 + 21 * 60), 0, 'Saturday night: the usual keeper');
+  assert.equal(weekStart(new Date(2026, 4, 22), 17 * 60), fri + 17 * 60, '22 May 2026 is a Friday');
+  assert.equal(weekStart(new Date(2026, 4, 24), 0), 6 * 1440, 'Sunday');
+});
+
+test('he faces Mecca to pray', () => {
+  assert.ok(Math.abs(qiblaBearing(51.5074, -0.1278) - 119) < 0.6, 'from London, about 119°');
+  const w = qiblaBearing();
+  assert.ok(w > 115 && w < 125, `from Widnes, south-east (${w.toFixed(1)}°)`);
+});
+
+test('the night prayer: four units, then the mat is rolled up', () => {
+  const t = prayerTimeline();
+  assert.equal(t.filter((s) => s.pose === 'ruku').length, 4, 'a bow in each unit');
+  assert.equal(t.filter((s) => s.pose === 'sujud').length, 8, 'two prostrations in each');
+  assert.equal(t.filter((s) => s.stage === 'tashahhud').length, 2, 'sitting after the second and the fourth');
+  assert.ok(PRAYER_TIME > 70 && PRAYER_TIME < 150, `about a minute and a half (${PRAYER_TIME} s)`);
+  assert.equal(prayerAt(0).mat, 0, 'the mat starts rolled up');
+  assert.equal(prayerAt(30).mat, 1);
+  const bow = t.find((s) => s.pose === 'ruku');
+  assert.ok(Math.abs(prayerAt(bow.t0 + 2).pose.a - PRAYER_POSES.ruku.a) < 1e-9, 'bowing once the move is done');
+  const mid = prayerAt(bow.t0 + 0.4).pose.a;
+  assert.ok(mid < 0 && mid > PRAYER_POSES.ruku.a, 'and part way while bowing');
+  assert.ok(prayerAt(PRAYER_TIME - 0.1).mat < 0.05, 'rolled up at the end');
+  assert.ok(prayerAt(PRAYER_TIME + 1).done);
+});
+
+test('hiding in a bush: out of sight unless he is right on top of you', () => {
+  const bushes = [{ x: 0, z: 0, r: 1.5, h: 1.8, hide: true }, { x: 10, z: 0, r: 1.2, h: 1.0, hide: false }];
+  assert.ok(bushAt(bushes, 0.5, 0));
+  assert.equal(bushAt(bushes, 10, 0), null, 'not one you can get into');
+  assert.equal(bushAt(bushes, 3, 0), null);
+  assert.ok(hiddenInBush(bushes, 0.3, 0, 8, 0));
+  assert.ok(!hiddenInBush(bushes, 0.3, 0, 1.5, 0), 'he hears the leaves');
+  const empty = new CollisionWorld();
+  assert.ok(sightBlocked(empty, -6, 0, 6, 0, NIGHT.SIGHT_MIN_H, bushes), 'a tall bush blocks his view across it');
+  assert.ok(!sightBlocked(empty, -6, 3, 6, 3, NIGHT.SIGHT_MIN_H, bushes), 'but not past it');
+  assert.ok(!sightBlocked(empty, 6, 0, 14, 0, NIGHT.SIGHT_MIN_H, bushes), 'a low bush does not');
+});
+
+test('the van keeps left and pulls up gently', () => {
+  const path = [[0, 0], [0, -10], [10, -10]]; // north, then east
+  const left = offsetPath(path, 1.5);
+  assert.ok(left[0][0] < 0, 'heading north (-z), the left is west');
+  assert.ok(left[2][1] < -10, 'heading east, the left is north');
+  const cum = pathLengths(path);
+  assert.equal(cum.at(-1), 20);
+  const p = pointAlong(path, cum, 15);
+  assert.deepEqual([p.x, p.z, p.dx, p.dz], [5, -10, 1, 0]);
+  assert.equal(vanSpeed(500), 8);
+  assert.ok(vanSpeed(3) < 4 && vanSpeed(0) > 0, 'slow near the end, never quite stopped till there');
 });

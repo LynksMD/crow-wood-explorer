@@ -309,9 +309,16 @@ test('one park clock for the lobby: from its creator, moved only by the host', a
   assert.equal(a.last('clk'), undefined);
   await room.message(a, JSON.stringify({ t: 'clk', m: 4 * 60 + 50 }));
   assert.equal(b.last('clk').m, 4 * 60 + 50);
-  await room.message(a, JSON.stringify({ t: 'clk', m: 5000 })); // nonsense
+  await room.message(a, JSON.stringify({ t: 'clk', m: 99999 })); // nonsense (past the end of the week)
   clock.advance(1000);
   assert.equal(room.welcome(room.players.get(b.last('welcome').id)).clock, 4 * 60 + 50.1);
+  // the clock runs through the week (minutes since Monday 00:00), so everyone agrees what day it is
+  await room.message(a, JSON.stringify({ t: 'clk', m: 4 * 1440 + 21 * 60 })); // Friday, 9 pm
+  assert.equal(b.last('clk').m, 4 * 1440 + 21 * 60);
+  clock.advance(1000);
+  await room.message(a, JSON.stringify({ t: 'clk', m: 7 * 1440 - 1 })); // Sunday 23:59 ...
+  clock.advance(20000); // ... two park minutes later: Monday 00:01
+  assert.ok(Math.abs(room.welcome(room.players.get(b.last('welcome').id)).clock - 1) < 0.01);
 });
 
 test('the park keeper comes from the host, is passed on, and catches only someone next to him', async () => {
@@ -328,6 +335,15 @@ test('the park keeper comes from the host, is passed on, and catches only someon
   assert.equal(got.c, bid);
   assert.deepEqual(got.u, [[bid, 0.8]], 'unknown players dropped');
   await room.message(a, JSON.stringify({ ...kp, s: 99 })); // junk state: ignored
+  // what he says (by number) and how far into his prayers he is are passed on; junk is dropped
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ ...kp, s: 8, l: [3, 12], w: 41.25 }));
+  assert.deepEqual(b.last('kp').l, [3, 12]);
+  assert.equal(b.last('kp').w, 41.25);
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ ...kp, l: [4, 500], w: 'x' }));
+  assert.equal(b.last('kp').l, undefined);
+  assert.equal(b.last('kp').w, undefined);
   // late joiners see him straight away
   clock.advance(200);
   const c = await join('Cat');

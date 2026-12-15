@@ -3,10 +3,18 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Character } from '../characters/Character.js';
 import { Network } from './life/network.js';
 import { carModel } from '../world/estate.js';
-import { pointInRing } from '../world/osm.js';
+import { pointInRing, pointInPolygon } from '../world/osm.js';
+import { isGrassPitch } from '../world/ground.js';
+import { lampLight } from '../world/props.js';
+import { buildLampGlow } from '../world/lampGlow.js';
+import { placeBushes, bushSpotTest, buildBushes } from '../world/bushes.js';
+import { applyPose, resetPose } from '../characters/poses.js';
 import { sfx } from './sfx.js';
+import { speak, hush } from './keeperVoice.js';
 import {
-  CLOCK, NIGHT, sunAtClock, darknessAt, formatClock, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
+  CLOCK, NIGHT, WEEK, DAYS, sunAtClock, darknessAt, formatClock, formatWeek, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion,
+  sightBlocked, nearestNode, route, weekStart, keeperFor, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
+  pointAlong, vanSpeed,
 } from './dayNightRules.js';
 import { clockNow, KEEPER_STATES } from '../../shared/protocol.js';
 
@@ -24,34 +32,61 @@ import { clockNow, KEEPER_STATES } from '../../shared/protocol.js';
  * sprint near him: he hears it. Be in the park when it's locked and still there, uncaught, when
  * he unlocks in the morning, and you've beaten him.
  *
- * The rules (clock, sun, what the torch sees, suspicion, path finding) are in dayNightRules.js,
- * tested by npm test. Inside a shop Interiors.js owns the light.
+ * At night the street lamps light up (src/world/lampGlow.js), owls call, and you hear the keeper's
+ * footsteps and keys and what he says (out loud: keeperVoice.js). His van drives in along the roads
+ * with its headlights on, and in the morning he walks back to it and drives away. Bushes round the
+ * park's edge (src/world/bushes.js): the big ones you can push into and hide in.
+ *
+ * The clock counts through the week (shown as "Fri 21:05"; it starts on today's real weekday). On
+ * Friday nights the keeper is Yusuf. Once he's locked the gates he goes to the football pitch, lays
+ * out his prayer mat facing Mecca and says the night prayer (Isha) before he starts his rounds.
+ *
+ * The rules (clock, sun, what the torch sees, suspicion, path finding, the week, the prayer, the
+ * van's route) are in dayNightRules.js, tested by npm test. Inside a shop Interiors.js owns the light.
  *
  * Online: a lobby has one clock, the server's (it starts from the creator's time; only the host
  * can wait, which moves it for everyone). The keeper is run by the host's game, like the cage
  * ball: he hunts everyone in the lobby and the host streams him (kp, 10 a second); the others
  * draw him from that. A catch is checked by the server and sent to whoever was caught (kc). If
- * the host leaves, the next host's game takes him over from where he was.
+ * the host leaves, the next host's game takes him over from where he was. What he says goes out
+ * by number (l), and everyone near enough to him sees and hears it.
  *
- * Address bar: ?time=21:00 starts the clock there; ?clock=off keeps the park as it was built
+ * Address bar: ?time=21:00 starts the clock there; ?day=fri starts on that day; ?clock=off keeps the park as it was built
  * (late afternoon, no keeper); automated browsers get that by default so benchmarks stay
  * comparable (?clock=on runs it for them).
  */
 
+const UNIFORM = { top: 'shirt', shirt: '#2f4b33', trousers: '#24272c', shoes: '#141416' };
 export const KEEPER = {
   id: 'keeper', name: 'Park keeper', style: 'cartoon', height: 1.8, color: '#2f4b33',
   look: {
     skin: '#e2b08f', eyes: '#5a6670', brows: '#77716a',
     hair: { style: 'short', color: '#8f8a84' },
     glasses: null,
-    outfit: { top: 'shirt', shirt: '#2f4b33', trousers: '#24272c', shoes: '#141416' },
+    outfit: UNIFORM,
   },
 };
+/** Friday nights' keeper (dayNightRules.js keeperFor): an Arab man in the same uniform, who prays before his rounds. */
+export const YUSUF = {
+  id: 'keeper-yusuf', name: 'Yusuf (park keeper)', style: 'cartoon', height: 1.78, color: '#2f4b33',
+  look: {
+    skin: '#c08f68', eyes: '#3b2a20', brows: '#1e1a17',
+    hair: { style: 'short', color: '#1e1a17' },
+    beard: { color: '#211c19' },
+    glasses: null,
+    outfit: UNIFORM,
+  },
+};
+const KEEPERS = [KEEPER, YUSUF];
 
 const PARK_NAMES = new Set(['Crow Wood Park', 'The Bongs']);
 const GATE_GREEN = '#1f3b2c';
-const VAN_DRIVE = 9; // s for the van to pull up
-const VAN_RUN_IN = 40; // m it drives along the road
+const VAN_RUN_IN = 30; // m it drives along the park's road to stop
+const VAN_FROM = [200, 420]; // m away (as the crow flies) it starts from, along the roads
+const LANE = 1.7; // m left of a road's middle (UK)
+const HEADLIGHT_POWER = 9;
+const HEAR_SAY = 45; // m: you hear what he says this close
+const STEP = 0.78; // m per footstep (walking; running about twice that)
 const LOCK_TIME = 2.4; // s at each gate
 const LOOK_TIME = 2.6; // s looking round at the end of each leg of his rounds
 const TORCH_POWER = 7;
@@ -69,8 +104,13 @@ const SAY = {
   heard: ['What was that?', 'Who\'s running about?'],
   chase: ['Oi! The park\'s shut!', 'Come here, you!'],
   lost: ['Must\'ve been a fox.', 'Hmph. Kids.', 'Where\'ve they gone?'],
-  caught: 'Right, out you go. The park\'s shut till morning.',
+  caught: ['Right, out you go. The park\'s shut till morning.'],
+  morning: ['Morning! Gates are open.', 'Right, that\'s me done for the night.'],
 };
+/** Every line, numbered (online, the host sends the number: protocol.js kp.l). */
+const LINES = [];
+const LINE_IDS = {};
+for (const [group, list] of Object.entries(SAY)) LINE_IDS[group] = list.map((text) => LINES.push({ group, text }) - 1);
 const MOON = { elevation: 30, azimuth: 160 };
 const LOW_SUN = new THREE.Color('#ff9d55');
 const _dir = new THREE.Vector3();
@@ -81,6 +121,9 @@ const dirFrom = (el, az, out) => {
 };
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const DRIVABLE = (r) => (r.kind === 'major' || r.kind === 'minor') && r.highway !== 'motorway' && !r.area;
+/** Keeper states where he's out of his van and on his feet (and his torch is on, bar praying). */
+const ON_FOOT = new Set(['walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave']);
 
 export class DayNight {
   constructor({ scene, world, config, projection, player, camera, follow, hud, life, npcs = [], play, football, online, interiors, vehicles, atmosphere, profile }) {
@@ -93,6 +136,10 @@ export class DayNight {
     this.running = asked === 'on' || (asked !== 'off' && !navigator.webdriver);
     const at = /^(\d{1,2})(?::(\d{2}))?$/.exec(q.get('time') || '');
     this.minutes = at ? ((+at[1] * 60 + +(at[2] || 0)) % 1440) : CLOCK.START;
+    // the week: today's real weekday, or ?day=fri
+    const day = DAYS.findIndex((d) => d.toLowerCase() === String(q.get('day') || '').slice(0, 3).toLowerCase());
+    this.week = day >= 0 ? day * 1440 + this.minutes : weekStart(new Date(), this.minutes);
+    this.wasAuthority = true;
     this.lightDir = new THREE.Vector3();
     this.group = new THREE.Group();
     this.group.name = 'day-night';
@@ -117,23 +164,43 @@ export class DayNight {
     this.buildGates();
     this.buildVan();
     this.buildTorch();
+    this.buildPrayerMat();
+    // bushes round the park's edge, the same for everyone (src/world/bushes.js)
+    const list = placeBushes(this.parkRings, bushSpotTest({ world, rings: this.parkRings, gates: this.gates }));
+    this.bushes = buildBushes(list, { world, scene });
+    this.lampGlow = buildLampGlow(world, scene);
     this.buildHud();
   }
 
-  /** The keeper himself (a modelled cartoon person, no model file to download). */
+  /** The keepers (modelled cartoon people, no model files to download). */
   async init() {
-    this.keeper = await Character.create(KEEPER);
-    this.keeper.object.name = 'night-keeper';
-    this.group.add(this.keeper.object);
+    this.keepers = await Promise.all(KEEPERS.map((def) => Character.create(def)));
+    this.keepers.forEach((k, i) => {
+      k.object.name = `night-keeper-${i}`;
+      this.group.add(k.object);
+      // left at the van's stop, visible, so warmUp compiles their shaders now; hidden on the first update
+      k.object.position.set(this.vanSpot.x + 2 + i, 0, this.vanSpot.z);
+    });
+    this.who = 0;
+    this.keeper = this.keepers[0];
     this.kp = { x: 0, z: 0, facing: 0, torch: 0, speed: 0, state: 'off', path: null, idx: 0, wait: 0, stuck: 0, gate: 0, target: null };
     this.sus = new Map(); // how sure he is he's seen each player: 'me', or a lobby id
     this.keeperCollider = this.world.collision.addDynamicCircle(0, 0, 0.35, { kind: 'person' });
     this.keeperCollider.disabled = true;
-    // placed at the van's stop and left visible, so warmUp compiles its shaders now; hidden on the first update
-    this.keeper.object.position.set(this.vanSpot.x + 2, 0, this.vanSpot.z);
   }
 
-  get active() { return this.phase !== 'day'; }
+  /** Tonight's keeper: 0 the usual one, 1 Yusuf (Fridays). */
+  setKeeper(who) {
+    if (who === this.who || !this.keepers?.[who]) return;
+    const old = this.keeper;
+    resetPose(old);
+    old.object.visible = false;
+    this.who = who;
+    this.keeper = this.keepers[who];
+    this.keeper.object.visible = false;
+  }
+
+  get keeperName() { return KEEPERS[this.who || 0].name; }
 
   inPark(x, z) {
     return this.parkRings.some((r) => pointInRing(x, z, r));
@@ -211,11 +278,24 @@ export class DayNight {
     this.van.name = 'night-van';
     this.van.add(body, one(m.trim.build(), trim));
     const lamp = new THREE.MeshBasicMaterial({ color: '#fff4d6' });
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#fff3d6', transparent: true, opacity: 0.03, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    });
+    const cone = new THREE.ConeGeometry(2.2, 12, 16, 1, true).translate(0, -6, 0).rotateX(Math.PI / 2 - 0.06);
     for (const s of [-1, 1]) {
       const h = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.03), lamp);
       h.position.set(s * (m.W / 2 - 0.3), 0.72, -m.L / 2 - 0.01);
-      this.van.add(h);
+      const b = new THREE.Mesh(cone, beamMat); // the beams in the night air
+      b.position.copy(h.position);
+      b.renderOrder = 5;
+      this.van.add(h, b);
     }
+    this.vanBeam = beamMat;
+    // one real light for both headlamps: kept in the scene all the time (dark by day), like the torch,
+    // so turning it on never recompiles every material
+    this.headlight = new THREE.SpotLight('#fff1d6', 0, 34, 0.5, 0.55, 1);
+    this.headlight.name = 'night-headlights';
+    this.scene.add(this.headlight, this.headlight.target);
     this.beacon = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.2), new THREE.MeshBasicMaterial({ color: '#ffa31a' }));
     this.beacon.position.set(0, 2.14, -m.L / 2 + 0.7);
     this.van.add(this.beacon);
@@ -246,6 +326,86 @@ export class DayNight {
     this.vanStart = { x: this.vanSpot.x - best.ux * VAN_RUN_IN, z: this.vanSpot.z - best.uz * VAN_RUN_IN };
     this.van.position.set(this.vanSpot.x, this.world.heightAt(this.vanSpot.x, this.vanSpot.z), this.vanSpot.z);
     this.van.rotation.y = this.vanSpot.facing;
+    this.planDrives(best);
+  }
+
+  /**
+   * His routes along the roads (one-way streets the right way): in from a few hundred metres off to
+   * the stop, and in the morning on along the road and away. Worked out once, from the map, so
+   * they're the same in every game.
+   */
+  planDrives(road) {
+    const S = this.vanSpot, E = this.vanStart;
+    const fallIn = [[E.x, E.z], [S.x, S.z]], fallOut = [[S.x, S.z], [S.x + road.ux * 60, S.z + road.uz * 60]];
+    const net = new Network(this.world.features.roads, { include: DRIVABLE, bounds: { minX: S.x, maxX: S.x, minZ: S.z, maxZ: S.z }, margin: VAN_FROM[1] + 80, oneway: true });
+    const behind = nearestNode(net, S.x - road.ux * (VAN_RUN_IN + 15), S.z - road.uz * (VAN_RUN_IN + 15));
+    const ahead = nearestNode(net, S.x + road.ux * 40, S.z + road.uz * 40);
+    // far-off junctions, nearest the middle of the range first (the same order every time)
+    const mid = (VAN_FROM[0] + VAN_FROM[1]) / 2;
+    const far = [...net.nodes.values()]
+      .filter((n) => n.out.length && Math.hypot(n.x - S.x, n.z - S.z) > VAN_FROM[0] && Math.hypot(n.x - S.x, n.z - S.z) < VAN_FROM[1])
+      .sort((a, b) => Math.abs(Math.hypot(a.x - S.x, a.z - S.z) - mid) - Math.abs(Math.hypot(b.x - S.x, b.z - S.z) - mid) || a.x - b.x);
+    const sane = (pts) => pts && pts.length > 1 && pathLengths(pts).at(-1) < 1100;
+    let inPts = null, outPts = null;
+    for (const n of far.slice(0, 30)) {
+      if (!inPts && behind) { const r = route(n, behind); if (sane(r)) inPts = r; }
+      if (!outPts && ahead) { const r = route(ahead, n); if (sane(r)) outPts = r; }
+      if (inPts && outPts) break;
+    }
+    const drive = (pts) => ({ pts, cum: pathLengths(pts) });
+    this.driveIn = drive(inPts ? [...offsetPath(inPts, LANE), [E.x, E.z], [S.x, S.z]] : fallIn);
+    this.driveOut = drive(outPts ? [[S.x, S.z], [S.x + road.ux * 12, S.z + road.uz * 12], ...offsetPath(outPts, LANE)] : fallOut);
+  }
+
+  /**
+   * Where Yusuf prays: the middle of the park's football pitch, facing Mecca (the qibla, about 120°
+   * from here: south-east). His mat is a red prayer rug with an arch at the head end.
+   */
+  buildPrayerMat() {
+    this.mat = new THREE.Group();
+    this.prayerSpot = null;
+    const pitches = this.world.features.areas.filter((a) => a.kind === 'pitch' && isGrassPitch(a) && this.inPark(...a.rings[0][0]));
+    const pitch = pitches.sort((a, b) => (b.area || 0) - (a.area || 0))[0];
+    let x, z;
+    if (pitch) {
+      const ring = pitch.rings[0];
+      x = ring.reduce((t, p) => t + p[0], 0) / ring.length;
+      z = ring.reduce((t, p) => t + p[1], 0) / ring.length;
+      if (!pointInPolygon(x, z, pitch.rings)) [x, z] = ring[0];
+    } else {
+      const n = this.parkNodes[0];
+      if (!n) return;
+      x = n.x; z = n.z;
+    }
+    const q = qiblaBearing() * (Math.PI / 180);
+    const facing = facingTo(0, 0, Math.sin(q), -Math.cos(q));
+    this.prayerSpot = { x, z, facing };
+    // the rug: deep red, a patterned border, an arch (the mihrab) pointing the way to pray
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 288;
+    const g = c.getContext('2d');
+    g.fillStyle = '#7d1d22'; g.fillRect(0, 0, 128, 288);
+    g.strokeStyle = '#d8b25a'; g.lineWidth = 6; g.strokeRect(8, 8, 112, 272);
+    g.strokeStyle = '#1f3a5c'; g.lineWidth = 4; g.strokeRect(17, 17, 94, 254);
+    g.fillStyle = '#d8b25a';
+    for (let y = 30; y < 270; y += 16) { g.fillRect(10, y, 5, 5); g.fillRect(113, y, 5, 5); }
+    g.fillStyle = '#5c1418';
+    g.beginPath(); g.moveTo(30, 260); g.lineTo(30, 95); g.quadraticCurveTo(64, 30, 98, 95); g.lineTo(98, 260); g.closePath(); g.fill();
+    g.strokeStyle = '#d8b25a'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#c9a24d';
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(64, 140 + i * 30, 6, 0, Math.PI * 2); g.fill(); }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }));
+    mat.receiveShadow = true;
+    this.mat.name = 'prayer-mat';
+    this.mat.add(mat);
+    const fx = -Math.sin(facing), fz = -Math.cos(facing);
+    // the head end a little in front of where he stands (he kneels and bows forward onto it)
+    this.mat.position.set(x + fx * 0.2, this.world.heightAt(x, z) + 0.02, z + fz * 0.2);
+    this.mat.rotation.y = facing;
+    this.mat.visible = false;
+    this.group.add(this.mat);
   }
 
   /**
@@ -300,20 +460,22 @@ export class DayNight {
     if (!this.authority) { this.hud.toast('In a lobby, only the host can make time pass (K).', 3500); return; }
     if (this.phase === 'night' || this.dark > 0.5) {
       const m = minutesUntil(this.minutes, (k) => k <= CLOCK.OPEN_DARK);
-      if (m > 0) this.setTime((this.minutes + m) % 1440);
+      if (m > 0) this.setTime(this.week + m);
       this.waited = true; // (waiting doesn't count as hiding all night)
       this.hud.toast(`You waited till morning. ${formatClock(this.minutes)}`);
       return;
     }
     // to a little before the keeper comes, so you see the light go
     const m = minutesUntil(this.minutes, (k) => k >= CLOCK.CLOSE_DARK);
-    if (m > 40) this.setTime((this.minutes + m - 35) % 1440);
+    if (m > 40) this.setTime(this.week + m - 35);
     this.hud.toast(m > 40 ? `You waited till dusk. ${formatClock(this.minutes)}: the park keeper locks up when it's dark.` : 'It\'s nearly dark already.', 4500);
   }
 
-  /** Moves the clock (waiting); in a lobby the host's wait moves it for everyone. */
+  /** Moves the clock to `m` minutes since Monday 00:00 (waiting); in a lobby the host's wait moves it for everyone. */
   setTime(m) {
-    this.minutes = m;
+    m = ((m % WEEK) + WEEK) % WEEK;
+    this.week = m;
+    this.minutes = m % 1440;
     if (this.online?.active) {
       this.lobby = { m, at: performance.now() };
       this.online.send({ t: 'clk', m: Math.round(m * 100) / 100 });
@@ -324,9 +486,10 @@ export class DayNight {
   onLobbyClock(m, moved = false) {
     if (!Number.isFinite(m)) return;
     this.lobby = { m, at: performance.now() };
-    this.minutes = m;
+    this.week = m;
+    this.minutes = m % 1440;
     if (moved) this.waited = true; // (a night someone waited through doesn't count)
-    else if (darknessAt(sunAtClock(m).elevation) >= CLOCK.CLOSE_DARK) this.lateJoin = true; // (nor one you joined halfway)
+    else if (darknessAt(sunAtClock(m % 1440).elevation) >= CLOCK.CLOSE_DARK) this.lateJoin = true; // (nor one you joined halfway)
   }
 
   /** Our game runs the keeper: always on your own; in a lobby, the host's game does. */
@@ -345,15 +508,38 @@ export class DayNight {
     if (this.wasAuthority) this.arrive(); // (otherwise he comes from the host's game: onKeeper)
   }
 
+  /** Morning: back to his van and away. */
+  leave() {
+    const kp = this.kp;
+    if (kp.state === 'off' || kp.state === 'away') return;
+    if (kp.state === 'van') { this.driveAway(); return; } // (still pulling up: he just carries on)
+    resetPose(this.keeper);
+    this.mat.visible = false;
+    kp.leftAt = kp.t;
+    const S = this.vanSpot, lx = -Math.cos(S.facing), lz = Math.sin(S.facing); // (the van's left: the pavement)
+    this.walkTo(S.x + lx * 1.8, S.z + lz * 1.8, 'leave');
+    this.say('morning');
+  }
+
+  driveAway() {
+    const kp = this.kp;
+    this.keeper.object.visible = false;
+    this.keeperCollider.disabled = true;
+    this.beam.visible = false;
+    kp.state = 'away';
+    kp.s = 0;
+    this.van.visible = true;
+  }
+
   /** Light enough: he unlocks the gates and goes. Still in the park, never caught: you beat him. */
   daybreak() {
     const p = this.player.position;
     const beat = this.inAtLock && !this.caughtTonight && !this.waited && !this.lateJoin && this.inPark(p.x, p.z);
     this.phase = 'day';
     this.lateJoin = false;
-    this.netK = null;
-    this.removeKeeper();
-    for (const g of this.gates) this.lockGate(g, false);
+    // he unlocks the gates (keys and a padlock at each) and heads home
+    for (const g of this.gates) if (g.locked) { this.lockGate(g, false); this.at(g.x, g.z, 30).padlock(); }
+    if (this.authority) this.leave();
     if (beat) {
       this.hud.banner('Morning!', 'You hid from the park keeper all night.', '', 4500);
       sfx.win();
@@ -371,12 +557,20 @@ export class DayNight {
 
   removeKeeper() {
     if (!this.keeper) return;
+    const was = this.kp.state;
     this.kp.state = 'off';
-    this.keeper.object.visible = false;
+    for (const k of this.keepers) { resetPose(k); k.object.visible = false; }
     this.keeperCollider.disabled = true;
     this.van.visible = false;
     for (const c of this.vanColliders) c.disabled = true;
     this.beam.visible = false;
+    this.mat.visible = false;
+    if (was !== 'off' && this.authority && this.online?.active) this.sendKeeper(0, true); // (tell the lobby he's gone)
+  }
+
+  /** sfx at a world point (on the ground at x, z), heard up to `max` metres away. */
+  at(x, z, max = 40) {
+    return sfx.at({ x, y: this.world.heightAt(x, z) + 1, z }, { ref: 3, max });
   }
 
   /* ------------------------------------------------------------------ per frame */
@@ -390,25 +584,50 @@ export class DayNight {
       for (const g of this.gates) this.lockGate(g, false);
     }
     if (!this.running) return;
-    if (this.online?.active && this.lobby) this.minutes = clockNow(this.lobby, performance.now()); // (the lobby's clock)
+    if (this.online?.active && this.lobby) this.week = clockNow(this.lobby, performance.now()); // (the lobby's clock)
     else {
       this.lobby = null;
-      this.minutes = (this.minutes + (dt * CLOCK.SPEED) / 60) % 1440;
+      this.week = (this.week + (dt * CLOCK.SPEED) / 60) % WEEK;
     }
+    this.minutes = this.week % 1440;
     this.sun = sunAtClock(this.minutes);
     this.dark = darknessAt(this.sun.elevation);
     if (this.phase === 'day' && this.dark >= CLOCK.CLOSE_DARK) this.nightfall();
     else if (this.phase === 'night' && this.dark <= CLOCK.OPEN_DARK) this.daybreak();
     this.peopleCome();
-    if (this.phase === 'night') {
-      const auth = this.authority;
-      if (auth && !this.wasAuthority) this.takeOver(); // (the host left: our game runs him now)
-      else if (!auth && this.wasAuthority) { this.removeKeeper(); this.sus = new Map(); } // (joined a lobby: its keeper now)
-      this.wasAuthority = auth;
-      if (auth) { this.updateKeeper(dt); this.sendKeeper(dt); } else this.followKeeper(dt);
-    }
+    const auth = this.authority;
+    if (auth && !this.wasAuthority) this.takeOver(); // (the host left: our game runs him now)
+    else if (!auth && this.wasAuthority) { this.removeKeeper(); this.sus = new Map(); } // (joined a lobby: its keeper now)
+    this.wasAuthority = auth;
+    if (!auth) this.followKeeper(dt);
+    else if (this.kp.state !== 'off') { this.updateKeeper(dt); this.sendKeeper(dt); }
+    this.updateBush(dt);
+    this.nightSounds(dt);
     this.updateLight();
     this.updateHud();
+  }
+
+  /** Your own bush: thin it round you so you can see yourself, rustle as you push in. */
+  updateBush(dt) {
+    const p = this.player.position, h = this.bushes.hole.value;
+    const b = this.vehicles?.active ? null : bushAt(this.bushes.hideable, p.x, p.z);
+    if (b) h.set(b.x, this.world.heightAt(b.x, b.z) + b.h * 0.5, b.z, b.r * 1.6);
+    else h.w = 0;
+    if (b !== this.inBush) { if (b || this.inBush) sfx.rustle(0.8); this.inBush = b; this.bushMoved = 0; }
+    else if (b) {
+      this.bushMoved += (this.player.speed || 0) * dt;
+      if (this.bushMoved > 1.4) { this.bushMoved = 0; sfx.rustle(0.45); }
+    }
+  }
+
+  /** Owls at night, here and there round you. */
+  nightSounds(dt) {
+    if (this.dark < 0.55 || this.interiors?.inside) { this.owlT = 4 + Math.random() * 10; return; }
+    this.owlT = (this.owlT ?? 5) - dt;
+    if (this.owlT > 0) return;
+    this.owlT = 14 + Math.random() * 35;
+    const p = this.player.position, a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 45;
+    sfx.at({ x: p.x + Math.cos(a) * d, y: p.y + 12, z: p.z + Math.sin(a) * d }, { ref: 12, max: 160 }).owl();
   }
 
   /**
@@ -432,8 +651,20 @@ export class DayNight {
   updateLight() {
     const inside = !!this.interiors?.inside;
     const k = this.dark;
-    const torchOn = !inside && this.kp && this.kp.state !== 'off' && this.kp.state !== 'van';
+    const torchOn = !inside && this.kp && ON_FOOT.has(this.kp.state) && this.kp.state !== 'pray';
     this.spot.intensity = torchOn ? TORCH_POWER * smooth((k - 0.3) / 0.5) : 0;
+    // the street lamps come on at dusk (and the van's headlights while it's out)
+    lampLight.value = smooth((k - 0.22) / 0.3);
+    this.lampGlow.set(inside ? 0 : lampLight.value);
+    const heads = !inside && this.van.visible ? smooth((k - 0.2) / 0.4) : 0;
+    this.headlight.intensity = HEADLIGHT_POWER * heads;
+    this.vanBeam.opacity = 0.035 * heads;
+    if (heads > 0) {
+      const v = this.van.position, r = this.van.rotation.y, fx = -Math.sin(r), fz = -Math.cos(r);
+      this.headlight.position.set(v.x + fx * (this.vanL / 2 + 0.1), v.y + 0.75, v.z + fz * (this.vanL / 2 + 0.1));
+      this.headlight.target.position.set(v.x + fx * 16, v.y - 0.6, v.z + fz * 16);
+      this.headlight.target.updateMatrixWorld();
+    }
     if (inside) { this.wasInside = true; return; } // the shop has its own light (Interiors.js)
     this.wasInside = false;
     const a = this.atmosphere, s = this.scene, D = this.day, N = NIGHT_LIGHT, L = THREE.MathUtils.lerp;
@@ -467,15 +698,18 @@ export class DayNight {
 
   updateHud() {
     if (!this.hudShown) { this.hudEl.classList.add('show'); this.hudShown = true; }
-    const night = this.phase === 'night', st = this.kp?.state;
+    const night = this.phase === 'night', st = this.kp?.state, who = this.who === 1 ? 'Yusuf' : 'The keeper';
     let what = '';
     if (night) {
-      what = st === 'van' || st === 'walk' || st === 'lock' ? 'The keeper is locking the gates. Hide!'
+      what = st === 'van' || st === 'walk' || st === 'lock' ? `${who} is locking the gates. Hide!`
         : st === 'chase' ? (this.chasingMe() ? 'He\'s seen you! Run!' : 'He\'s chasing someone!')
-          : st === 'investigate' ? 'He\'s coming to look…' : 'Keep out of the torch till morning';
-    } else if (this.dark > 0.15 && this.minutes > 720) what = 'The park is locked at dark';
+          : st === 'investigate' ? 'He\'s coming to look…'
+            : st === 'pray' ? `${who} is praying on the pitch`
+              : this.inBush ? 'Hidden in a bush' : 'Keep out of the torch till morning';
+    } else if (st === 'leave' || st === 'away') what = `${who} is heading home`;
+    else if (this.dark > 0.15 && this.minutes > 720) what = 'The park is locked at dark';
     const icon = this.dark > 0.5 ? '☾' : '☀';
-    const time = formatClock(this.minutes);
+    const time = formatWeek(this.week);
     if (time !== this.shownTime) { this.$clock.textContent = time; this.shownTime = time; }
     if (what !== this.shownWhat) { this.$what.textContent = what; this.shownWhat = what; }
     if (icon !== this.shownIcon) {
@@ -496,29 +730,69 @@ export class DayNight {
 
   arrive() {
     const kp = this.kp;
+    this.setKeeper(keeperFor(this.week));
     kp.state = 'van';
     kp.t = 0;
+    kp.s = 0;
     kp.gate = 0;
+    kp.prayed = false;
+    kp.toPray = false;
     this.suspicion = 0;
     this.sus = new Map();
     this.van.visible = true;
     this.keeper.object.visible = false;
-    this.hud.toast('A van\'s pulled up. The park keeper is here to lock up. Hide!', 5000);
+    this.mat.visible = false;
+    this.hud.toast(`The park keeper's van is on its way${this.who === 1 ? ' (Yusuf tonight)' : ''}. He locks up when he gets here. Hide!`, 5000);
   }
 
-  say(line) {
-    this.hud.say(KEEPER.name, line, 3200);
+  /** He says something from `group` (SAY): everyone near enough sees and hears it (online too: kp.l). */
+  say(group) {
+    const ids = LINE_IDS[group];
+    if (!ids) return;
+    const id = pick(ids);
+    this.lineSeq = (this.lineSeq || 0) + 1;
+    this.lastLine = id;
+    this.hear(id);
+  }
+
+  /** A line of his, shown and spoken if you're near enough to hear it. */
+  hear(id, force = false) {
+    const line = LINES[id];
+    if (!line) return;
+    const p = this.player.position, d = Math.hypot(p.x - this.kp.x, p.z - this.kp.z);
+    if (!force && (d > HEAR_SAY || this.interiors?.inside)) return;
+    this.hud.say(this.keeperName, line.text, 3200);
+    speak(line.text, { who: this.who, distance: force ? 0 : d });
   }
 
   /** Walk along the footpaths to (x, z): the route from the nearest path, then straight there. */
   walkTo(x, z, state) {
     const kp = this.kp;
-    const a = nearestNode(this.net, kp.x, kp.z), b = nearestNode(this.net, x, z);
+    const a = this.reachableNode(kp.x, kp.z), b = this.reachableNode(x, z);
     const pts = route(a, b) || [];
     kp.path = [[kp.x, kp.z], ...pts, [x, z]];
     kp.idx = 1;
     kp.stuck = 0;
     kp.state = state;
+  }
+
+  /**
+   * The nearest footpath point he can walk straight to from (x, z): not one through a wall, a
+   * fence or a gate he's just locked (the nearest few are tried, nearest first).
+   */
+  reachableNode(x, z) {
+    const near = [];
+    for (const n of this.net.nodes.values()) {
+      if (!n.out.length) continue;
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (near.length < 8 || d < near[near.length - 1].d) {
+        near.push({ n, d });
+        near.sort((p, q) => p.d - q.d);
+        if (near.length > 8) near.pop();
+      }
+    }
+    const col = this.world.collision;
+    return (near.find(({ n }) => !col.crossesWall(x, z, n.x, n.z)) || near[0])?.n || null;
   }
 
   /** Next leg of his rounds: somewhere else in the park, not right where he is. */
@@ -527,6 +801,12 @@ export class DayNight {
     // a chase can pull him away mid lock-up: he goes back and finishes the gates first
     const next = this.gates.findIndex((g) => !g.locked);
     if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); return; }
+    // Yusuf says his prayers before he starts looking for anyone
+    if (this.who === 1 && !kp.prayed && this.prayerSpot) {
+      kp.toPray = true;
+      this.walkTo(this.prayerSpot.x, this.prayerSpot.z, 'patrol');
+      return;
+    }
     if (!nodes.length) { kp.state = 'look'; kp.wait = LOOK_TIME; return; }
     let n = nodes[Math.floor(Math.random() * nodes.length)];
     for (let i = 0; i < 6 && Math.hypot(n.x - kp.x, n.z - kp.z) < 30; i++) n = nodes[Math.floor(Math.random() * nodes.length)];
@@ -582,12 +862,13 @@ export class DayNight {
     const out = (this._targets ||= []);
     out.length = 0;
     const me = this.player.position;
-    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) });
+    const kp = this.kp, bushes = this.bushes.hideable;
+    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) || hiddenInBush(bushes, me.x, me.z, kp.x, kp.z) });
     if (this.online?.active) {
       for (const r of this.online.remotes.values()) {
         if (r.away || !r.ready) continue;
         const q = r.object.position;
-        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: !!r.space || r.carId != null || !this.inPark(q.x, q.z) });
+        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: !!r.space || r.carId != null || !this.inPark(q.x, q.z) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
       }
     }
     return out;
@@ -597,13 +878,45 @@ export class DayNight {
     const kp = this.kp;
     kp.t = (kp.t || 0) + dt;
     if (kp.state === 'van') return this.updateVan(dt);
-    const p = this.player.position, d = Math.hypot(p.x - kp.x, p.z - kp.z);
+    if (kp.state === 'away') { if (this.drive(dt, this.driveOut)) this.removeKeeper(); return; }
+    const p = this.player.position;
     const sweep = Math.sin(kp.t * 1.4);
+
+    if (kp.state === 'leave') {
+      // back to the van in the morning (if he can't get there, he's there anyway after a while)
+      kp.torch = kp.facing + sweep * 0.2;
+      if (this.walkPath(dt, NIGHT.BRISK) || kp.t - (kp.leftAt || 0) > 120) { this.at(kp.x, kp.z).keys(0.8); this.driveAway(); return; }
+      this.placeKeeper(dt);
+      return;
+    }
+    if (kp.state === 'pray') {
+      kp.pt += dt;
+      kp.speed = 0;
+      kp.facing = this.prayerSpot.facing;
+      kp.torch = kp.facing;
+      for (const [id, v] of this.sus) this.sus.set(id, stepSuspicion(v, 0, dt)); // (he isn't looking)
+      this.suspicion = this.sus.get('me') || 0;
+      if (prayerAt(kp.pt).done) {
+        kp.prayed = true;
+        kp.toPray = false;
+        resetPose(this.keeper);
+        this.mat.visible = false;
+        this.patrol();
+      }
+      this.placeKeeper(dt);
+      return;
+    }
 
     if (kp.state === 'walk' || kp.state === 'patrol') {
       kp.torch = kp.facing + sweep * (kp.state === 'walk' ? 0.25 : 0.5);
       if (this.walkPath(dt, kp.state === 'walk' ? NIGHT.BRISK : NIGHT.WALK)) {
-        if (kp.state === 'walk') { kp.state = 'lock'; kp.wait = LOCK_TIME; } else { kp.state = 'look'; kp.wait = LOOK_TIME; }
+        if (kp.state === 'walk') { kp.state = 'lock'; kp.wait = LOCK_TIME; this.at(kp.x, kp.z).keys(0.9); }
+        else if (kp.toPray && Math.hypot(kp.x - this.prayerSpot.x, kp.z - this.prayerSpot.z) < 2) {
+          // his mat out on the pitch, facing Mecca
+          kp.state = 'pray';
+          kp.pt = 0;
+          kp.x = this.prayerSpot.x; kp.z = this.prayerSpot.z;
+        } else { kp.state = 'look'; kp.wait = LOOK_TIME; }
       }
     } else if (kp.state === 'lock') {
       const g = this.gates[kp.gate];
@@ -613,9 +926,8 @@ export class DayNight {
       kp.wait -= dt;
       if (kp.wait <= 0) {
         this.lockGate(g, true);
-        sfx.clank();
-        setTimeout(() => sfx.clank(), 160);
-        if (d < 40) this.say(pick(SAY.locked));
+        this.at(g.x, g.z).padlock();
+        this.say('locked');
         kp.gate++;
         if (kp.gate < this.gates.length) this.walkTo(...this.gates[kp.gate].inside, 'walk');
         else {
@@ -635,7 +947,7 @@ export class DayNight {
     } else if (kp.state === 'chase') {
       const t = this.targets().find((q) => q.id === kp.target);
       const dt2 = t ? Math.hypot(t.x - kp.x, t.z - kp.z) : Infinity;
-      const canSee = !!t && !t.hidden && dt2 < NIGHT.TORCH_RANGE + 6 && !sightBlocked(this.world.collision, kp.x, kp.z, t.x, t.z);
+      const canSee = !!t && !t.hidden && dt2 < NIGHT.TORCH_RANGE + 6 && !sightBlocked(this.world.collision, kp.x, kp.z, t.x, t.z, NIGHT.SIGHT_MIN_H, this.bushes.hideable);
       if (canSee) { kp.lx = t.x; kp.lz = t.z; kp.lost = 0; } else kp.lost += dt;
       this.moveToward(dt, kp.lx, kp.lz, NIGHT.RUN);
       kp.torch = kp.facing;
@@ -646,7 +958,7 @@ export class DayNight {
         kp.state = 'look';
         kp.wait = LOOK_TIME;
         this.sus.set(kp.target, 0.5);
-        this.say(pick(SAY.lost));
+        this.say('lost');
       }
     }
     this.watch(dt);
@@ -657,7 +969,7 @@ export class DayNight {
   watch(dt) {
     const kp = this.kp;
     kp.cool = Math.max(0, (kp.cool || 0) - dt);
-    const blocked = (ax, az, bx, bz) => sightBlocked(this.world.collision, ax, az, bx, bz);
+    const blocked = (ax, az, bx, bz) => sightBlocked(this.world.collision, ax, az, bx, bz, NIGHT.SIGHT_MIN_H, this.bushes.hideable);
     let sure = null, sureOf = 0, look = null, lookSeen = 0, heard = null;
     for (const t of this.targets()) {
       const seen = t.hidden ? 0 : sightOf({ x: kp.x, z: kp.z, torch: kp.torch }, t, blocked);
@@ -673,7 +985,8 @@ export class DayNight {
       kp.state = 'chase';
       kp.target = sure.id;
       kp.lx = sure.x; kp.lz = sure.z; kp.lost = 0;
-      if (sure.id === 'me' || Math.hypot(this.player.position.x - kp.x, this.player.position.z - kp.z) < 40) { this.say(pick(SAY.chase)); sfx.whistle(); }
+      this.say('chase');
+      if (sure.id === 'me') sfx.whistle();
       return;
     }
     const t = look || heard;
@@ -683,7 +996,7 @@ export class DayNight {
       if (kp.state !== 'investigate') {
         kp.state = 'investigate';
         kp.path = null;
-        if (kp.cool <= 0) { this.say(pick(look ? SAY.spot : SAY.heard)); kp.cool = 6; }
+        if (kp.cool <= 0) { this.say(look ? 'spot' : 'heard'); kp.cool = 6; }
       }
     }
   }
@@ -691,6 +1004,7 @@ export class DayNight {
   /** Caught another player in the lobby: the server checks it and tells them; he gets on with his rounds. */
   caughtOther(t) {
     this.online?.send({ t: 'kc', id: t.id });
+    this.say('caught');
     this.sus.set(t.id, 0);
     this.kp.state = 'look';
     this.kp.wait = LOOK_TIME * 2;
@@ -699,12 +1013,14 @@ export class DayNight {
 
   /* ------------------------------------------------------------------ the keeper online */
 
-  /** Host: stream him to the lobby (10 a second). */
-  sendKeeper(dt) {
+  /** Host: stream him to the lobby (10 a second, and straight away when what he's doing changes). */
+  sendKeeper(dt, now = false) {
     if (!this.online?.active) return;
     this.sendT = (this.sendT || 0) - dt;
-    if (this.sendT > 0) return;
+    if (this.kp.state !== this.sentState) now = true;
+    if (this.sendT > 0 && !now) return;
     this.sendT = 0.1;
+    this.sentState = this.kp.state;
     const kp = this.kp, r = (n) => Math.round(n * 100) / 100, me = this.online.myId;
     const msg = { t: 'kp', p: [r(kp.x), r(kp.z)], f: r(kp.facing), h: r(kp.torch || 0), s: Math.max(0, KEEPER_STATES.indexOf(kp.state)), g: this.gateBits() };
     if (this.van.visible) msg.v = [r(this.van.position.x), r(this.van.position.z), r(this.van.rotation.y)];
@@ -712,6 +1028,8 @@ export class DayNight {
     const u = [];
     for (const [id, v] of this.sus) if (v > 0.01 && (id === 'me' || this.online.remotes.has(id))) u.push([id === 'me' ? me : id, r(v)]);
     if (u.length) msg.u = u;
+    if (this.lineSeq) msg.l = [this.lineSeq, this.lastLine];
+    if (kp.state === 'pray') msg.w = r(kp.pt);
     this.online.send(msg);
   }
 
@@ -734,15 +1052,27 @@ export class DayNight {
   /** Not the host: draw him where the host's game says, easing between its updates. */
   followKeeper(dt) {
     const m = this.netK, kp = this.kp;
-    if (!m || performance.now() - m.at > 4000) {
+    if (!m || performance.now() - m.at > 4000 || m.s === 0) {
       if (kp.state !== 'off') this.removeKeeper();
       this.suspicion = 0;
+      if (m) this.heardSeq = m.l?.[0];
       return;
     }
+    this.setKeeper(keeperFor(this.week));
     const was = kp.state, wasTarget = kp.target, me = this.online?.myId;
     kp.state = KEEPER_STATES[m.s] || 'look';
     kp.target = m.c == null ? null : m.c === me ? 'me' : m.c;
-    if (was === 'off' || was === 'van') { kp.x = m.p[0]; kp.z = m.p[1]; kp.facing = m.f; kp.torch = m.h; }
+    if (!ON_FOOT.has(was)) { kp.x = m.p[0]; kp.z = m.p[1]; kp.facing = m.f; kp.torch = m.h; }
+    // what he said (the first time we hear from him, only what he says from now on)
+    if (m.l && m.l[0] !== this.heardSeq) {
+      const fresh = this.heardSeq !== undefined && !(LINES[m.l[1]]?.group === 'caught' && performance.now() - (this.caughtAt || 0) < 4000);
+      this.heardSeq = m.l[0];
+      if (fresh) this.hear(m.l[1]);
+    }
+    if (kp.state === 'pray') {
+      if (was !== 'pray' || Math.abs((kp.pt || 0) - (m.w || 0)) > 1) kp.pt = m.w || 0;
+      else kp.pt += dt;
+    } else if (was === 'pray') { resetPose(this.keeper); this.mat.visible = false; }
     const k = 1 - Math.exp(-dt * 10), ox = kp.x, oz = kp.z;
     kp.x += (m.p[0] - kp.x) * k;
     kp.z += (m.p[1] - kp.z) * k;
@@ -751,61 +1081,88 @@ export class DayNight {
     kp.torch += angleDiff(m.h, kp.torch) * k;
     kp.t = (kp.t || 0) + dt;
     this.suspicion = m.u?.find((e) => e[0] === me)?.[1] || 0;
-    if (kp.state === 'chase' && kp.target === 'me' && (was !== 'chase' || wasTarget !== 'me')) { this.say(pick(SAY.chase)); sfx.whistle(); }
-    if (was === 'van' && kp.state !== 'van' && Math.hypot(this.player.position.x - kp.x, this.player.position.z - kp.z) < 60) this.say(pick(SAY.arrive));
+    if (kp.state === 'chase' && kp.target === 'me' && (was !== 'chase' || wasTarget !== 'me')) sfx.whistle();
     // the gates, as he's locked them
     this.gates.forEach((g, i) => {
       const on = !!(m.g & (1 << i));
       if (on === g.locked) return;
       this.lockGate(g, on);
-      if (on) sfx.clank();
+      this.at(g.x, g.z).padlock();
     });
     if (!this.inAtLock && was !== 'off' && this.gates.length && this.gates.every((g) => g.locked)) {
       this.inAtLock = this.inPark(this.player.position.x, this.player.position.z);
     }
-    // his van, while it's out
-    this.van.visible = !!m.v;
-    if (m.v) {
-      const [x, z, rot] = m.v;
-      this.van.position.set(x, this.world.heightAt(x, z), z);
-      this.van.rotation.y = rot;
-      this.van.updateMatrixWorld();
-      const fx = -Math.sin(rot), fz = -Math.cos(rot);
-      this.vanColliders.forEach((c, i) => { c.x = x + fx * (i - 1) * (this.vanL / 3); c.z = z + fz * (i - 1) * (this.vanL / 3); c.disabled = false; });
+    // his van, while it's out (eased between updates, so it doesn't jump as it drives)
+    const showVan = !!m.v;
+    if (showVan) {
+      const [x, z, rot] = m.v, v = this.van.position;
+      if (!this.van.visible || Math.hypot(v.x - x, v.z - z) > 25) this.placeVan(x, z, rot);
+      else this.placeVan(v.x + (x - v.x) * k, v.z + (z - v.z) * k, this.van.rotation.y + angleDiff(rot, this.van.rotation.y) * k);
     } else for (const c of this.vanColliders) c.disabled = true;
-    const out = kp.state !== 'off' && kp.state !== 'van';
+    this.van.visible = showVan;
+    this.beacon.visible = Math.floor(kp.t * 3) % 2 === 0;
+    const out = ON_FOOT.has(kp.state);
     this.keeper.object.visible = out;
-    this.beam.visible = out;
+    this.beam.visible = out && kp.state !== 'pray';
     this.keeperCollider.disabled = !out;
-    this.placeKeeper(dt);
+    if (out) this.placeKeeper(dt);
+  }
+
+  /** The van at (x, z) facing `rot`, with its three colliders along it. */
+  placeVan(x, z, rot) {
+    this.van.position.set(x, this.world.heightAt(x, z), z);
+    this.van.rotation.y = rot;
+    this.van.updateMatrixWorld();
+    const fx = -Math.sin(rot), fz = -Math.cos(rot);
+    this.vanColliders.forEach((c, i) => { c.x = x + fx * (i - 1) * (this.vanL / 3); c.z = z + fz * (i - 1) * (this.vanL / 3); c.disabled = false; });
   }
 
   /** We've just become the lobby's host at night: carry on from where the last host's keeper was. */
   takeOver() {
     const m = this.netK, kp = this.kp;
     this.sus = new Map();
-    const st = m && KEEPER_STATES[m.s];
-    if (!m || st === 'off' || st === 'van' || performance.now() - m.at > 4000) { this.arrive(); return; }
+    const st = m && performance.now() - m.at < 4000 ? KEEPER_STATES[m.s] : 'off';
+    this.setKeeper(keeperFor(this.week));
+    if (st === 'off' || st === 'away') { // (gone, or going: nothing to carry on with)
+      if (kp.state !== 'off') this.removeKeeper();
+      if (this.phase === 'night' && st === 'off') this.arrive();
+      return;
+    }
+    if (st === 'van') { this.arrive(); return; }
     kp.x = m.p[0]; kp.z = m.p[1]; kp.facing = m.f; kp.torch = m.h; kp.t = 0;
+    kp.prayed = st !== 'pray' && this.gates.every((g) => g.locked) && !kp.toPray;
     this.keeper.object.visible = true;
     this.beam.visible = true;
     this.keeperCollider.disabled = false;
+    if (st === 'pray') { kp.state = 'pray'; kp.pt = m.w || 0; kp.toPray = true; return; }
+    if (st === 'leave' || this.phase === 'day') { kp.state = 'patrol'; this.leave(); return; }
     const next = this.gates.findIndex((g) => !g.locked);
     if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); } else { kp.state = 'look'; kp.wait = LOOK_TIME; }
   }
 
-  updateVan(dt) {
-    const kp = this.kp, S = this.vanStart, E = this.vanSpot;
-    const t = Math.min(1, kp.t / VAN_DRIVE), e = 1 - (1 - t) * (1 - t) * (1 - t); // slows to a stop
-    const x = S.x + (E.x - S.x) * e, z = S.z + (E.z - S.z) * e;
-    this.van.position.set(x, this.world.heightAt(x, z), z);
-    this.van.rotation.y = E.facing;
-    this.van.updateMatrixWorld();
-    const fx = -Math.sin(E.facing), fz = -Math.cos(E.facing);
-    this.vanColliders.forEach((c, i) => { c.x = x + fx * (i - 1) * (this.vanL / 3); c.z = z + fz * (i - 1) * (this.vanL / 3); c.disabled = false; });
+  /**
+   * Drives the van `dt` along a route (driveIn / driveOut) at town speed, braking to a stop at the
+   * end, turning smoothly with the road. True once it's there.
+   */
+  drive(dt, { pts, cum }) {
+    const kp = this.kp, total = cum.at(-1);
+    kp.s = Math.min(total, (kp.s || 0) + vanSpeed(total - (kp.s || 0)) * dt);
+    const p = pointAlong(pts, cum, kp.s), q = pointAlong(pts, cum, kp.s + 4);
+    const want = q.x !== p.x || q.z !== p.z ? facingTo(p.x, p.z, q.x, q.z) : facingTo(0, 0, p.dx, p.dz);
+    const first = !this.van.visible || kp.s < 0.5;
+    this.van.visible = true;
+    this.placeVan(p.x, p.z, first ? want : this.van.rotation.y + angleDiff(want, this.van.rotation.y) * Math.min(1, dt * 4));
     this.beacon.visible = Math.floor(kp.t * 3) % 2 === 0;
-    if (kp.t < VAN_DRIVE + 1) return;
+    return kp.s >= total - 0.01;
+  }
+
+  updateVan(dt) {
+    const kp = this.kp, E = this.vanSpot;
+    if (!this.drive(dt, this.driveIn)) { kp.parked = kp.t; return; }
+    this.placeVan(E.x, E.z, this.van.rotation.y + angleDiff(E.facing, this.van.rotation.y) * Math.min(1, dt * 4));
+    if (kp.t - kp.parked < 1.2) return;
     // out he gets, on the pavement side, and off to the first gate
+    const x = this.van.position.x, z = this.van.position.z, fx = -Math.sin(E.facing), fz = -Math.cos(E.facing);
     const lx = -fz, lz = fx; // (left of the van)
     const f = this.world.collision.findFreeSpot(x - lx * 1.8, z - lz * 1.8, 0.4);
     kp.x = f.x; kp.z = f.z;
@@ -813,7 +1170,8 @@ export class DayNight {
     this.keeper.object.visible = true;
     this.keeperCollider.disabled = false;
     this.beam.visible = true;
-    if (Math.hypot(this.player.position.x - kp.x, this.player.position.z - kp.z) < 60) this.say(pick(SAY.arrive));
+    this.at(x, z).door();
+    this.say('arrive');
     if (this.gates.length) this.walkTo(...this.gates[0].inside, 'walk'); else this.patrol();
     this.placeKeeper(0);
   }
@@ -825,6 +1183,14 @@ export class DayNight {
     this.keeperCollider.z = kp.z;
     this.keeper.update(dt, { speed: kp.speed, camera: this.camera, facing: kp.facing });
     this.beacon.visible = Math.floor((kp.t || 0) * 3) % 2 === 0;
+    if (kp.state === 'pray') {
+      // at his prayers on the mat (src/characters/poses.js 'Pray', timed by prayerAt)
+      const now = prayerAt(kp.pt || 0);
+      applyPose(this.keeper, 'Pray', { prayer: now.pose, facing: kp.facing });
+      this.mat.visible = now.mat > 0.02;
+      this.mat.scale.set(1, 1, Math.max(0.05, now.mat));
+    }
+    this.footsteps(dt);
     // the torch in his right hand, pointing where he's looking, a little down
     const rx = -Math.cos(kp.facing), rz = Math.sin(kp.facing); // his right
     const hx = kp.x + rx * 0.28 - Math.sin(kp.facing) * 0.25, hz = kp.z + rz * 0.28 - Math.cos(kp.facing) * 0.25;
@@ -836,9 +1202,26 @@ export class DayNight {
     this.spot.target.updateMatrixWorld();
   }
 
+  /** His footsteps (on grass or paths) and, now and then, his keys, heard near him. */
+  footsteps(dt) {
+    const kp = this.kp, p = this.player.position;
+    if (kp.state === 'pray' || kp.speed < 0.3 || Math.hypot(p.x - kp.x, p.z - kp.z) > 42) { kp.stride = 0; return; }
+    const run = kp.speed > 4;
+    kp.stride = (kp.stride || 0) + kp.speed * dt;
+    if (kp.stride < STEP * (run ? 1.9 : 1)) return;
+    kp.stride = 0;
+    kp.steps = (kp.steps || 0) + 1;
+    const road = this.world.roadIndex.nearest(kp.x, kp.z, 1.2);
+    const s = this.at(kp.x, kp.z, 40);
+    s.step(road || !this.inPark(kp.x, kp.z) ? 'hard' : 'grass', run ? 0.85 : 0.5);
+    if (kp.steps % (run ? 3 : 5) === 0) s.keys(run ? 0.5 : 0.25); // (a bunch on his belt)
+  }
+
   caught() {
     const p = this.player.position;
-    this.say(SAY.caught);
+    this.caughtAt = performance.now();
+    if (this.authority) this.say('caught');
+    else this.hear(LINE_IDS.caught[0], true); // (said to us: the host's game sends it to everyone else)
     this.hud.banner('Caught!', 'The park keeper walked you out. Sneak back in if you dare, or wait till morning (K).', '', 4500);
     sfx.pointLost();
     this.caughtTonight = true;
@@ -859,6 +1242,7 @@ export class DayNight {
       }
     }
     this.suspicion = 0;
+    this.inBush = null;
     if (!this.authority) return; // (the host's game runs him)
     this.sus.set('me', 0);
     this.kp.state = 'look';

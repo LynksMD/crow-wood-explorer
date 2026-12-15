@@ -16,7 +16,7 @@ export { FACE_VIEWER, WIND_GLSL } from './trees/shaderChunks.js';
  */
 
 /** Small dense privet leaves for the hedges. */
-function makeHedgeTexture() {
+export function makeHedgeTexture() {
   const S = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = S;

@@ -400,6 +400,88 @@ Object.assign(sfx, {
   },
 });
 
+/* ------------------------------------------------------------------ night (src/game/DayNight.js) */
+
+/** One soft, breathy owl note: a sine gliding down from `f`, wavering if `waver`. */
+function hoot(a, out, t, f, len, vol, waver = 0) {
+  const o = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(f * 1.04, t);
+  o.frequency.exponentialRampToValueAtTime(f, t + 0.06);
+  o.frequency.exponentialRampToValueAtTime(f * 0.93, t + len);
+  if (waver) {
+    const lfo = a.createOscillator(), lg = a.createGain();
+    lfo.frequency.value = 11 + rnd() * 3;
+    lg.gain.value = f * 0.035 * waver;
+    lfo.connect(lg).connect(o.frequency);
+    lfo.start(t); lfo.stop(t + len + 0.05);
+  }
+  lp.type = 'lowpass'; lp.frequency.value = 1400;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.05);
+  g.gain.setValueAtTime(vol * 0.8, t + len * 0.7);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(lp).connect(g).connect(out);
+  o.start(t); o.stop(t + len + 0.05);
+  burst({ dur: len * 0.6, vol: vol * 0.05, freq: f * 2, q: 1.2, type: 'bandpass', delay: t - a.currentTime }); // breath
+}
+
+Object.assign(sfx, {
+  /**
+   * A tawny owl, the UK's night owl: the male's "hoo… hu-hu-hu-hooooo" or the female's sharp
+   * "ke-wick". Play it positionally: sfx.at(pos, …).owl().
+   */
+  owl(vol = 1) {
+    const a = audio();
+    if (!a) return;
+    const v = clamp01(vol) * 0.32, out = synthOut(), k = jitter(0.05);
+    const t = a.currentTime;
+    if (rnd() < 0.3) { // ke-wick
+      const kw = (d, f0, f1, len) => {
+        const o = a.createOscillator(), g = a.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f0 * k, t + d);
+        o.frequency.exponentialRampToValueAtTime(f1 * k, t + d + len);
+        g.gain.setValueAtTime(0.0001, t + d);
+        g.gain.exponentialRampToValueAtTime(v * 0.6, t + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d + len);
+        o.connect(g).connect(out);
+        o.start(t + d); o.stop(t + d + len + 0.03);
+      };
+      kw(0, 1500, 1150, 0.16);
+      kw(0.24, 1250, 1500, 0.2);
+      return;
+    }
+    hoot(a, out, t, 410 * k, 0.7, v);
+    let d = 1.9 + rnd() * 0.6;
+    for (let i = 0; i < 3; i++) { hoot(a, out, t + d, 395 * k, 0.11, v * 0.65); d += 0.17; }
+    hoot(a, out, t + d + 0.08, 400 * k, 1.1, v, 1);
+  },
+  /** A bunch of keys jingling (the park keeper's): a few bright metal clinks. */
+  keys(vol = 1) {
+    const v = clamp01(vol), n = 4 + Math.floor(rnd() * 4);
+    let d = 0;
+    for (let i = 0; i < n; i++) {
+      tone({ freq: 2600 + rnd() * 2600, dur: 0.05 + rnd() * 0.06, type: 'triangle', vol: 0.07 * v, delay: d });
+      burst({ dur: 0.03, vol: 0.05 * v, freq: 6000 + rnd() * 2000, q: 4, type: 'bandpass', delay: d });
+      d += 0.025 + rnd() * 0.06;
+    }
+  },
+  /** A key turning in a padlock, and the shackle snapping shut (or open). */
+  padlock(vol = 1) {
+    const v = clamp01(vol);
+    sfx.keys(v * 0.7);
+    burst({ dur: 0.06, vol: 0.16 * v, freq: 1800, q: 3, type: 'bandpass', delay: 0.35 });
+    tone({ freq: 1250, to: 1150, dur: 0.12, type: 'triangle', vol: 0.12 * v, delay: 0.42 });
+  },
+  /** Pushing into (or through) a bush: a rustle of leaves and twigs. */
+  rustle(vol = 1) {
+    const v = clamp01(vol);
+    for (let i = 0; i < 5; i++) burst({ dur: 0.08 + rnd() * 0.08, vol: (0.06 + rnd() * 0.05) * v, freq: 2500 + rnd() * 2500, q: 0.6, type: 'bandpass', delay: i * (0.03 + rnd() * 0.05) });
+    burst({ dur: 0.05, vol: 0.05 * v, freq: 900, q: 2, type: 'bandpass', delay: 0.1 }); // a twig
+  },
+});
+
 /* ------------------------------------------------------------------ menus */
 
 Object.assign(sfx, {
