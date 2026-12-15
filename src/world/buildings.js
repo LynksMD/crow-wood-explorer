@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MeshBuilder, mulberry32 } from './geometryUtils.js';
 import { createWallMaterial, STYLE, MAT } from './buildingShader.js';
 import { pointInRing } from './osm.js';
+import { collectEntrances } from './shopfronts.js';
 
 /**
  * Turns OpenStreetMap building footprints into British suburban buildings:
@@ -113,6 +114,7 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
   const walls = new WallBuilder();
   const tiles = new MeshBuilder(), slates = new MeshBuilder(), flats = new MeshBuilder(), trims = new MeshBuilder(), signs = new MeshBuilder();
   const props = [];
+  const entrances = []; // doors into shops and pubs (src/world/shopfronts.js, src/game/interiors)
   const c = new THREE.Color(), rc = new THREE.Color(), fc = new THREE.Color();
   const white = new THREE.Color('#f2f2ee'), gutterBlack = new THREE.Color('#26282a'), coping = new THREE.Color('#bdb8ad');
   const potCol = new THREE.Color('#a4573b'), plant = new THREE.Color('#8f9396');
@@ -255,6 +257,7 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
 
     // remembered for the gardens, fences and drives laid out around each house (estate.js)
     b.style = style; b.front = frontInfo; b.ring = rings[0]; b.H = H;
+    if (frontInfo) collectEntrances(entrances, b, frontInfo, myShops, ov, style);
 
     // ---- porch canopy over house doors ----
     if (frontInfo && style === 'house') {
@@ -363,7 +366,7 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
     m.receiveShadow = true;
     m.matrixAutoUpdate = false;
   }
-  return { meshes, props };
+  return { meshes, props, entrances };
 }
 
 function roofMaterial(textures, name, tile) {
