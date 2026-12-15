@@ -34,14 +34,23 @@ test('steps down when slow, stops at the floor, then asks for a lower level', ()
 });
 
 test('finds a stable scale without oscillating', () => {
-  // frame time grows with pixel count: 1.75 → ~30 ms, 1.5 → ~22 ms, 1.375 → ~18.6 ms
-  const cost = (s) => 9.8 * s * s;
+  // frame time grows with pixel count: 1.75 → ~23 ms, 1.625 → ~19.8 ms, 1.5 → ~16.9 ms
+  const cost = (s) => 7.5 * s * s;
   const g = new FrameGovernor({ min: 1, max: 1.75 });
   const d = run(g, cost, 600);
   const changes = d.filter((x) => x.scale);
-  // a few steps to settle, then at most a rare probe upwards with exponential back-off
-  assert.ok(changes.length <= 10, `too many changes: ${changes.map((x) => x.scale).join(' ')}`);
-  assert.ok(g.scale <= 1.5 && g.scale >= 1.25, `settled at ${g.scale}`);
+  // a few steps to settle, then rare probes upwards (at 60 fps it can't see headroom) with
+  // exponential back-off: 30, 60, 120, 240 s
+  assert.ok(changes.length <= 12, `too many changes: ${changes.map((x) => x.scale).join(' ')}`);
+  assert.ok(g.scale <= 1.5 && g.scale >= 1.375, `settled at ${g.scale}`);
+});
+
+test('vsync: a window of mixed 16.7 / 33.3 ms frames counts as slow', () => {
+  // median 16.7 ms but only ~45 fps: every third frame missed the refresh
+  const g = new FrameGovernor({ min: 1, max: 1.75 });
+  let i = 0;
+  run(g, () => (++i % 3 === 0 ? 33.3 : 16.7), 10);
+  assert.ok(g.scale < 1.75, `still at ${g.scale}`);
 });
 
 test('climbs back up when there is headroom again', () => {
@@ -58,4 +67,20 @@ test('new bounds reset to the new top resolution', () => {
   run(g, 40, 10);
   g.setBounds(1, 1.25);
   assert.equal(g.scale, 1.25);
+});
+
+test('56 fps is not good enough: steps down until frames are on time', () => {
+  // a real window that misses 60 by a little delivers steady ~18 ms intervals, not 16.7/33.3
+  const g = new FrameGovernor({ min: 0.6, max: 1.75 });
+  const cost = (s) => (s > 1.6 ? 17.9 : 16.7);
+  run(g, cost, 30);
+  assert.ok(g.scale <= 1.625 && g.scale >= 1.5, `stepped down to ${g.scale}`);
+});
+
+test('a true 60 with rAF timing jitter holds the top resolution', () => {
+  const g = new FrameGovernor({ min: 0.6, max: 1.75 });
+  let i = 0;
+  const d = run(g, () => [15.2, 18.1, 16.4, 16.98][i++ % 4], 60); // mean 16.67
+  assert.deepEqual(d, []);
+  assert.equal(g.scale, 1.75);
 });

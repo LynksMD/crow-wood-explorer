@@ -36,23 +36,23 @@ export class Atmosphere {
     this.sky = new Sky();
     this.sky.scale.setScalar(2000);
     const u = this.sky.material.uniforms;
-    u.turbidity.value = 3.6;
-    u.rayleigh.value = 1.7;
+    u.turbidity.value = 2.4;
+    u.rayleigh.value = 2.2;
     u.mieCoefficient.value = 0.005;
     u.mieDirectionalG.value = 0.84;
     u.sunPosition.value.copy(this.sunDir);
     // built-in drifting cloud layer: a typical "sunny spells" north-west England sky
-    u.cloudCoverage.value = 0.46;
-    u.cloudDensity.value = 0.7;
+    u.cloudCoverage.value = 0.32;
+    u.cloudDensity.value = 0.55;
     u.cloudScale.value = 0.00022;
     u.cloudSpeed.value = 0.00003;
     // The physical sky is very bright next to the sunlit ground once tone-mapped; scale it
     // down so the horizon keeps its blue instead of burning out to white.
     // Near the horizon it fades into the same haze as the fog (warmer towards the sun).
-    this.fogColor = new THREE.Color('#c3ccd4');
+    this.fogColor = new THREE.Color('#b4c2d2');
     this.sunHaze = new THREE.Color('#f2d2a6');
     const su = this.sky.material.uniforms;
-    su.uExposure = { value: 0.6 };
+    su.uExposure = { value: 0.5 };
     su.uHaze = { value: this.fogColor };
     su.uHazeSun = { value: this.sunHaze };
     this.sky.material.fragmentShader = this.sky.material.fragmentShader
@@ -69,14 +69,14 @@ export class Atmosphere {
 
     // --- Haze --- (exponential height fog: ~4% at 60 m, ~20% at 350 m, ~55% at 1.2 km on the ground)
     installHeightFog({ sunDir: this.sunDir, sunHaze: this.sunHaze });
-    scene.fog = new THREE.FogExp2(this.fogColor, 6.5e-4);
+    scene.fog = new THREE.FogExp2(this.fogColor, 5e-4);
     scene.background = this.fogColor.clone();
 
     // --- Lights ---
     // cool sky fill in the shade, warm sun: the colour contrast that reads as "late afternoon"
-    this.hemi = new THREE.HemisphereLight('#b4c9ef', '#55602f', 0.12); // cool sky fill; leaves room for warm sun/shade contrast
+    this.hemi = new THREE.HemisphereLight('#b4c9ef', '#55602f', 0.08); // cool sky fill; leaves room for warm sun/shade contrast
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight('#ffe7c7', 3.7);
+    this.sun = new THREE.DirectionalLight('#ffe7c7', 4.0);
     this.sun.castShadow = true;
     this.shadowRange = 75;
     // where the shadow box is centred (light-space coordinates) and what that was computed for

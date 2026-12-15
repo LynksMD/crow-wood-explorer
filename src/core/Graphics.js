@@ -8,9 +8,10 @@ import { ShadowCache } from './ShadowCache.js';
 import { patchN8AO, tagMaterials } from './aoIndirect.js';
 import { CinematicGradeEffect } from './CinematicGrade.js';
 import { FrameGovernor } from './frameGovernor.js';
+import { SharpenEffect, sharpenFor } from './Sharpen.js';
 
 /**
- * Renderer + post-processing (ambient occlusion, bloom, filmic tone mapping, colour grade)
+ * Renderer + post-processing (ambient occlusion, bloom, colour grade, PBR Neutral tone mapping)
  * with three quality levels. Quality starts from a saved choice or a guess from the
  * device. While playing, the render scale moves in small steps between `pixelRatio` and
  * `pixelRatio × minScale` to hold the frame rate (FrameGovernor); only if that isn't enough
@@ -20,15 +21,26 @@ import { FrameGovernor } from './frameGovernor.js';
  * render size (2520×1575 on a Retina laptop) the full-resolution AO was about half of the
  * frame, and the soft occlusion looks the same at half size (see docs/roadmap.md §6).
  *
- * High keeps 4× MSAA on purpose, although it's High's largest single cost: the scene render
- * takes ~28 ms with it and ~20 ms without at 2520×1575 on an M4 Air (fenced pass timing, park
- * view, Dec 2026). MSAA is what makes alpha-to-coverage work (World.setQuality turns it on for
- * leaves, railings, fences and nets only when msaa > 0). With SMAA instead, distant fences broke
- * into dashes, goal nets went moiré and gate railings striped, visibly, even in a still frame.
- * Don't swap it for SMAA without a replacement for those edges.
+ * Every level aims for 60 fps. On an M4 MacBook Air High's full 1.75× scale takes ~30–40 ms
+ * at the park: the per-pixel cost of the lit scene, not post-processing, sets that. So
+ * High may drop to 0.6 × 1.75 ≈ 1.05× before it gives up a feature, and a contrast-adaptive
+ * sharpen (Sharpen.js) makes up for the browser's soft upscale below full resolution.
+ *
+ * High anti-aliases with SMAA like the other levels. 4× MSAA cost ~7–9 ms a frame at High's
+ * size on that GPU (the scene pass took ~28 ms with it, ~20 ms without, park view), which buys
+ * ~18% more resolution at 60 fps instead. MSAA was also what made alpha-to-coverage work: with
+ * plain SMAA, distant fences broke into dashes, goal nets went moiré and gate railings striped.
+ * src/core/alphaCoverage.js replaces alpha-to-coverage for those cut-outs (wire fences, nets and
+ * railings fade from a crisp cut-out into blended mip coverage at distance; leaves keep their mip
+ * coverage). The park-gate bars are a textured panel now, not 2 cm boxes (landmarks.js
+ * barPanel). Measured with tools/perf/cutouts.mjs, which compares stills and motion against 4×
+ * MSAA. What SMAA still can't fix is sub-pixel *geometry*: the youth shelter's bar sides (a
+ * Blender model) still moiré at distance.
+ *
+ * Dynamic resolution never resizes the canvas (see resize()).
  */
 export const QUALITY = {
-  high: { label: 'High', pixelRatio: 1.75, minScale: 0.72, shadow: 4096, shadowRange: 80, ao: true, aoHalf: true, aoMode: 'Medium', msaa: 4, grass: 34, treeNear: 180, bloom: true, propDistance: 1 },
+  high: { label: 'High', pixelRatio: 1.75, minScale: 0.6, shadow: 4096, shadowRange: 80, ao: true, aoHalf: true, aoMode: 'Medium', aoSamples: 12, msaa: 0, grass: 34, treeNear: 180, bloom: true, propDistance: 1 },
   medium: { label: 'Medium', pixelRatio: 1.25, minScale: 0.8, shadow: 2048, shadowRange: 65, ao: true, aoHalf: true, aoMode: 'Low', msaa: 0, grass: 22, treeNear: 120, bloom: true, propDistance: 0.8 },
   low: { label: 'Low', pixelRatio: 1, minScale: 0.75, shadow: 1024, shadowRange: 50, ao: false, aoHalf: true, msaa: 0, grass: 0, treeNear: 70, bloom: false, propDistance: 0.6 },
 };
@@ -39,6 +51,10 @@ export class Graphics {
   constructor(container) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
     const r = this.renderer;
+    // Shader error checks read every program's link status and logs on first use, which makes
+    // the driver finish compiling right there: ~0.3 s of the loading screen even after the
+    // parallel compile. Kept on in development (vite dev) and with ?shadercheck=1.
+    r.debug.checkShaderErrors = !import.meta.env?.PROD || new URLSearchParams(location.search).get('shadercheck') === '1';
     r.setSize(window.innerWidth, window.innerHeight);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
@@ -84,24 +100,39 @@ export class Graphics {
       Object.assign(this.ao.configuration, {
         aoRadius: 1.8, distanceFalloff: 0.7, intensity: 2.4, aoSamples: 16, denoiseSamples: 8, denoiseRadius: 10,
         gammaCorrection: false, color: new THREE.Color(0.05, 0.06, 0.08),
+        // Explicitly off. Left unset, N8AO searches the scene for transparent materials every
+        // frame and, finding any, renders the scene twice more at full size (plus two depth
+        // copies) just to keep AO off glass. The few transparent things here are small; the
+        // bus-shelter glass writes depth instead (props.js), so AO reads the pane, not the
+        // grass behind it.
+        transparencyAware: false,
       });
+      this.ao.autoDetectTransparency = false; // setting false over false doesn't stop the per-frame search
       this.composer.addPass(this.ao);
       // Occlusion darkens only the sky/bounce share of each pixel (aoIndirect.js); ?aoindirect=0 turns it off for A/B.
       this.aoIndirect = new URLSearchParams(location.search).get('aoindirect') !== '0';
       if (this.aoIndirect) patchN8AO(this.ao);
       // Two versions of the colour pass, so turning bloom off actually skips its blur passes
       // (hiding it with opacity 0 still paid for them every frame).
-      // The grade (CinematicGrade.js, in scene light), filmic tone mapping and a soft vignette,
+      // The grade (CinematicGrade.js, in scene light), tone mapping and a soft vignette,
       // all merged into the same full-screen pass.
+      // Sharpening first: it reads the neighbouring scene pixels (see Sharpen.js); off at full scale.
+      this.sharpeners = [];
+      const sharpen = () => { const e = new SharpenEffect(); this.sharpeners.push(e); return e; };
       const grading = () => [
         new CinematicGradeEffect(),
-        new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }),
+        // Khronos PBR Neutral: keeps the sky blue and sunlit colours true where ACES bleached
+        // the bright sky to white and shifted hues; contrast comes from the grade before it.
+        new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }),
         new VignetteEffect({ darkness: 0.4, offset: 0.3 }),
       ];
       // a soft glow on sunlit glass, white paint and the sky near the sun
-      this.bloom = new BloomEffect({ intensity: 0.11, luminanceThreshold: 0.88, luminanceSmoothing: 0.28, mipmapBlur: true, radius: 0.7 });
-      this.bloomPass = new EffectPass(camera, this.bloom, ...grading());
-      this.plainPass = new EffectPass(camera, ...grading());
+      this.bloom = new BloomEffect({ intensity: 0.11, luminanceThreshold: 0.88, luminanceSmoothing: 0.28, mipmapBlur: true, radius: 0.7, levels: 6 });
+      // The bright-pass runs at full size by default, then the blur's first step halves it
+      // anyway; at half size the glow looks the same and skips a full-size HDR write + read.
+      this.bloom.luminancePass.resolution.scale = 0.5;
+      this.bloomPass = new EffectPass(camera, sharpen(), this.bloom, ...grading());
+      this.plainPass = new EffectPass(camera, sharpen(), ...grading());
       this.mainPass = this.q.bloom ? this.bloomPass : this.plainPass;
       this.composer.addPass(this.mainPass);
       this.smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH }));
@@ -109,7 +140,7 @@ export class Graphics {
     } catch (err) {
       console.warn('[graphics] Post-processing unavailable, falling back to basic rendering.', err);
       this.composer = null;
-      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMapping = THREE.NeutralToneMapping;
     }
     // Static shadows are re-used while the sun's shadow camera stays put (see ShadowCache.js).
     // ?shadowcache=0 turns it off for comparisons.
@@ -121,44 +152,155 @@ export class Graphics {
   }
 
   /**
-   * Compiles every shader the world needs and uploads all geometry and textures before play,
-   * so walking somewhere new for the first time doesn't freeze the game for a second or two.
+   * Gets the world ready to draw without stalls, in two steps.
    *
-   * Everything is made visible and un-culled for one hidden frame (restored afterwards):
-   * that also builds the shadow-map depth shaders and the post-processing passes, which
-   * renderer.compile() alone doesn't. Shaders are compiled against the post-processing
-   * buffer the scene really renders into; compiling for the screen produced versions
-   * (other colour space / tone mapping) that were never used.
+   * 1. Blocking (loading screen): every material in the world is compiled in parallel
+   *    (`compileAsync`, against the post-processing buffer the scene really renders into, so the
+   *    programs match), then one real frame is drawn, which uploads what's around the spawn and
+   *    builds the shadow and post-processing shaders.
+   * 2. In the background (`trickleUpload`, a few ms per frame from the next frame on, mostly
+   *    while the title menu is up): everything that frame didn't draw (distant chunks, objects
+   *    behind the camera or hidden by distance culling) is drawn in small batches into a 1×1
+   *    target, which uploads its geometry and textures. So walking somewhere new still never
+   *    uploads a whole area at once, but the loading screen no longer waits for the whole map.
+   *
+   * Before the split the blocking step drew everything at full size: about 1.3–3 s of the loading
+   * screen, mostly texture uploads, buffer creation and waiting for shader links.
    */
   async warmUp() {
     const r = this.renderer, scene = this.scene, camera = this.camera;
+    const t0 = performance.now();
     const saved = [];
     if (this.aoIndirect) tagMaterials(scene); // AO on indirect light only (aoIndirect.js); before compiling, so no recompiles later
     scene.traverse((o) => { saved.push(o, o.visible, o.frustumCulled); o.visible = true; o.frustumCulled = false; });
     try {
       const prev = r.getRenderTarget();
       if (this.composer) r.setRenderTarget(this.composer.inputBuffer);
-      await r.compileAsync(scene, camera); // parallel compile where the browser supports it
+      await Promise.all([
+        r.compileAsync(scene, camera), // parallel compile where the browser supports it
+        this.compilePostAsync(), // the post-processing passes' own shaders, alongside
+      ]);
       r.setRenderTarget(prev);
-      this.render(0);
     } catch (err) {
-      console.warn('[graphics] warm-up skipped', err);
+      console.warn('[graphics] warm-up compile skipped', err);
     } finally {
       for (let i = 0; i < saved.length; i += 3) { saved[i].visible = saved[i + 1]; saved[i].frustumCulled = saved[i + 2]; }
+    }
+    const t1 = performance.now();
+    // one real frame: uploads what the camera sees and builds the shadow + post shaders
+    const drawn = new Set();
+    const mark = function () { drawn.add(this); };
+    const hooked = [];
+    scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine) && o.onBeforeRender === THREE.Object3D.prototype.onBeforeRender) { o.onBeforeRender = mark; hooked.push(o); } });
+    const progsBefore = r.info.programs?.length ?? 0;
+    try {
+      this.render(0);
+    } catch (err) {
+      console.warn('[graphics] warm-up frame skipped', err);
+    } finally {
+      for (const o of hooked) delete o.onBeforeRender;
       this.shadowCache?.invalidate();
     }
+    this.warmUpStats = { compileMs: Math.round(t1 - t0), frameMs: Math.round(performance.now() - t1), programs: progsBefore, post: this.postPrograms, newInFrame: (r.info.programs?.length ?? 0) - progsBefore };
+    // the rest, in the background
+    this.pendingUpload = [];
+    scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine) && !drawn.has(o) && !o.isSkinnedMesh) this.pendingUpload.push(o); });
+    this.pendingUpload.reverse(); // pop() takes them in scene order
+  }
+
+  /**
+   * Compiles the post-processing shaders (N8AO, bloom, grade, SMAA) in parallel with the scene's,
+   * instead of one after another on the first frame. Their materials are found by looking
+   * through the passes' fields; each goes on a triangle in a throwaway scene for compileAsync.
+   */
+  compilePostAsync() {
+    if (!this.composer) return Promise.resolve();
+    const mats = new Set(), seen = new Set();
+    const scan = (o, depth) => {
+      if (!o || typeof o !== 'object' || seen.has(o) || depth > 4) return;
+      seen.add(o);
+      if (o.isShaderMaterial || o.isRawShaderMaterial) { mats.add(o); return; }
+      if (o.isWebGLRenderer || o.isScene || o.isCamera || o.isTexture || o.isRenderTarget || o.isWebGLRenderTarget || o.isBufferGeometry || ArrayBuffer.isView(o)) return;
+      for (const v of Array.isArray(o) ? o : Object.values(o)) if (v && typeof v === 'object') scan(v, depth + 1);
+    };
+    for (const pass of this.composer.passes) scan(pass, 0);
+    for (const p of [this.bloomPass, this.plainPass, this.smaaPass]) scan(p, 0);
+    const sc = new THREE.Scene(), tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    for (const m of mats) { const mesh = new THREE.Mesh(tri, m); mesh.frustumCulled = false; sc.add(mesh); }
+    this.postPrograms = mats.size;
+    return this.renderer.compileAsync(sc, this.camera).catch(() => {});
+  }
+
+  /**
+   * Draws a batch of not-yet-drawn objects into a 1×1 target (see warmUp) until `budgetMs` of
+   * main-thread time is spent. Only those objects render: they and the lights go on a spare
+   * layer that the camera looks at alone for this draw. The shadow map isn't touched.
+   */
+  trickleUpload(budgetMs) {
+    const list = this.pendingUpload;
+    if (!list?.length) return;
+    const r = this.renderer, scene = this.scene, camera = this.camera, LAYER = 31;
+    if (!this.uploadTarget) {
+      this.uploadTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+      this.uploadLights = [];
+      scene.traverse((o) => { if (o.isLight) this.uploadLights.push(o); });
+    }
+    const t0 = performance.now();
+    const batch = [], restore = [];
+    const show = (o) => { restore.push(o, o.visible, o.frustumCulled, o.layers.mask); o.visible = true; o.frustumCulled = false; o.layers.enable(LAYER); };
+    for (const l of this.uploadLights) show(l);
+    while (list.length && batch.length < 40) {
+      const o = list.pop();
+      if (!o.parent) continue; // removed from the world since
+      batch.push(o);
+      show(o);
+      for (let p = o.parent; p && p !== scene; p = p.parent) if (!p.visible) { restore.push(p, p.visible, p.frustumCulled, p.layers.mask); p.visible = true; }
+    }
+    if (!batch.length) return;
+    const prevTarget = r.getRenderTarget(), prevMask = camera.layers.mask, prevAuto = r.shadowMap.autoUpdate, prevBg = scene.background;
+    camera.layers.set(LAYER);
+    r.shadowMap.autoUpdate = false;
+    scene.background = null;
+    try {
+      r.setRenderTarget(this.uploadTarget);
+      r.render(scene, camera);
+    } catch (err) {
+      console.warn('[graphics] background upload failed', err);
+      list.length = 0;
+    } finally {
+      r.setRenderTarget(prevTarget);
+      camera.layers.mask = prevMask;
+      r.shadowMap.autoUpdate = prevAuto;
+      scene.background = prevBg;
+      for (let i = restore.length - 4; i >= 0; i -= 4) { const o = restore[i]; o.visible = restore[i + 1]; o.frustumCulled = restore[i + 2]; o.layers.mask = restore[i + 3]; }
+    }
+    this.uploadMs = (this.uploadMs || 0) + performance.now() - t0;
+    if (performance.now() - t0 < budgetMs * 0.5 && list.length) this.trickleUpload(budgetMs - (performance.now() - t0));
   }
 
   apply() {
     const q = this.q;
     const r = this.renderer;
     this.setGovernorBounds();
-    r.setPixelRatio(this.governor.scale);
+    // The canvas stays at the level's full size; dynamic resolution scales only the render
+    // targets inside (applyRenderScale), see resize().
+    r.setPixelRatio(this.governor.max);
     if (this.composer) {
       this.composer.multisampling = q.msaa;
+      // Only the scene render needs MSAA. The composer gives its second (ping-pong) buffer the
+      // same sample count, so the AO pass wrote a full-size 4× multisampled HDR image and then
+      // resolved it again every frame. Full-screen passes gain nothing from that.
+      const out = this.composer.outputBuffer;
+      if (out.samples !== 0) { out.samples = 0; out.dispose(); }
       this.ao.enabled = q.ao;
       this.ao.configuration.halfRes = q.aoHalf;
       this.ao.setQualityMode?.(q.aoMode || 'Low');
+      // N8AO's depth mip atlas cost ~2 ms a frame at High's size with no visible difference at
+      // this radius, and 12 samples look the same as 16 after the denoise (~1 ms less).
+      this.ao.configuration.depthMips = false;
+      if (q.aoSamples) this.ao.configuration.aoSamples = q.aoSamples;
       // SMAA replaces MSAA on lower settings; whichever pass is last must draw to the screen
       const want = q.bloom ? this.bloomPass : this.plainPass;
       if (want !== this.mainPass) {
@@ -172,7 +314,14 @@ export class Graphics {
       this.smaaPass.renderToScreen = this.smaaPass.enabled;
     }
     this.resize();
+    this.updateSharpen();
     for (const fn of this.listeners) fn(q, this.level);
+  }
+
+  /** Sharpening that makes up for the browser stretching a lower-resolution canvas. */
+  updateSharpen() {
+    const v = sharpenFor(this.renderScale(), window.devicePixelRatio || 1);
+    for (const e of this.sharpeners || []) e.strength = v;
   }
 
   onChange(fn) {
@@ -196,14 +345,48 @@ export class Graphics {
     return QUALITY[next].label;
   }
 
+  /** The pixel ratio the scene is rendered at now (dynamic resolution), ≤ the canvas's. */
+  renderScale() {
+    return this.composer ? Math.min(this.governor.scale, this.renderer.getPixelRatio()) : this.renderer.getPixelRatio();
+  }
+
+  /**
+   * Window size changes resize the canvas. Dynamic resolution doesn't: resizing a WebGL canvas
+   * makes the browser reallocate its drawing buffer, which stalled the frame for 20–90 ms on
+   * an M4 Air, a visible hitch at every step the governor took while walking. Instead the
+   * canvas keeps the level's full size and only the post-processing chain's render targets
+   * follow the scale; the last pass (SMAA) draws to the canvas and upscales as it samples.
+   */
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setSize(w, h);
-    this.composer?.setSize(w, h);
+    const size = this.renderer.getSize(new THREE.Vector2());
+    if (size.x !== w || size.y !== h) this.renderer.setSize(w, h);
     if (this.camera) {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
     }
+    this.applyRenderScale(true);
+  }
+
+  /** Sizes the render targets for the current dynamic-resolution scale (see resize()). */
+  applyRenderScale(force = false) {
+    const r = this.renderer, c = this.composer;
+    if (!c) {
+      // no post-processing: the canvas itself has to change size
+      if (r.getPixelRatio() !== this.governor.scale) { r.setPixelRatio(this.governor.scale); r.setSize(window.innerWidth, window.innerHeight); }
+      r.drawHeight = r.domElement.height;
+      return;
+    }
+    const s = this.renderScale();
+    const W = Math.max(1, Math.round(window.innerWidth * s)), H = Math.max(1, Math.round(window.innerHeight * s));
+    if (!force && this.targetSize && this.targetSize.x === W && this.targetSize.y === H) return;
+    this.targetSize = new THREE.Vector2(W, H);
+    c.inputBuffer.setSize(W, H);
+    c.outputBuffer.setSize(W, H);
+    c.depthRenderTarget?.setSize(W, H);
+    for (const pass of c.passes) pass.setSize(W, H);
+    for (const pass of [this.bloomPass, this.plainPass]) if (!c.passes.includes(pass)) pass.setSize(W, H);
+    r.drawHeight = H; // what point sprites size themselves by (carFx.js)
   }
 
   /**
@@ -215,8 +398,8 @@ export class Graphics {
     const d = this.governor.sample(dt * 1000);
     if (!d) return null;
     if (d.scale && this.drsEnabled) {
-      this.renderer.setPixelRatio(d.scale);
-      this.resize();
+      this.applyRenderScale();
+      this.updateSharpen();
       return null;
     }
     if (d.level && !this.userChoseQuality && this.level !== 'low' && this.autoLevelChanges < 1) {
@@ -236,15 +419,16 @@ export class Graphics {
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     this.lastFrame = { calls: info.render.calls, triangles: info.render.triangles };
+    if (this.pendingUpload?.length) this.trickleUpload(this.uploadBudgetMs ?? 4);
   }
 
   /** Numbers for the performance overlay. */
   stats() {
-    const r = this.renderer, size = r.getDrawingBufferSize(new THREE.Vector2());
+    const r = this.renderer, size = this.targetSize || r.getDrawingBufferSize(new THREE.Vector2());
     return {
       ...this.lastFrame,
       quality: this.q.label,
-      width: size.x, height: size.y, pixelRatio: r.getPixelRatio(), maxPixelRatio: this.governor.max, drs: this.drsEnabled,
+      width: size.x, height: size.y, pixelRatio: this.renderScale(), maxPixelRatio: this.governor.max, drs: this.drsEnabled,
       geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0,
     };
   }

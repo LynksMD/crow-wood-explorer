@@ -341,3 +341,104 @@ Trade-offs: half-resolution AO softens contact darkening slightly on High. Dynam
 Not measured: GPU memory, real phones (only a 390×844 touch emulation was checked, on Low), and a quiet-machine A/B of the whole table.
 
 Next opportunities: frustum-cull tree instances per tile (`vegetation.js`); the grass mesh has `frustumCulled = false`; look into Medium's arrival frames; rerun the full A/B on a quiet machine.
+
+### Performance pass 4: High at 60 fps on the M4 Air (December 2026)
+
+Goal: High holds 60 fps in a real browser window on a fanless M4 MacBook Air (Chrome 159, Retina at 2×, vsync on, dynamic resolution on as shipped). Measured with `tools/perf/realtest.mjs` in ABBA order. Each run first waits for the GPU to be idle (`ioreg` utilisation under 10%), with 45 s pauses between runs. "Before" is the tree as it stood before this pass; "after" adds only this pass's files. On time means frames shown on the next refresh (under 18 ms).
+
+| High, as shipped | Before: fps (on time) | After: fps (on time) |
+|---|---|---|
+| Window 1470×687, park / spawn / street / skate | 46.8 / 53.7 / 55.0 / 48.7 (2–41%) | 60 / 60 / 60 / 60 (92–99%) |
+| Window 1470×687, 30 s walk | 46.9 (2%) | 60 (91%) |
+| Window: render scale held | 1.75 | 1.75 |
+| Fullscreen 1470×863, park / spawn / street / skate | 44.3 / 51.4 / 52.4 / 46.2 (0–22%) | 59.9 / 60 / 60 / 60 (93–99%) |
+| Fullscreen, 30 s walk | 45.3 (0.5%) | 59.4 (86%) |
+| Fullscreen: render scale | 1.75 → 1.625 | 1.75 → 1.5 during the walk |
+
+The old governor aimed for 50 fps, so before this pass High stayed at full resolution and ran at 44–55 fps. Fixed-scale measurements came from headless Chrome at 1440×900, 2× and 2520×1575 px, park view, on a quiet machine:
+- whole frame: 42–46 ms before, ~37 ms after the AO, MSAA and bloom fixes;
+- floor at a tiny render scale: 12.7 ms before, ~8 ms after the tile change;
+- main thread: 11–16 ms before, 4–5 ms after.
+
+Fenced pass timing showed the scene render was ~28 ms with 4× MSAA and ~20 ms without it. Hiding one category at a time saved about 8 ms for the ground, 7 ms for trees, 8 ms for buildings and 7 ms for props, fences and cars.
+
+What changed:
+
+- **No MSAA on High; SMAA instead** (`Graphics.js`). 4× MSAA cost 7–9 ms at 2520×1575 and never smoothed the alpha-tested edges (foliage, fences) anyway. The post-processing output buffer had also inherited the MSAA samples; it doesn't now.
+- **Sharpen when the resolution drops** (`Sharpen.js`). Contrast-adaptive, applied in the same pass as the grade, and only below full resolution. Strength follows the stretch factor.
+- **Dynamic resolution aims for 60 fps** (`frameGovernor.js`, 9 tests). "Slow" is the trimmed mean over 17.3 ms (under ~57.5 fps). The old gap between "slow" (18 ms) and "good" (17.3 ms) let 55–57 fps sit unjudged; a test now covers it. High can go down to 0.6 of 1.75 (about 1× CSS px). Scales that proved too slow are held off for 30 s, doubling to 8 minutes.
+- **Shadow map restored in patches** (`ShadowCache.js`). The cached static map used to be copied back in full every frame: 4096², about 128 MB of traffic, up to 1.6 ms. Now only the rectangles the moving casters covered last frame are copied back. Skinned characters use their bones' extent plus 0.6 m; instanced crowds use one sphere per instance. It falls back to a full copy over half the map or without usable bounds. It was checked texel for texel against a full redraw on 59 frames of walking. A negative control (no restore) failed on all 59, so the check can catch a missed patch.
+- **Shadow box with 4 m hysteresis** (`Atmosphere.js`). Snapped to texels, so the static cache survives walking.
+- **AO without its transparency search** (`Graphics.js`, `props.js`). N8AO walked the whole scene every frame to auto-detect transparency, then rendered the scene twice more. Glass now writes depth, so this is off.
+- **Bloom bright-pass at half resolution.**
+- **Fewer draw calls** (`chunking.js`, `World.js`). 192 m tiles, and 384 m for roads and paths: 647 → 356 draws in the park view's main pass. `?cell=` overrides the tile size for A/B tests.
+- **Ground holes in the mesh** (`ground.js`). Holes under mounds and dips are cut into the geometry rather than discarded in the shader, so Apple's hidden-surface removal works on the ground. The shader path remains as a fallback for overlapping holes. This one wasn't timed on its own (contention).
+
+Real-window paired ablation (fullscreen, scale 1.75, DRS off; each variant against the frames just before and after it) of what remains:
+
+| Change | Δ ms |
+|---|---|
+| AO off | −4.6 |
+| Anisotropy 8 → 2 | −1.6 |
+| Shadow map 4096 → 2048 | −1.6 |
+| Bloom off | −1.2 |
+| AO 'Performance' mode | −1.0 |
+| Anisotropy 8 → 4 | −0.6 |
+
+None was needed, so High keeps all of them.
+
+Trade-offs:
+- SMAA shimmers slightly more than MSAA on thin distant rails and gates.
+- In fullscreen High trims to 1.5–1.625× on the busiest views, with the sharpen covering most of the softness.
+- A hot machine steps down further. The Air throttles after a few minutes of full GPU load.
+
+Not measured:
+- GPU memory.
+- Battery power (all runs on AC).
+- External displays at 1×.
+- Machines other than this M4 Air.
+- Long sessions beyond ~2 minutes per run, so the effect of throttling on the settled scale is only partly seen.
+
+How to rerun: `node tools/perf/realtest.mjs high <url> 30` (window), or `FULL=1 node tools/perf/realtest.mjs high <url> 30` (fullscreen; it warns if macOS ignored the request). Check `ioreg -r -d 1 -c IOAccelerator | grep -oE '"Device Utilization %"=[0-9]+'` is near 0 first: other browser tabs and probes were found holding the GPU at 70–100%.
+
+### Performance and realism pass 5: smoothness and the look (December 2026)
+
+Goal: High should feel smooth on the M4 Air (no hitches, not just a good average) and look closer to a modern game. This pass includes pass 4 (above, which was never merged on its own), plus the shadow-cache fixes from the perf thread in main.
+
+Real window, High as shipped (dynamic resolution on, vsync), Chrome 159 on the M4 Air at 2×, run on a quiet GPU (`ioreg` under 10%). Order: candidate, then base, 45 s apart, run twice. Base is main's working tree before pass 4. `vsync` is the share of frames on consecutive refreshes, from rAF timestamps (`tools/perf/realtest.mjs`).
+
+| Window 1470×687 | Base: fps | After: fps | After: vsync | Base → after: worst frame on the walk |
+|---|---|---|---|---|
+| park / spawn / street / skate, run 1 | 43.4 / 50.0 / 51.0 / 44.6 | 60 / 60 / 60 / 60 | 92–93% | — |
+| 30 s walk, run 1 | 46.1 | 59.7 | 91.5% | 99 → 25 ms |
+| park / spawn / street / skate, run 2 | 45.9 / 52.5 / 52.9 / 45.0 | 60 / 60 / 60 / 59.3 | 90–94% | — |
+| 30 s walk, run 2 | 45.7 | 58.2 | 89.9% | 134 → 27 ms |
+
+Against main as merged (65bff96: pass 3, 4× MSAA on High and the shadow-cache fix) in the same window, same order: park / spawn / street / skate went from 48.3 / 55.4 / 51.6 / 50.3 fps to 60 / 60 / 60 / 60, and the walk from 49.7 fps (worst frame 128.5 ms) to 59.7 fps (worst 26.5 ms). The render scale stayed at the full 1.75 throughout.
+
+The render scale settled at 1.375–1.75. macOS refused fullscreen in every attempt; at 1200×643 the result was 60 fps in every view and 59.5 on the walk (base: 46–55). Headless, the 30 s walk had 0 frames over 40 ms (`tools/perf/hitch.mjs`). First visits to seven areas: worst frame 18–27 ms (base 26–32), none over 100 ms.
+
+What changed:
+
+- **Dynamic resolution no longer resizes the canvas** (`Graphics.js` resize / applyRenderScale). Each governor step called `setPixelRatio` and the browser reallocated the WebGL drawing buffer: 20–93 ms, a visible hitch every few seconds while walking (found with `hitch.mjs`). Now the canvas stays at the level's full size and only the post-processing targets follow the scale. The last pass upscales as it draws. A scale change costs 0.2–0.3 ms. Code that needs the scene's pixel size reads `graphics.renderScale()` or `renderer.drawHeight`, not `getPixelRatio()`.
+- **Shadow cache actually caches** (`ShadowCache.js`; the instance part was found here and in the perf thread at the same time). Animated instanced meshes, such as the crows' instance matrices rewritten every frame, counted as a change to the static set, and post-processing passes invalidated the cache. Together these rebuilt the 4096² map every frame. Now animated instances count as moving casters, and only renders that draw the sun's map can invalidate it. Cache reuse when standing still went from 0 to 100% of frames. Checked texel for texel against a normal redraw (`shadowtest.mjs`): 12 of 12 frames identical.
+- **Cheaper AO** (`Graphics.js`). N8AO's depth mip atlas is off (−2 ms) and High uses 12 samples instead of 16 (−1.8 ms). Paired ablation in a real window; screenshots looked identical.
+- **Shader compile and upload off the critical path** (`Graphics.warmUp`). The scene and post-processing programs compile in parallel (`compileAsync` with KHR_parallel_shader_compile), and meshes the first frame didn't draw upload in small batches over the next frames. Blocking warm-up went from 1.2–2.8 s to ~0.86 s.
+- **Anti-aliasing for cut-outs without MSAA** (`src/core/alphaCoverage.js`). With SMAA in place of 4× MSAA, alpha-to-coverage was gone: distant fences broke into dashes, goal nets went moiré and gate railings striped. Wire fences, nets and railings now fade from a crisp cut-out to blended mip coverage at distance, sampled from the conservative (worst-axis) mip so panels seen edge-on don't stripe. Leaves keep their coverage as they minify. The park gates' 2 cm bar boxes are now a textured panel (`landmarks.js` barPanel), because sub-pixel geometry is something SMAA can't fix. Motion shimmer in the fence band (`cutouts.mjs` plus `shimmer.py`; lower is steadier):
+
+  | Render scale | 4× MSAA | SMAA, plain cut-out | SMAA + alphaCoverage |
+  |---|---|---|---|
+  | 1.25 | 3.70 | 3.82 | 3.33 |
+  | 1.75 | 3.35 | 3.76 | 3.14 |
+
+  Still open: the youth shelter's bar sides (a Blender model with real bars) moiré at distance.
+- **The look.**
+  - Tone mapping is Khronos PBR Neutral rather than ACES, so the sky stays blue instead of clipping to white and colours keep their hue.
+  - The grade has more contrast (0.14 → 0.28) and less vibrance (0.16 → 0.08).
+  - A clearer late-afternoon sky: turbidity 2.4, rayleigh 2.2, fewer clouds, sky exposure 0.5. The fog is lighter and bluer.
+  - Lighting: sun 4.0, hemisphere fill 0.08, environment 0.22. Lit-to-shade contrast is close to a real sunny afternoon.
+  - Turf: a shared tint (`palette.js` TURF_TINT) and a large-scale variation (worn and lush patches) used by both the ground and the grass blades, so the two match; softer mowing stripes.
+  - Trees vary more in tint from one to the next.
+- **Interior-mapped windows** (`buildingShader.js`). Glass is dark and glossy, with a parallax room traced behind each pane: floor, ceiling light, back wall with door and furniture, side cupboards. About 12% of rooms are lit. Curtains, blinds and net curtains hide or soften the room. Reflections fade near the horizon, where neighbouring houses would block the sky. All this is in the façade shader, with no extra geometry or draws.
+
+How to rerun: `node tools/perf/realtest.mjs high <url> 25` (check `ioreg` first: orphaned game tabs in other sessions' browsers held the GPU at 85% during this pass), `node tools/perf/hitch.mjs <url> 30`, `node tools/perf/cutouts.mjs <url> <dir>` then `python3 tools/perf/shimmer.py <dir>`.

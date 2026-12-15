@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { TURF_TINT } from './palette.js';
 import { FACE_VIEWER, WIND_GLSL } from './vegetation.js';
+import { TURF_VARIATION } from './ground.js';
 
 /**
  * Real grass blades around the player. Clumps sit on a fixed world grid (so they never
@@ -67,12 +69,12 @@ export class GrassField {
     this.uniforms = { ...uniforms, uCentre: { value: new THREE.Vector3() }, uRadius: { value: 30 } };
     this.geometry = clumpGeometry();
     this.farGeometry = clumpGeometry(8, 1, 1.6);
-    this.material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.85, color: '#ffffff' });
+    this.material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.85, color: new THREE.Color(...TURF_TINT) });
     const u = this.uniforms;
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, u);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec3 uCentre; uniform float uRadius; varying float vH;\n${WIND_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec3 uCentre; uniform float uRadius; varying float vH; varying vec3 vTurf;\n${WIND_GLSL}\n${TURF_VARIATION}`)
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
@@ -89,20 +91,21 @@ export class GrassField {
           transformed.xz += wl.xz * k * (0.25 + 1.1 * gust);
           transformed.x += sway * k;
           transformed.z += sway * k * 0.5;
-          vH = uv.y;`,
+          vH = uv.y;
+          vTurf = turfVariation(ip.xz);`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vH;')
+        .replace('#include <common>', '#include <common>\nvarying float vH; varying vec3 vTurf;')
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
           // darker, bluer roots; sun-bleached tips
-          diffuseColor.rgb *= mix(vec3(0.45, 0.5, 0.38), vec3(1.05, 1.04, 0.92), vH);`,
+          diffuseColor.rgb *= mix(vec3(0.45, 0.5, 0.38), vec3(1.05, 1.04, 0.92), vH) * vTurf;`,
         )
         .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '') + FACE_VIEWER)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.06 * vH;');
     };
-    this.material.customProgramCacheKey = () => 'grass-v3';
+    this.material.customProgramCacheKey = () => 'grass-v4';
     this.mesh = null;
     this.last = null;
   }

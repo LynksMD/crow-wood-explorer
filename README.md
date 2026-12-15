@@ -194,24 +194,31 @@ There are three quality levels. Switch with `G` or the **Graphics** button; the 
 
 | Level | What you get | Good for |
 |---|---|---|
-| **High** | Sharp shadows, ambient occlusion (computed at half resolution and upscaled along edges), 4× MSAA, grass blades 34 m around you, detailed trees out to 180 m, small props drawn to full distance | Desktop graphics cards, recent MacBooks |
+| **High** | Sharp shadows, ambient occlusion (computed at half resolution and upscaled along edges), SMAA with distance-aware fences and railings, grass blades 34 m around you, detailed trees out to 180 m, small props drawn to full distance | Desktop graphics cards, recent MacBooks |
 | **Medium** | Softer shadows, half-resolution lighter ambient occlusion, SMAA, grass to 22 m, small props drawn to 80% of the distance | Most laptops |
 | **Low** | No ambient occlusion, bloom or grass blades, smaller shadow map, small props drawn to 60% of the distance | Phones, older machines |
 
 Every level has the same sky, haze, sun, colour grade and camera. The levels only change how much detail is drawn.
 
-Phones start on Low and computers on High. While you play, the game keeps the frame rate steady by adjusting the render resolution in small steps (down to about three-quarters of the level's full resolution), whichever level you're on. It steps down quickly when frames are slow and goes back up only after several smooth seconds. A resolution that was too slow isn't tried again for a while (20 s, then up to almost 3 minutes), so it doesn't flicker between sizes. Only if the lowest resolution still runs below about 35 fps does it step the quality level down, once, and it tells you. It never changes a level you chose yourself. Add `?drs=0` to the address to keep the resolution fixed.
+Phones start on Low and computers on High. While you play, the game aims for 60 fps by adjusting the render resolution in small steps, whichever level you're on: High can go down to 0.6 of its full resolution (about 1× the screen's CSS size on a Retina laptop), Medium and Low to about three-quarters. It steps down quickly when frames are slow (an average below about 57.5 fps), judging by the average frame time rather than the median, so missed refreshes count. It goes back up only after several smooth seconds. A resolution that was too slow isn't tried again for a while (30 s, then up to 8 minutes), so it doesn't flicker between sizes. Below full resolution a light contrast-adaptive sharpen keeps edges crisp after the browser stretches the picture to the screen. Only if the lowest resolution still runs below about 43 fps does it step the quality level down, once, and it tells you. It never changes a level you chose yourself. Add `?drs=0` to the address to keep the resolution fixed.
 
 Press `` ` `` (or open the game with `?fps` on the end of the address) to show the frame rate, frame time, slowest frame, draw calls, triangles, render size (with the current and full resolution scale) and quality level.
 
 What keeps it fast:
 
-- The merged and instanced scenery (houses, gardens, fences, cars, street furniture) is split into 128 m tiles so the parts behind the camera or out of view aren't drawn.
+- The merged and instanced scenery (houses, gardens, fences, cars, street furniture) is split into 192 m tiles so the parts behind the camera or out of view aren't drawn. Roads and paths, which are flat and cheap to draw, use 384 m tiles: each tile is a draw call, and on a Mac in Chrome the number of draw calls costs more than the triangles.
 - Small props (bins, bollards, garden clutter) stop being drawn beyond a distance based on their size, where they're only a few pixels tall. Fine parts of bigger things (car trim and wheels, fence posts, gutters and fascias) go sooner, at a pixel or two.
 - The static world isn't re-positioned every frame.
 - Only trees near you cast shadows (shadows only reach about 80 m anyway); mid-distance trees keep full detail without the shadow cost.
 - Grass right around you has full blades; further out it uses simpler clumps.
-- Bloom is skipped entirely when it's off, instead of being drawn invisibly.
+- Bloom is skipped entirely when it's off, instead of being drawn invisibly. Its bright-pass runs at half resolution.
+- The sun's shadow box moves only after you've walked about 4 m, so static shadows are re-used while you walk instead of being redrawn every frame. Each frame only the patches that moving characters and objects covered are restored from the saved copy, not the whole shadow map.
+- Ambient occlusion doesn't search the scene for transparent objects every frame or render the scene again for them. The bus-shelter glass writes depth instead.
+- The ground has its holes under mounds and dips cut into its mesh rather than discarded in its shader, so the GPU can skip ground that's hidden behind grass, hedges and walls.
+- Changing the render resolution never resizes the canvas. Resizing it made the browser reallocate its drawing buffer, a 20–90 ms hitch each time. Only the internal render targets change size.
+- Static shadows are kept between frames even with animated crowds and crows about, and the shadow map is only redrawn when the sun's shadow box moves.
+- Shaders compile in parallel while the loading screen is up, and anything the first frame didn't draw is uploaded in small batches over the next frames, so the first walk around doesn't stutter.
+- Without MSAA, fences, goal nets and railings would break into dashes and stripes in the distance. Instead they fade from crisp cut-outs into an even see-through haze, and leaves keep their density far away (`src/core/alphaCoverage.js`).
 
 ## How the place was made (and where Google Maps fits in)
 

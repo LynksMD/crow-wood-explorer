@@ -52,9 +52,33 @@ export function createWallMaterial(textures) {
       .replace('#include <normal_fragment_maps>', `
         vec3 mapN = F.nrm * 2.0 - 1.0;
         mapN.xy *= normalScale * (1.0 - F.flatN);
-        normal = normalize( tbn * mapN );`);
+        normal = normalize( tbn * mapN );
+        if (F.room.z >= 0.0) {
+          // each pane sits very slightly off true, so neighbouring panes reflect differently
+          float pane = fh(floor(F.room.x * 1.7) + F.room.w * 131.0 + floor(F.room.y * 1.3) * 7.0);
+          normal = normalize(normal + (tbn[0] * (pane - 0.5) + tbn[1] * (fh(pane * 17.0) - 0.5)) * 0.06);
+        }
+        if (F.room.z > 0.0) {
+          // the view ray in the wall's frame (tbn: along the wall, up, out), then the room it sees
+          vec3 vd = normalize(-vViewPosition);
+          vec3 dt = vec3(dot(vd, normalize(tbn[0])), dot(vd, normalize(tbn[1])), dot(vd, normalize(tbn[2])));
+          float fres = 0.04 + 0.96 * pow(1.0 - clamp(-dt.z, 0.0, 1.0), 5.0);
+          totalEmissiveRadiance += roomRadiance(F, dt) * F.room.z * (1.0 - fres);
+        }`)
+      // Glass reflects the sky at full strength: the scene's environment light is turned down
+      // to act as ambient fill (Atmosphere.js), which left the panes dull.
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        if (F.room.z >= 0.0) {
+          // At street level a window mirrors the houses and hedges across the road, not open
+          // sky: reflections below ~15° are mostly occluded (a dark brick-and-foliage tone),
+          // only steeper ones show the sky (upper windows seen from below).
+          vec3 rw = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix);
+          float open = smoothstep(0.05, 0.32, rw.y);
+          reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * mix(0.18, 1.5, open)
+            + vec3(0.05, 0.045, 0.04) * (1.0 - open) * (0.04 + 0.96 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0));
+        }`);
   };
-  mat.customProgramCacheKey = () => 'facade-v6';
+  mat.customProgramCacheKey = () => 'facade-v8';
   return mat;
 }
 
@@ -62,7 +86,10 @@ const FACADE_GLSL = /* glsl */ `
 uniform sampler2D tBrick, tBrickN, tRender, tRenderN, tWood, tWoodN;
 uniform vec3 uRenderAvg;
 varying vec4 vA; varying vec4 vB; varying vec2 vW;
-struct Facade { vec3 color; float rough; float metal; float flatN; vec3 nrm; };
+// room: window glass only — (x across the bay from its centre m, height in the storey m,
+//   how much of the room shows through 0–1, room seed); room.z < 0 = not window glass.
+// roomDim: (bay width, storey height, room depth) in metres.
+struct Facade { vec3 color; float rough; float metal; float flatN; vec3 nrm; vec4 room; vec3 roomDim; };
 
 float fh(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
 float box(vec2 p, vec2 lo, vec2 hi){ return step(lo.x, p.x) * step(p.x, hi.x) * step(lo.y, p.y) * step(p.y, hi.y); }
@@ -114,7 +141,7 @@ Facade facade() {
     col *= mix(0.65, 1.0, smoothstep(0.0, 0.6, h));
   }
 
-  Facade F = Facade(col, rough, 0.0, 0.0, nrm);
+  Facade F = Facade(col, rough, 0.0, 0.0, nrm, vec4(0.0, 0.0, -1.0, 0.0), vec3(1.0));
   if (noWin || fi >= floors) return F;
 
   float bayW = len / bays;
@@ -217,22 +244,70 @@ Facade facade() {
     bool frame = abs(lx) > hw - f || ly < s0 + f || ly > s1 - f || bar;
     if (frame) { F.color = style == 5.0 ? vec3(0.18) : frameCol; F.rough = 0.4; F.flatN = 1.0; return F; }
     // glass with whatever is behind it: net curtains, drawn curtains, dark rooms
-    vec3 glass = vec3(0.035, 0.045, 0.055);
+    // The pane itself is near-black: what you see is the sky reflected in it (stronger at a
+    // glancing angle) plus the room behind it (interior mapping, added in roomRadiance below).
+    vec3 glass = vec3(0.012, 0.014, 0.016);
     float wr = fh(bay * 3.1 + fi * 17.0 + seed * 7.0);
+    float see = 1.0;
     if (style == 0.0) {
-      if (wr < 0.35) glass = mix(glass, vec3(0.62, 0.62, 0.6), 0.55);              // net curtain
+      if (wr < 0.35) { glass = mix(glass, vec3(0.62, 0.62, 0.6), 0.55); see = 0.22; }  // net curtain
       else if (wr < 0.6 && abs(lx) > hw * 0.45) {                                   // curtains at the sides
         vec3 cc[4] = vec3[4](vec3(0.45, 0.38, 0.3), vec3(0.3, 0.32, 0.42), vec3(0.55, 0.5, 0.42), vec3(0.42, 0.2, 0.2));
-        glass = cc[int(floor(fh(wr * 31.0) * 3.99))] * 0.45;
-      } else if (wr < 0.7 && ly > s1 - (s1 - s0) * 0.3) glass = vec3(0.5, 0.48, 0.44) * 0.5; // blind
+        glass = cc[int(floor(fh(wr * 31.0) * 3.99))] * 0.45; see = 0.0;
+      } else if (wr < 0.7 && ly > s1 - (s1 - s0) * 0.3) { glass = vec3(0.5, 0.48, 0.44) * 0.5; see = 0.0; } // blind
     }
-    if (style == 5.0) glass = mix(vec3(0.15, 0.2, 0.3), vec3(0.35, 0.25, 0.15), fh(floor(ly / 0.45) + floor(lx * 4.0)));
-    F.color = glass; F.rough = 0.05; F.metal = 0.25; F.flatN = 1.0;
+    if (style == 5.0) { glass = mix(vec3(0.15, 0.2, 0.3), vec3(0.35, 0.25, 0.15), fh(floor(ly / 0.45) + floor(lx * 4.0))); see = 0.0; }
+    F.color = glass; F.rough = see > 0.5 ? 0.03 : 0.3; F.metal = 0.0; F.flatN = 1.0;
+    F.room = vec4(lx, ly, see, wr); F.roomDim = vec3(bayW, fTop, style == 3.0 ? 6.0 : 3.8);
     return F;
   }
   // sill below and soldier-course lintel above (brick houses)
   if (abs(lx) < hw + 0.07 && ly > s0 - 0.08 && ly <= s0 && style != 5.0) { F.color = vec3(0.72, 0.7, 0.66); F.rough = 0.7; F.flatN = 0.7; return F; }
   if (!useRender && matId < 0.5 && abs(lx) < hw + 0.1 && ly >= s1 && ly < s1 + 0.16 && style != 5.0) F.color *= 0.82;
   return F;
+}
+
+// Interior mapping: the room behind a window, traced as a box (side walls, floor, ceiling and
+// back wall) from where the view ray crosses the pane, so it shifts with parallax as you walk
+// past. dt = view ray in the wall's frame (x along the wall, y up, z out of the wall).
+// Daylit rooms are far dimmer than the street outside; light falls off away from the window.
+vec3 roomRadiance(Facade F, vec3 dt) {
+  // A room is wider than its window (3.4–4.6 m) and the window sits off-centre in it, so at an
+  // angle you look across the room, not straight into a side wall.
+  float W = max(F.roomDim.x * 1.4, 3.4 + 1.2 * fh(F.room.w * 7.0)), H = F.roomDim.y, D = F.roomDim.z, seed = F.room.w;
+  float off = (fh(seed * 11.0) - 0.5) * (W - F.roomDim.x) * 0.8;
+  vec3 p0 = vec3(F.room.x + W * 0.5 + off, F.room.y, 0.0);
+  dt.z = min(dt.z, -1e-3);
+  float tx = dt.x > 0.0 ? (W - p0.x) / max(dt.x, 1e-4) : -p0.x / min(dt.x, -1e-4);
+  float ty = dt.y > 0.0 ? (H - p0.y) / max(dt.y, 1e-4) : -p0.y / min(dt.y, -1e-4);
+  float tz = D / -dt.z;
+  float t = min(tz, min(tx, ty));
+  vec3 hp = p0 + dt * t;               // hit point, z from 0 (window) to -D (back wall)
+  float depth = clamp(-hp.z / D, 0.0, 1.0);
+  vec3 wallCols[5] = vec3[5](vec3(0.78, 0.72, 0.6), vec3(0.62, 0.66, 0.68), vec3(0.72, 0.62, 0.52), vec3(0.6, 0.64, 0.52), vec3(0.8, 0.78, 0.74));
+  vec3 wall = wallCols[int(floor(fh(seed * 13.0) * 4.99))];
+  vec3 c;
+  if (t == ty && dt.y < 0.0) {        // floor: carpet or boards
+    c = fh(seed * 5.0) < 0.6 ? vec3(0.32, 0.27, 0.22) : vec3(0.45, 0.33, 0.22);
+    c *= 0.85 + 0.15 * fh(floor(hp.x * 3.0) + floor(hp.z * 3.0) * 7.0);
+  } else if (t == ty) {               // ceiling, with a light fitting
+    c = vec3(0.86, 0.85, 0.82) * 0.8;
+    c *= 1.0 - 0.6 * step(length(vec2(hp.x - W * 0.5, hp.z + D * 0.5)), 0.12);
+  } else if (t == tz) {               // back wall: a door, a picture, furniture against it
+    c = wall;
+    float doorX = W * (0.15 + 0.6 * fh(seed * 3.0));
+    if (abs(hp.x - doorX) < 0.42 && hp.y < 2.0) c = fh(seed * 9.0) < 0.5 ? vec3(0.85, 0.84, 0.8) : vec3(0.36, 0.25, 0.16);
+    else if (hp.y < 0.85 && fh(seed * 21.0) < 0.65) c = vec3(0.16, 0.14, 0.13) * (1.2 + fh(seed * 2.0)); // sofa / sideboard
+    else if (abs(hp.y - 1.6) < 0.25 && abs(hp.x - (W - doorX)) < 0.3 && fh(seed * 41.0) < 0.5) c = vec3(0.2, 0.25, 0.3);  // picture
+  } else {                             // side walls
+    c = wall * 0.9;
+    if (hp.y < 0.9 && depth > 0.35 && fh(seed * 27.0 + step(W * 0.5, hp.x)) < 0.4) c = vec3(0.3, 0.24, 0.18); // cupboard / bed
+  }
+  // daylight from the window: bright near it, dim at the back, the floor by the sill brightest
+  float lightAmt = mix(0.17, 0.045, smoothstep(0.0, 1.0, depth));
+  if (t == ty && dt.y < 0.0) lightAmt *= 1.0 + 1.5 * (1.0 - smoothstep(0.0, 0.5, depth));
+  // a few rooms have the lights on
+  if (fh(seed * 57.0) < 0.12) { lightAmt += 0.08; c *= vec3(1.1, 0.98, 0.8); }
+  return c * lightAmt;
 }
 `;

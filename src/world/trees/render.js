@@ -214,7 +214,7 @@ export function makeTierMaterials({ bark, barkNormal, atlas, shared, band }) {
   wood.customProgramCacheKey = () => 'tree-wood-v2';
 
   const leaves = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, color: '#f0eec0', envMapIntensity: 0.35 });
-  leaves.userData.a2c = true; // alpha-to-coverage only when MSAA is on (see World.setQuality)
+  leaves.userData.a2c = true; // alpha-to-coverage with MSAA, else a mip-aware cut-out (src/core/alphaCoverage.js)
   leaves.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     patchVertex(shader, false);

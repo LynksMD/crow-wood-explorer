@@ -45,7 +45,7 @@ function makeHedgeTexture() {
 /** Leaf-card material for hedges (plain meshes): shared wind, edge-on fade, soft normals. */
 export function leafMaterial(tex, uniforms) {
   const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, color: '#f0eec0', envMapIntensity: 0.35 });
-  mat.userData.a2c = true; // alpha-to-coverage only when MSAA is on (see World.setQuality)
+  mat.userData.a2c = true; // alpha-to-coverage with MSAA, else a mip-aware cut-out (src/core/alphaCoverage.js)
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
@@ -197,7 +197,10 @@ export class TreeField {
       s.set(sc * (0.92 + rnd() * 0.16), sc * (0.92 + rnd() * 0.18), sc * (0.92 + rnd() * 0.16));
       m4.compose(p.set(t.x, 0, t.z), q, s);
       m4.toArray(this.mats, i * 16);
-      col.set(sp.tint).offsetHSL((rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.1);
+      // a real tree line is a patchwork: dark, blue-green crowns next to light, yellow-green ones
+      // (age, health, how much sun each gets), so neighbours of one species differ visibly
+      const tone = rnd() - 0.5;
+      col.set(sp.tint).offsetHSL((rnd() - 0.5) * 0.05 - tone * 0.03, (rnd() - 0.5) * 0.12, tone * 0.16);
       col.toArray(this.leafCols, i * 3);
       col.set(sp.bark).offsetHSL(0, 0, (rnd() - 0.5) * 0.08);
       col.toArray(this.barkCols, i * 3);

@@ -74,16 +74,44 @@ function brickPier(b, x, z, rot, h = 2.05) {
   addBox(b, x, h + 0.1, z, 0.5, 0.1, 0.5, rot, STONE);
 }
 
-/** Vertical-bar steel panel from a to b (gate leaf or railing), y0..y1. */
+/**
+ * Vertical-bar steel panel from a to b (gate leaf or railing), y0..y1.
+ *
+ * The bars are one alpha-textured quad (`barSink`, a 'wire' cut-out: src/core/alphaCoverage.js),
+ * not a box per bar. 2 cm boxes every 9–14 cm are thinner than a pixel from a few tens of metres,
+ * and without MSAA they aliased into thick diagonal stripes wherever a gate leaf or railing was
+ * seen at an angle. The texture's mips average them into an even haze instead. The top and bottom
+ * rails stay solid.
+ */
+let barSink = null;
 function barPanel(b, ax, az, bx, bz, y0, y1, col, gap = 0.13) {
   b.set(0.55, 0.3);
   beam(b, ax, az, bx, bz, y0, 0.06, 0.05, col);
   beam(b, ax, az, bx, bz, y1 - 0.06, 0.06, 0.05, col);
   const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / gap));
+  if (barSink) {
+    // u counts bars: one texture period per bar, bars centred on u = 0, 1 … n (a to b), v runs up
+    const ya = y0, yb = y1 + 0.02;
+    barSink.quad([ax, ya, az, 0, 0], [bx, ya, bz, n, 0], [bx, yb, bz, n, 1], [ax, yb, az, 0, 1], col);
+    return;
+  }
   for (let i = 0; i <= n; i++) {
     const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
     addBox(b, x, y0, z, 0.022, y1 - y0 + 0.08, 0.022, 0, col);
   }
+}
+
+/** One bar per texture period, centred on u = 0: white, tinted by the vertex colour. */
+function barTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 4;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 6, 4); ctx.fillRect(58, 0, 6, 4); // 12/64 of the period: ~2 cm bars at 11 cm
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
 }
 
 function parkGate(b, e, x, z, rot, collision) {
@@ -627,6 +655,8 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
     }
   };
   const b = new PB();
+  const bars = new MeshBuilder();
+  barSink = bars; // barPanel() puts its bars here (see barPanel)
   const tarmac = new MeshBuilder(), lawn = new MeshBuilder(), soil = new MeshBuilder(), edge = new MeshBuilder();
   const hedges = [];
   const L = ([lat, lon]) => { const p = projection.toLocal(lat, lon); return [p.x, p.z]; };
@@ -767,6 +797,14 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
   if (!b.empty) {
     const m = new THREE.Mesh(b.build(), propMaterial({ uTime: { value: 0 } }));
     m.castShadow = m.receiveShadow = true; m.name = 'landmarks'; m.matrixAutoUpdate = false;
+    meshes.push(m);
+  }
+  barSink = null;
+  if (!bars.empty) {
+    const bm = new THREE.MeshStandardMaterial({ map: barTexture(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 });
+    bm.userData.a2c = 'wire'; // see src/core/alphaCoverage.js
+    const m = new THREE.Mesh(bars.build(), bm);
+    m.castShadow = m.receiveShadow = true; m.name = 'bar-railings'; m.matrixAutoUpdate = false;
     meshes.push(m);
   }
   if (!glass.empty) {

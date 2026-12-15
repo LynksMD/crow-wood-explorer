@@ -43,6 +43,20 @@ const variants = {
   'pixel ratio 1.25': ['g.renderer.setPixelRatio(1.25); g.graphics.composer.setSize(innerWidth, innerHeight)', `g.renderer.setPixelRatio(${SCALE || 'Math.min(devicePixelRatio, g.graphics.q.pixelRatio)'}); g.graphics.composer.setSize(innerWidth, innerHeight)`],
   'shadow map 2048': ['g.atmosphere.setShadowQuality(2048); g.graphics.shadowCache?.invalidate()', 'g.atmosphere.setShadowQuality(g.graphics.q.shadow); g.graphics.shadowCache?.invalidate()'],
   'shadow cache off': ['g.graphics.shadowCache.enabled = false', 'g.graphics.shadowCache.enabled = true'],
+  // the old settings, switched back on one at a time (a negative "saving" = what the change saved)
+  'old: ao transparency on': ['g.graphics.ao.configuration.transparencyAware = true', 'g.graphics.ao.configuration.transparencyAware = false'],
+  'old: post buffer msaa': ['const o = g.graphics.composer.outputBuffer; o.samples = g.graphics.q.msaa; o.dispose()', 'const o = g.graphics.composer.outputBuffer; o.samples = 0; o.dispose()'],
+  'old: bloom bright-pass full': ['g.graphics.bloom.luminancePass.resolution.scale = 1', 'g.graphics.bloom.luminancePass.resolution.scale = 0.5'],
+  'ao mode Low': ["g.graphics.ao.setQualityMode('Low')", "g.graphics.ao.setQualityMode(g.graphics.q.aoMode || 'Low')"],
+  'ao mode Performance': ["g.graphics.ao.setQualityMode('Performance')", "g.graphics.ao.setQualityMode(g.graphics.q.aoMode || 'Low')"],
+  // is the final pass's shader the cost, or presenting the frame? (empty EffectPass = plain copy to screen)
+  'main pass = plain copy': ['const G = g.graphics; G.__main = G.mainPass; G.__copy ||= new G.mainPass.constructor(G.camera); const at = G.composer.passes.indexOf(G.mainPass); G.composer.removePass(G.mainPass); G.composer.addPass(G.__copy, at); G.__copy.renderToScreen = true; G.mainPass = G.__copy',
+    'const G = g.graphics; const at = G.composer.passes.indexOf(G.mainPass); G.composer.removePass(G.mainPass); G.composer.addPass(G.__main, at); G.mainPass = G.__main; G.mainPass.renderToScreen = true'],
+  'scene only, no post': ['g.graphics.__composer = g.graphics.composer; g.graphics.composer = null', 'g.graphics.composer = g.graphics.__composer'],
+  'scene only, no post, no shadows': ['g.graphics.__composer = g.graphics.composer; g.graphics.composer = null; g.renderer.shadowMap.autoUpdate = false', 'g.graphics.composer = g.graphics.__composer; g.renderer.shadowMap.autoUpdate = true'],
+  'flat material (no lighting)': ["let B; g.scene.traverse((o) => { if (!B && o.material?.isMeshBasicMaterial) B = o.material.constructor; }); g.__flat ||= new B({ color: 0x808080 }); g.scene.overrideMaterial = g.__flat", 'g.scene.overrideMaterial = null'],
+  'no AO-indirect alpha': ['g.graphics.ao.enabled = false; g.graphics.ao.enabled = true', ''],
+  'msaa 2': ['g.__msaa = g.graphics.q.msaa; g.graphics.q.msaa = 2; g.graphics.apply()', 'g.graphics.q.msaa = g.__msaa; g.graphics.apply()'],
 };
 // Scene categories, hidden by mesh name (tiles keep their source name as a prefix).
 const CATS = {
@@ -50,6 +64,28 @@ const CATS = {
   'hide cars+vans': '^(cars|vans)-', 'hide props+models': '^(props|model)-|wheelie|telegraph|play-equipment',
   'hide buildings': '^(building|roofs|landmarks)', 'hide roads': '^(road|garden-paths)', 'hide characters': '_mesh$',
 };
+// Shading cost per category: its materials swapped for a flat unlit one (geometry and overdraw unchanged)
+const FLAT = {
+  'flat ground': '^(ground|ground-shapes|surround|apron)$', 'flat roads': '^(road-|garden-paths)', 'flat buildings': '^(building|roofs|shop|landmarks|boards)',
+  'flat grass': '^grass', 'flat trees': '^trees', 'flat hedges': '^hedge', 'flat props+cars': '^(props|model|cars|vans|wheelie|telegraph|fence|garden-walls)',
+};
+// Apple GPUs: a draw with discard (alpha test) turns off hidden-surface removal for what's under it;
+// drawing all such materials after the solid ones keeps HSR working for the solid pass.
+// N8AO's fixed passes (see Graphics.js): which of them cost what at High's size
+variants['ao depthMips on'] = ['g.__dm = g.graphics.ao.configuration.depthMips; g.graphics.ao.configuration.depthMips = true', 'g.graphics.ao.configuration.depthMips = g.__dm'];
+variants['ao denoise 1 iteration'] = ['g.__di = g.graphics.ao.configuration.denoiseIterations; g.graphics.ao.configuration.denoiseIterations = 1', 'g.graphics.ao.configuration.denoiseIterations = g.__di'];
+variants['ao no depth-aware upsample'] = ['g.graphics.ao.configuration.depthAwareUpsampling = false', 'g.graphics.ao.configuration.depthAwareUpsampling = true'];
+variants['ao samples 8'] = ['g.__as = g.graphics.ao.configuration.aoSamples; g.graphics.ao.configuration.aoSamples = 8', 'g.graphics.ao.configuration.aoSamples = g.__as'];
+variants['smaa off'] = ['g.graphics.smaaPass.enabled = false; g.graphics.mainPass.renderToScreen = true', 'g.graphics.smaaPass.enabled = true; g.graphics.mainPass.renderToScreen = false'];
+variants['alpha-tested drawn last'] = ["g.scene.traverse((o) => { const m = o.material; if (o.isMesh && m && !Array.isArray(m) && m.alphaTest > 0 && !m.transparent) { o.userData.__ro = o.renderOrder; o.renderOrder = 1; } })",
+  "g.scene.traverse((o) => { if (o.userData.__ro !== undefined) { o.renderOrder = o.userData.__ro; delete o.userData.__ro; } })"];
+variants['flat sky'] = ["let B; g.scene.traverse((o) => { if (!B && o.material?.isMeshBasicMaterial) B = o.material.constructor; }); g.__flatSky ||= new B({ color: 0x8899aa, side: 1, depthWrite: false }); g.__skyMat = g.atmosphere.sky.material; g.atmosphere.sky.material = g.__flatSky", 'g.atmosphere.sky.material = g.__skyMat'];
+variants['hide sky'] = ['g.atmosphere.sky.visible = false', 'g.atmosphere.sky.visible = true'];
+for (const [k, re] of Object.entries(FLAT)) {
+  variants[k] = [`let B; g.scene.traverse((o) => { if (!B && o.material?.isMeshBasicMaterial) B = o.material.constructor; }); g.__flat ||= new B({ color: 0x808080 });
+    g.scene.traverse((o) => { if (o.isMesh && /${re}/.test(o.name || '')) { o.userData.__mat = o.material; o.material = g.__flat; } })`,
+  `g.scene.traverse((o) => { if (o.userData.__mat) { o.material = o.userData.__mat; delete o.userData.__mat; } })`];
+}
 for (const [k, re] of Object.entries(CATS)) {
   const sel = `g.scene.traverse((o) => { if ((o.isMesh || o.isPoints) && /${re}/.test(o.name || '')) { o.userData.__hid = o.visible; o.visible = false; } })`;
   variants[k] = [sel, `g.scene.traverse((o) => { if (o.userData.__hid !== undefined) { o.visible = o.userData.__hid; delete o.userData.__hid; } })`];

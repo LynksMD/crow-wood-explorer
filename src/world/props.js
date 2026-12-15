@@ -350,8 +350,9 @@ export function propMaterial(uniforms) {
   return mat;
 }
 
+// Writes depth so ambient occlusion (N8AO, transparency mode off) reads the pane, not what's behind it.
 export const glassMaterial = () => new THREE.MeshPhysicalMaterial({
-  color: '#dfeef0', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false, envMapIntensity: 1.2, side: THREE.DoubleSide,
+  color: '#dfeef0', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: true, envMapIntensity: 1.2, side: THREE.DoubleSide,
 });
 
 /**
@@ -500,7 +501,7 @@ export function buildBarriers(barriers, { textures, hedgeMesh }) {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const mesh = new THREE.Mesh(rail.build(), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.3 }));
-    mesh.material.userData.a2c = true;
+    mesh.material.userData.a2c = 'wire'; // see src/core/alphaCoverage.js
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = 'railings';
@@ -519,7 +520,7 @@ export function buildBarriers(barriers, { textures, hedgeMesh }) {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const mesh = new THREE.Mesh(weld.build(), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.25 }));
-    mesh.material.userData.a2c = true;
+    mesh.material.userData.a2c = 'wire'; // see src/core/alphaCoverage.js
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.name = 'weldmesh';
     meshes.push(mesh);

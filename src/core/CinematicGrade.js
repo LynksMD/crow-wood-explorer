@@ -42,8 +42,8 @@ export class CinematicGradeEffect extends Effect {
   constructor({
     shadowTint = new THREE.Color(0.965, 0.985, 1.035),
     highlightTint = new THREE.Color(1.025, 1.0, 0.975),
-    contrast = 0.14,
-    vibrance = 0.16,
+    contrast = 0.28,
+    vibrance = 0.08,
   } = {}) {
     super('CinematicGradeEffect', fragment, {
       uniforms: new Map([

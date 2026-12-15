@@ -134,7 +134,7 @@ export class CarFx {
     this.time += dt;
     if (renderer) {
       const pr = renderer.getPixelRatio();
-      this.viewH = renderer.domElement.height || window.innerHeight * pr;
+      this.viewH = renderer.drawHeight || renderer.domElement.height || window.innerHeight * pr; // drawHeight: the scene's render-target height (Graphics.applyRenderScale)
     }
     const scale = this.viewH * 0.5 * (camera?.projectionMatrix.elements[5] || 1.5);
     this.smoke.update(dt, scale);

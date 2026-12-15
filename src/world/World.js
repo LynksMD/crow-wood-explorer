@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configureAlphaCoverage } from '../core/alphaCoverage.js';
 import { parseOSM, pointInPolygon } from './osm.js';
 import { paintMap } from './mapPainter.js';
 import { buildGround } from './ground.js';
@@ -210,7 +211,7 @@ export class World {
     }
     // split map-wide meshes into tiles so the camera and shadow camera can cull them
     const t0 = performance.now();
-    this.chunks = chunkWorld(this.group, { cell: 128 });
+    this.chunks = chunkWorld(this.group, { cell: +(new URLSearchParams(location.search).get('cell') || 192) }); // ?cell= for A/B
     this.culler = new DistanceCuller(this.chunks);
     this.timings = { ...this.timings, 'Tiling meshes': Math.round(performance.now() - t0) };
     // The world never moves: stop three.js recomputing ~4000 world matrices every frame.
@@ -476,11 +477,9 @@ export class World {
     this.grass?.setRadius(q.grass, this.group);
     this.trees?.setNearRadius(q.treeNear, q.shadowRange);
     this.culler?.setScale(q.propDistance ?? 1);
-    // Smooth alpha-to-coverage edges for leaves/railings need MSAA; without it, plain cut-outs.
-    this.group.traverse((o) => {
-      const m = o.material;
-      if (m?.userData.a2c && m.alphaToCoverage !== q.msaa > 0) { m.alphaToCoverage = q.msaa > 0; m.needsUpdate = true; }
-    });
+    // Leaves, railings and wire fences: alpha-to-coverage with MSAA, else a mip-aware alpha test
+    // that keeps thin wires from breaking into dashes (src/core/alphaCoverage.js).
+    this.group.traverse((o) => configureAlphaCoverage(o.material, q.msaa));
   }
 
   /** Per-frame: wind/animation clock, tree LOD and grass around the player. */
