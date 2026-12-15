@@ -12,7 +12,7 @@ Version 2 gives the place a realistic look:
 - UK street furniture.
 - A late-afternoon sky with drifting clouds, height haze that warms toward the sun, soft sun shadows, ambient occlusion and a filmic grade, framed by an over-the-shoulder follow camera.
 
-It opens on a main menu: **Free Roam** is playable now; **Story Mode** is shown as *Coming soon*. In the football cage you can kick a ball about or play **Once Bounce** against Lano.
+It opens on a main menu: **Free Roam**, **Story Mode** and **Online**. On the playtest site Story Mode still shows *Coming soon*: it's being built up (its first mission: get Lano's ball back off the pavilion roof without getting caught by the PCSOs; see [Story Mode](#story-mode-and-the-pavilion-roof)). In the football cage you can kick a ball about or play **Once Bounce** against Lano.
 
 You can add people from photos (see [Adding your characters](#adding-your-characters)). **Online** lets up to 4 friends share a private lobby by link (see [Playing online](#playing-online)); what's planned next is in [`docs/roadmap.md`](docs/roadmap.md).
 
@@ -76,6 +76,8 @@ The first time you play, the game shows you round instead of listing every key a
 | Sprint (uses stamina; the bar next to your name) | hold `Shift` | Push the joystick all the way |
 | Jump | `Space` | **Jump** button |
 | Climb over a fence (up to 2 m) | `Space` while walking into it (a prompt shows when it's possible) | **Climb** button (the Jump button changes) |
+| Climb the pavilion's drainpipe (round the back, by the gap in the hedge; not on the playtest site yet) | `F` at its foot, then `A` `D` `A` `D`… hand over hand; `S` climbs down | **Climb**, then push the joystick left, right, left… |
+| On the pavilion roof: climb down / jump down | `F` at the top of the pipe / `Space` at an edge | **Climb** / **Jump down** button |
 | Look around | Drag with the mouse, or `Q` / `E` | Drag with your right thumb |
 | Zoom | Mouse wheel | Pinch |
 | Kick the ball / open or close a gate / talk to someone nearby | `F` or `Enter` | **Kick** / **Open** / **Close** / **Talk** button |
@@ -147,6 +149,27 @@ Everything in the playgrounds works. Walk up to a piece of equipment and a promp
 - **Records** show as a banner when you beat one. They're kept with your other progress (in the browser and, online, on the server).
 
 Online, everyone sees who's on what, and the see-saw and roundabout are shared: push the roundabout and everyone on it goes round.
+
+## Story Mode and the pavilion roof
+
+> **Not on the playtest site yet.** Story Mode, the pavilion climb and the PCSOs are being built up until it's ready: they're switched on in the dev server (`npm run dev`) and in builds made with `VITE_STORY=1`, and off in a normal build (`src/game/story/enabled.js`), where the menu still says "Coming soon".
+
+**Story Mode** (main menu) runs missions on top of the same park. Its goals show top-left in place of Lano's list, with a ▼ over the next one and a marker on the minimap. Free Roam and Online don't load them.
+
+**Ball on the Roof**, the first mission: someone's booted Lano's ball onto the pavilion roof (the "Crowy building").
+
+1. **Talk to Lano** by the playground (`F`).
+2. **Climb the drainpipe** at the back of the pavilion, by the gap in the hedge. `F` at its foot starts the climb, then go hand over hand: `A`, `D`, `A`, `D`… (on a phone, push the joystick left, right, left…). Use the same hand twice or grab too fast and you slip back down. Your grip runs out after about 8 seconds (a bit longer with good hops), and if it does you fall off.
+3. **Grab the ball** off the café roof (`F` next to it). That's at the front, where the whole park can see you.
+4. **Get down** (`F` at the pipe, or `Space` at any edge to jump) and **take it back to Lano**.
+
+**Don't get seen.** Anyone who catches sight of you up the pipe or on the roof gets suspicious: a `?` over their head, then `!` and a shout (your cue to get out of view). If they keep watching, they ring the **PCSOs**. People notice you faster the closer they are, if you're right in front of them, and if you're moving. **Barry**, the park keeper, walks a beat round the pavilion (front, east side, round the back by the drainpipe) and stops to look about. He's sharper than the people walking through, so time your climb for when he's looking the other way.
+
+**The PCSOs** turn up a few seconds after the call, from somewhere you're not looking, and run to where you were seen. While you're on the roof they wait underneath. On the ground they chase you while they can see you; a sprint beats them while your stamina lasts. They run round fences but can't climb them, so vault one to gain ground. Break their line of sight and they search where they last saw you, then give up. If they catch you, they take your name (you're held for a few seconds) and the ball goes back on the roof for another try. Map travel is off while they're after you.
+
+Finishing the mission shows your time and whether anyone saw you; talk to Lano to go again. Progress is saved in this browser (localStorage `explorer.story`).
+
+In **Free Roam** the drainpipe climbs too, with the same risk: anyone walking past can ring the PCSOs. Online, the climb is off.
 
 ## Hide and seek
 
@@ -252,7 +275,7 @@ What keeps it fast:
 
 ## Game modes and characters
 
-Opening the game shows the **mode select**: **Free Roam**, **Story Mode** (coming soon) and **Online**. After picking a mode you **choose a character**: a grid of everyone in `characters.json`, a 3D model you can drag to turn, their bio and their **stats**. `C` (or **Change** in the bottom-left panel) brings the character screen back mid-game.
+Opening the game shows the **mode select**: **Free Roam**, **Story Mode** (see [Story Mode](#story-mode-and-the-pavilion-roof)) and **Online**. After picking a mode you **choose a character**: a grid of everyone in `characters.json`, a 3D model you can drag to turn, their bio and their **stats**. `C` (or **Change** in the bottom-left panel) brings the character screen back mid-game.
 
 Each character has five stats from 1 to 10. 6 is average and plays exactly as the game did before stats; the five must add up to 30 or less, so a strength costs a weakness somewhere else.
 
@@ -500,6 +523,8 @@ src/game/sfx.js             Little synthesised sound effects (Once Bounce, engin
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online
 src/game/carFx.js           Skid marks, tyre smoke, sparks, brake and reversing lights
+src/game/story/             Story Mode and the pavilion roof: Story.js (missions, Barry the keeper), Pavilion.js
+                            (drainpipe, roof), Pcso.js (witnesses, the PCSOs), climb.js / heat.js / nav.js (rules, tested by npm test)
 src/ui/                     Main menu, HUD, minimap, full map, the first-visit guide (Onboarding.js) and the FPS readout (PerfOverlay.js)
 docs/roadmap.md             Plan for online play with friends, vehicles, items and Story Mode
 docs/online.md              Running and hosting the online lobby (free tier)

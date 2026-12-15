@@ -593,3 +593,43 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 .sound-row input[type="range"] { width: 100%; accent-color: var(--accent); }
 .sound-mute { grid-template-columns: auto 1fr; gap: 8px; margin-top: 2px; cursor: pointer; }
 .sound-mute input { accent-color: var(--accent); }
+
+/* Story Mode and the pavilion roof (src/game/story) */
+/* the mission panel: in the guide's place (the guide is off in Story Mode) */
+#mission { left: 14px; top: 110px; width: min(280px, calc(100vw - 230px)); padding: 9px 12px 10px; font-size: 13px; z-index: 11; }
+#mission[hidden] { display: none; }
+#mission ul { list-style: none; margin: 6px 0 4px; padding: 0; }
+#mission li { display: flex; gap: 8px; align-items: flex-start; padding: 3px 4px; margin: 0 -4px; border-radius: 6px; }
+#mission li.on { background: rgba(255, 213, 74, 0.14); }
+#mission li.on .guide-box { border-color: #ffd54a; }
+#mission li.done { color: var(--muted); }
+#mission li.done .guide-text { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.35); }
+#mission li.done .guide-box { background: var(--accent); border-color: var(--accent); color: #10200c; }
+#mission li:not(.on):not(.done) { opacity: 0.6; }
+#mission em { font-style: normal; color: #ffd54a; font-weight: 700; white-space: nowrap; }
+@media (max-width: 640px) { #mission { width: min(240px, calc(100vw - 28px)); font-size: 12px; } }
+/* someone's watching / the PCSOs are after you: a strip under the toast */
+#heat { top: 58px; left: 50%; transform: translateX(-50%); padding: 6px 14px; font-size: 14px; z-index: 19; display: flex; align-items: center; gap: 10px; border-left: 4px solid #ffd54a; white-space: nowrap; max-width: 94vw; }
+#heat[hidden] { display: none; }
+#heat.warn { border-left-color: #ff9f1c; }
+#heat.hot { border-left-color: #ff3b3b; animation: heat-flash 0.8s steps(2) infinite; }
+#heat b { color: #ffd54a; }
+#heat.hot b { color: #ff8a80; }
+.heat-bar { display: inline-block; width: 90px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.heat-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd54a, #ff5a3c); }
+@keyframes heat-flash { 50% { border-left-color: #2f6bff; } }
+@media (prefers-reduced-motion: reduce) { #heat.hot { animation: none; } }
+@media (max-width: 640px) { #heat { white-space: normal; font-size: 12.5px; top: 52px; } }
+/* the grip meter while you're on the drainpipe */
+#climb-meter { left: 50%; top: 100px; transform: translateX(-50%); width: 220px; padding: 8px 12px; z-index: 19; font-size: 12px; font-weight: 700; }
+#climb-meter[hidden] { display: none; }
+.climb-row { display: flex; align-items: center; gap: 8px; }
+.climb-row + .climb-row { margin-top: 5px; }
+.climb-row span { width: 46px; color: var(--muted); }
+.climb-bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.climb-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.12s linear; }
+.climb-bar i.climb-up { background: #8ec5ff; }
+.climb-bar i.low { background: #ff5a3c; }
+
+/* "?" / "!" / 📞 over someone who's noticed you */
+.label-alert { color: #ffd54a; font-size: 24px; font-weight: 900; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }

@@ -30,6 +30,10 @@ import { Soundscape } from './audio/Soundscape.js';
 import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
 import { LobbyGames } from './game/lobby/LobbyGames.js';
+import { Pavilion } from './game/story/Pavilion.js';
+import { Pcsos } from './game/story/Pcso.js';
+import { Story } from './game/story/Story.js';
+import { STORY_ON } from './game/story/enabled.js';
 import { HideSeek } from './game/hide/HideSeek.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
@@ -41,6 +45,8 @@ let play = null; // the parks' play equipment, benches and the skateboard (src/g
 let life = null; // pedestrians, dog walkers, traffic and crows near the player (src/game/life)
 let interiors = null; // shops, the chippy and the pub you can walk into (src/game/interiors)
 let lobbyGames = null; // games for everyone in an online lobby (src/game/lobby)
+let pavilion = null; // the pavilion roof you can climb onto (src/game/story)
+let pcsos = null; // whoever sees you up there, and the PCSOs they ring
 let hideSeek = null; // hide and seek with Lano in free roam (src/game/hide)
 
 async function loadMapData() {
@@ -144,6 +150,8 @@ async function main() {
     world,
     onTravel: (x, z) => {
       if (lobbyGames?.blocksTravel) { hud.toast('No map travel during a lobby game. Sit it out first (B).'); return; }
+      if (pcsos?.wanted) { hud.toast('No map travel with the PCSOs after you. Lose them first!'); return; }
+      pavilion?.reset(); // down off the roof first
       if (hideSeek?.on) { hud.toast('No map travel during hide and seek. K stops it.'); return; }
       interiors?.leaveNow(); // out of the shop first
       play?.leave(); // off the swing first
@@ -251,6 +259,17 @@ async function main() {
   life = new Life({ world, scene, player, vehicles, follow, camera, online, npcs, canShove });
   vehicles.ambient = life; // F by a traffic car: pull the driver out (Vehicles.startJack)
   life.setQuality(graphics.q);
+  // The pavilion (the "Crowy building"): up the drainpipe round the back and onto the roof, if
+  // nobody sees you; anyone who does rings the PCSOs, and they come for you (src/game/story)
+  pavilion = new Pavilion({ world, scene, config, projection, player, hud });
+  // (Story Mode and the climb aren't on the playtest site yet: src/game/story/enabled.js)
+  if (pavilion.group) pavilion.group.visible = STORY_ON;
+  document.getElementById('help-climb')?.toggleAttribute('hidden', !STORY_ON);
+  pcsos = new Pcsos({ world, scene, player, hud, camera, life, pavilion, minimap });
+  await pcsos.load();
+  // Story Mode's missions (only run in Story Mode): Lano's ball on that roof
+  const story = new Story({ world, scene, player, hud, camera, minimap, lano, pavilion, pcsos, follow });
+  await story.load();
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
@@ -260,7 +279,7 @@ async function main() {
   const sound = new Soundscape({ world, player, camera, weather, online, npcs, vehicles, interiors, menu, hud, input });
   mountSoundSettings();
   let started = false;
-  let mode = 'freeroam'; // what you're playing now: 'freeroam' | 'online'
+  let mode = 'freeroam'; // what you're playing now: 'freeroam' | 'story' | 'online'
   const setMenu = (open, step = 'modes', opts) => {
     if (open) menu.open(step, opts); else menu.close();
     follow.setAttract(open && !started); // slow cinematic turn behind the title menu
@@ -273,7 +292,10 @@ async function main() {
     started = true;
     menu.setPlaying(true, { mode, lobby: online.code });
     setMenu(false);
-    onboarding.start(); // (the first time: welcome, face Lano, first hint)
+    // Story Mode has its own goals (the mission panel) instead of Lano's list
+    onboarding.suspended = mode === 'story';
+    if (mode === 'story') { if (hideSeek.active) hideSeek.stop(); story.start(); } // (Lano's needed for the mission)
+    else { story.stop(); onboarding.start(); } // (the first time: welcome, face Lano, first hint)
   };
   const startFreeRoam = () => startPlaying('freeroam'); // (perf tools call this to skip the menus)
   const openCharacterPicker = () => {
@@ -285,7 +307,7 @@ async function main() {
   const handlePick = async ({ mode: m, characterId }) => {
     await useCharacter(characterId);
     if (m === 'online') return showOnlinePanel(true); // the lobby form (or, already in one: back / leave)
-    if (m === 'freeroam' && online.active) { online.leave(); hud.toast('You left the lobby.'); }
+    if ((m === 'freeroam' || m === 'story') && online.active) { online.leave(); hud.toast('You left the lobby.'); }
     startPlaying(m === 'switch' ? mode : m);
   };
   menu.onPick = handlePick;
@@ -315,6 +337,7 @@ async function main() {
     if (state === 'connecting') onlineStatus('Connecting…');
     if (state === 'closed' && menu.isOpen) onlineStatus(why || 'Disconnected.', true);
     if (state === 'closed' && mode === 'online') { mode = 'freeroam'; menu.setPlaying(started, { mode }); }
+    if (state === 'online') { story.stop(); pavilion.reset(); } // (online: nobody else would see you climb)
   };
   // (the Online button itself goes through the character screen first: Menu.js)
   menu.onOnlineBack = () => showOnlinePanel(false);
@@ -384,7 +407,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, hideSeek, vehicles, play, interiors, life, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -423,6 +446,8 @@ async function main() {
       if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, hide and seek is for everyone: start it from the lobby box (top left).' : 'In a lobby, the host starts hide and seek for everyone from the lobby box.', 4500);
       else if (driving || vehicles.active) hud.toast('Get out of the car first.');
       else if (interiors.inside) hud.toast('Hide and seek is outside, in The Bongs and Crowy.');
+      else if (mode === 'story' && !hideSeek.active) hud.toast('Hide and seek is in Free Roam. Lano needs his ball back first!');
+      else if (pavilion.busy || pcsos.wanted) hud.toast(pavilion.busy ? 'Get down off the pavilion first.' : 'Not with the PCSOs after you!');
       else hideSeek.toggle();
     }
     if (input.wasPressed('KeyB') && !driving && hideSeek.active) hud.toast('You\'re playing hide and seek. K stops it.');
@@ -442,6 +467,11 @@ async function main() {
     const fPressed = input.wasPressed('KeyF') || input.wasPressed('Enter');
     // cars first: while you're driving, the player rides along at the car's position
     vehicles.update(dt, { move: input.move, held: (code) => input.enabled && input.keys.has(code), wasPressed: (code) => input.wasPressed(code), fPressed });
+    // the pavilion's drainpipe and roof (before you move: up the pipe it places you; offline only)
+    const climbOk = STORY_ON && !online.active && !football.inMatch && !onboarding.intro && !hideSeek.active; // (hide and seek keeps you in The Bongs and the park, on the ground)
+    const roofPrompt = !driving && !vehicles.active
+      ? pavilion.update(dt, { input, fPressed, spacePressed: input.wasPressed('Space'), enabled: climbOk, busy: play.riding || !!interiors.inside })
+      : '';
     if (!driving && !vehicles.active) {
       player.update(dt, input, follow.yaw, camera);
       hud.setStamina(player.stamina, player.winded);
@@ -458,7 +488,7 @@ async function main() {
     // The ball: F kicks it when you're next to it (otherwise F talks to someone nearby).
     // In Once Bounce, F is a keepy-uppy and Space a return; nothing else reacts to them.
     const inMatch = football.inMatch;
-    const onFoot = !driving && !vehicles.active;
+    const onFoot = !driving && !vehicles.active && !pavilion.busy; // (up the drainpipe or on the roof: nothing else to use)
     const riding = play.riding; // on a swing, the slide, a bench, the skateboard…
     const ballInReach = !inMatch && onFoot && !riding && football.canReach(player.position);
     let prompt = football.update(dt, {
@@ -474,7 +504,10 @@ async function main() {
     }
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
-    const fUse = fPressed && !onboarding.intro;
+    let fUse = fPressed && !onboarding.intro && !pavilion.usedF;
+    // Story Mode: the mission (talk to Lano, grab the ball…) gets the F first
+    const storyRes = story.update(dt, { fPressed: fUse, onFoot: onFoot && !riding && !inMatch });
+    if (storyRes.used) fUse = false;
     // working gates (the playground's self-closing gate)
     const gate = !ballInReach && !inMatch && onFoot && !riding ? world.gates?.near(player.position) : null;
     // the play equipment: what you're on, or the nearest thing to use (src/game/playground)
@@ -504,6 +537,7 @@ async function main() {
       prompt = vehicles.interact(fUse) || prompt; // next to a parked car: break in / get in
     }
     if (!onFoot || driving) prompt = vehicles.prompt;
+    if (pavilion.busy || roofPrompt) prompt = roofPrompt; // up the pipe, on the roof, or at the foot of the pipe
     // a lobby game: who's it, the next checkpoint, kick-off… (Once Bounce prompts come from the football)
     // (hide and seek: "F look in the den" next to a hiding spot comes first)
     const gamePrompt = lobbyGames.update(dt);
@@ -521,6 +555,7 @@ async function main() {
     if (!ballInReach && !inMatch && onFoot && player.vaultHint === 'ok') prompt = prompt && !play.riding ? `${prompt} · Space: climb over the fence` : 'Space: climb over the fence';
     else if (!ballInReach && !inMatch && onFoot && !prompt && player.vaultHint === 'blocked') prompt = 'No room to land on the other side';
     if (guidePrompt) prompt = guidePrompt;
+    if (storyRes.prompt) prompt = storyRes.prompt;
     hud.setPrompt(menu.isOpen ? '' : prompt);
     if (document.body.classList.contains('touch')) {
       if (inMatch) {
@@ -537,12 +572,13 @@ async function main() {
         touchBtn('touch-r', 'Road');
         touchBtn('touch-l', ''); // (L does nothing while driving)
       } else {
-        touchBtn('touch-jump', play.riding ? play.touch.jump : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
-        touchBtn('touch-f', onboarding.intro ? 'Next' : play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : '');
+        touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
+        const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
+        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
         touchBtn('touch-l', lano && !hideSeek.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
-        touchBtn('touch-k', online.active ? '' : hideSeek.active ? 'Stop hide & seek' : lano && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
+        touchBtn('touch-k', online.active || mode === 'story' ? '' : hideSeek.active ? 'Stop hide & seek' : lano && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
         touchBtn('touch-r', '');
       }
     }
@@ -562,11 +598,12 @@ async function main() {
     }
     minimap.update(here.x, here.z, player.facing, follow.yaw);
     online.update(dt, camera);
+    if (!menu.isOpen) pcsos.update(dt, { enabled: STORY_ON && !online.active, hidden: !!interiors.inside }); // witnesses and the PCSOs
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
     const shownNpcs = npcLabels.filter((l) => l.npc.object.visible); // (Lano hiding in a den: no name giving him away)
-    hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels()], camera, player.position);
+    hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels(), ...pcsos.labels(), ...story.labels()], camera, player.position);
 
     weather.update(dt, camera);
     sound.update(dt);
