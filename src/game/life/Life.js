@@ -38,6 +38,10 @@ const MAX = { walkers: 18, dogs: 6, cars: 9, vans: 3, crows: 60 };
 const SPAWN = { walkers: [40, 125], cars: [70, 165] };
 const DESPAWN = { walkers: 150, cars: 195 };
 const SHOUT_TIME = 2.8;
+const CHAR_KNOCK = 2.5; // m/s (≈ 6 mph): a car going faster than this knocks a character over
+const CHAR_HIT_SHOUTS = ['Ow! Watch where you\'re driving!', 'You\'ve run me over!', 'Oof! My back!', 'Are you blind?!'];
+const CHAR_UP_SHOUTS = ['I\'m alright… I think.', 'That\'s gonna bruise.', 'Learn to drive!', 'I felt that.'];
+const pick = (rand, list) => list[Math.floor(rand() * list.length)];
 
 const SKIN = ['#f1c7a8', '#e8b48f', '#d49c78', '#b97c55', '#8d5a3b', '#5e3b28', '#f5d6c0'];
 const TOPS = ['#2c3e5c', '#7d1d1f', '#3c5a3c', '#1c1d20', '#d8d4c8', '#5a6c7d', '#8a5a2b', '#244e7a', '#6b2d5c', '#c9a227', '#3f4447', '#b5502f', '#e6e1d6'];
@@ -217,6 +221,8 @@ export class Life {
     this.gatherObstacles(p, myCar);
     this.traffic.step(dt, { obstacles: this.obstacles });
     if (myCar) this.ramTraffic(myCar);
+    // cars against the characters: knocked flat when it's going, nudged aside when it's creeping
+    this.carsVsCharacters(myCar);
     // knocked-about traffic shoves parked and loose cars (by mass) and knocks bins over
     for (const car of this.traffic.cars) {
       if (car.mode !== 'knocked') continue;
@@ -455,6 +461,7 @@ export class Life {
     if (myCar) circles(myCar.state.x, myCar.state.z, myCar.state.yaw, myCar.type, 'car', myCar.state.vx, myCar.state.vz);
     else if (!this.vehicles?.breakIn) this.ob(p.x, p.z, 0.45, 'player');
     for (const q of this.online?.positions?.() || []) this.ob(q.x, q.z, 0.45, 'player');
+    for (const n of this.npcs) if (n.object.visible) this.ob(n.object.position.x, n.object.position.z, 0.45, 'person'); // (traffic stops for Lano)
     for (const o of this.vehicles?.live?.values() || []) {
       if (o === myCar) continue;
       const moving = Math.abs(o.state.vx) + Math.abs(o.state.vz) > 0.5;
@@ -539,11 +546,60 @@ export class Life {
     for (const c of this.traffic.cars) if (c.mode === 'knocked') add(c.state.x, c.state.z, c.state.vx, c.state.vz, c.T.length / 2, false);
   }
 
+  /**
+   * Every moving car (mine, loose ones rolling, traffic) against the characters (Npc.js): a car
+   * outweighs a person ~13 to 1, so it always wins. Faster than CHAR_KNOCK they go flat on their
+   * back (and get up complaining); slower they're pushed out of its way.
+   */
+  carsVsCharacters(myCar) {
+    if (!this.npcs.length) return;
+    const cars = this._cars || (this._cars = []);
+    cars.length = 0;
+    const add = (s, T, vx, vz, mine) => { if (Math.abs(vx) + Math.abs(vz) > 0.05) cars.push({ s, T, vx, vz, mine }); };
+    if (myCar) add(myCar.state, myCar.type, myCar.state.vx, myCar.state.vz, true);
+    for (const o of this.vehicles?.live?.values() || []) if (o !== myCar) add(o.state, o.type, o.state.vx, o.state.vz, false);
+    for (const c of this.traffic.cars) {
+      const st = c.state, drive = c.mode === 'drive';
+      add(st, c.T, drive ? -Math.sin(st.yaw) * c.speed : st.vx, drive ? -Math.cos(st.yaw) * c.speed : st.vz, false);
+    }
+    for (const n of this.npcs) {
+      if (n.down || !n.object.visible || !this.canShove(n)) continue;
+      const q = n.object.position;
+      for (const c of cars) {
+        const s = c.s, dx = q.x - s.x, dz = q.z - s.z;
+        if (dx * dx + dz * dz > 16) continue;
+        const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
+        const a = dx * rx + dz * rz, b = dx * fx + dz * fz, hw = c.T.width / 2, hl = c.T.length / 2;
+        const ca = Math.max(-hw, Math.min(hw, a)), cb = Math.max(-hl, Math.min(hl, b));
+        let ea = a - ca, eb = b - cb, d = Math.hypot(ea, eb);
+        if (d >= 0.35) continue;
+        if (d < 1e-4) { // inside the bodywork: out the nearest side
+          if (hw - Math.abs(a) < hl - Math.abs(b)) { ea = Math.sign(a) || 1; eb = 0; } else { ea = 0; eb = Math.sign(b) || 1; }
+          d = 0;
+        }
+        const el = Math.hypot(ea, eb) || 1, ux = (rx * ea + fx * eb) / el, uz = (rz * ea + fz * eb) / el;
+        const sp = Math.hypot(c.vx, c.vz);
+        if (sp > CHAR_KNOCK && n.knockDown(c.vx, c.vz)) {
+          this.nudge(n, ux, uz, 0.35 - d + 0.05);
+          this.shout(q, pick(this.rand, CHAR_HIT_SHOUTS), 2.3);
+          (at(q.x, q.y + 1, q.z) || sfx).crash?.(Math.min(0.4, sp / 25));
+          if (c.mine) {
+            c.s.vx *= 0.96; c.s.vz *= 0.96; // a thump through the car
+            if (this.follow) this.follow.shake = Math.max(this.follow.shake || 0, 0.35);
+          }
+          n.onUp = (who) => this.shout(who.object.position, pick(this.rand, CHAR_UP_SHOUTS), 2.3);
+          break;
+        }
+        this.nudge(n, ux, uz, 0.35 - d + 0.02); // creeping: the car just moves them along
+      }
+    }
+  }
+
   /** Where the characters are, for the pedestrians to step round. */
   npcPeople() {
     const out = this._npcPeople || (this._npcPeople = []);
     out.length = 0;
-    for (const n of this.npcs) if (n.object.visible) out.push(n.object.position);
+    for (const n of this.npcs) if (n.object.visible && !n.down) out.push(n.object.position);
     return out;
   }
 
@@ -551,7 +607,7 @@ export class Life {
   walkersVsCharacters() {
     const MIN = 0.65, col = this.world.collision;
     for (const n of this.npcs) {
-      if (!n.object.visible) continue;
+      if (!n.object.visible || n.down) continue; // (lying down: they step over)
       const q = n.object.position, free = this.canShove(n);
       for (const w of this.walkers.walkers) {
         if (w.mode === 'held' || w.mode === 'down') continue;
@@ -599,7 +655,7 @@ export class Life {
     }
     for (const n of this.npcs) {
       const q = n.object.position;
-      if (!n.object.visible) continue;
+      if (!n.object.visible || n.down) continue;
       const dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz), min = r + 0.35;
       if (d >= min) continue;
       hits++;
