@@ -18,10 +18,10 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
  */
 
 // Idle/Walk/Run cycle; the held poses (playground equipment, see poses.js) loop too
-const LOOPS = new Set(['Idle', 'Walk', 'Run', 'Sit', 'Hang', 'Slide', 'Skate', 'Push', 'Crouch', 'Crawl', 'Ladder', 'Bars', 'Pull', 'Jiggle']);
+const LOOPS = new Set(['Idle', 'Walk', 'Run', 'Sit', 'Flip', 'Hang', 'Slide', 'Skate', 'Push', 'Crouch', 'Crawl', 'Ladder', 'Bars', 'Pull', 'Jiggle']);
 const FALLBACK = {
   Run: 'Walk', Walk: 'Idle', Jump: 'Idle', Climb: 'Jump', Sit: 'Idle', Hang: 'Climb', Slide: 'Sit', Skate: 'Idle', Push: 'Idle', Crawl: 'Crouch', Crouch: 'Idle',
-  Ladder: 'Climb', Bars: 'Hang', Pull: 'Push', Jiggle: 'Push',
+  Ladder: 'Climb', Bars: 'Hang', Pull: 'Push', Jiggle: 'Push', Flip: 'Sit',
 };
 // Held poses whose clip is a moving cycle: they play at the rate the game passes (climbing speed;
 // negative = backwards, climbing down) instead of always at 1.

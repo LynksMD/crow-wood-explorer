@@ -15,6 +15,7 @@
  *   Push   arms straight out in front (Lano pushing a swing or the roundabout)
  *   Pull   leaning back, arms out, front foot braced (hauling a driver out of a car)
  *   Fall   knocked over by a car: tipping back by `pitch` (about π/2 = flat out), arms flung wide
+ *   Flip   tucked up in the air, turning right over by `pitch` (a backflip off the mega swing)
  *   Jiggle rattling a car door handle (breaking in)
  *   Skate  side-on on a board, knees bent, arms out
  *
@@ -45,13 +46,15 @@ function rigOffset(character, pose, hip) {
 export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t = 0, hands = 'chains', moving = 0 } = {}) {
   const root = character.object;
   if (!pose) return resetPose(character);
+  const flip = pose === 'Flip';
+  if (flip) { pose = 'Sit'; hands = 'lap'; } // tucked: a seated pose turning right over
   const s = (character.def?.height || 1.75) / 1.75;
   const hip = 0.8 * s;
   character.posed = true;
 
   if (character.card) {
     // a flat cut-out can't bend: it sinks to the seat and leans a little with the seat
-    root.rotation.set(pose === 'Fall' ? pitch : pitch * 0.4, 0, 0, 'YXZ'); // (knocked over: all the way)
+    root.rotation.set(pose === 'Fall' || flip ? pitch : pitch * 0.4, 0, 0, 'YXZ'); // (knocked over or flipping: all the way)
     character.visual.position.y = SEATED.has(pose) ? 0.08 - hip * 0.95 : pose === 'Crawl' ? -0.35 * s : 0;
     character.visual.scale.y = pose === 'Crawl' ? 0.6 : 1;
     const rock = pose === 'Climb' || pose === 'Crawl' ? 0.12 : pose === 'Jiggle' || pose === 'Pull' ? 0.06 : 0;
