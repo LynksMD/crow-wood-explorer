@@ -16,6 +16,8 @@ const ev = (f, ...a) => page.evaluate(f, ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hold = async (key, ms) => { await page.keyboard.down(key); await sleep(ms); await page.keyboard.up(key); };
 await page.click('#btn-freeroam');
+await page.waitForSelector('#btn-pick', { visible: true });
+await page.click('#btn-pick');
 await sleep(800);
 check('menu closed', await ev(() => !window.game.player.frozen));
 // walk forward

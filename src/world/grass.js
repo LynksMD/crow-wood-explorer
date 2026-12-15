@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FACE_VIEWER, WIND_GLSL } from './vegetation.js';
 
 /**
  * Real grass blades around the player. Clumps sit on a fixed world grid (so they never
@@ -71,7 +72,7 @@ export class GrassField {
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, u);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uCentre; uniform float uRadius; varying float vH;')
+        .replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec3 uCentre; uniform float uRadius; varying float vH;\n${WIND_GLSL}`)
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
@@ -80,9 +81,12 @@ export class GrassField {
           float fade = smoothstep(uRadius, uRadius * 0.7, d);
           transformed.y *= fade;
           float ph = dot(ip.xz, vec2(0.31, 0.23));
-          float gust = sin(uTime * 0.6 + ip.x * 0.05) * 0.5 + 0.5;
-          float sway = (sin(uTime * 2.1 + ph) * 0.6 + sin(uTime * 3.7 + ph * 2.3) * 0.25) * (0.5 + gust);
+          // the same travelling gusts as the trees (vegetation.js): waves visibly roll across the lawn
+          float gust = windGust(ip.xz, uTime);
+          float sway = (sin(uTime * 2.1 + ph) * 0.6 + sin(uTime * 3.7 + ph * 2.3) * 0.25) * (0.35 + gust);
           float k = uv.y * uv.y * 0.12;
+          vec3 wl = windLocal();
+          transformed.xz += wl.xz * k * (0.25 + 1.1 * gust);
           transformed.x += sway * k;
           transformed.z += sway * k * 0.5;
           vH = uv.y;`,
@@ -95,10 +99,10 @@ export class GrassField {
           // darker, bluer roots; sun-bleached tips
           diffuseColor.rgb *= mix(vec3(0.45, 0.5, 0.38), vec3(1.05, 1.04, 0.92), vH);`,
         )
-        .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''))
+        .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '') + FACE_VIEWER)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.06 * vH;');
     };
-    this.material.customProgramCacheKey = () => 'grass-v2';
+    this.material.customProgramCacheKey = () => 'grass-v3';
     this.mesh = null;
     this.last = null;
   }

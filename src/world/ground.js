@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GROUND_COLORS } from './palette.js';
+import { patchWet, WET_KEY } from './wetSurface.js';
 
 /**
  * Ground surface. Two painted maps drive one shader:
@@ -253,8 +254,9 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = mix(roughness, 0.9, surfW.b);`,
       );
+    patchWet(shader, 'ground', 'uMapMin + vec2(vMapUv.x, 1.0 - vMapUv.y) * uMapSize'); // rain (wetSurface.js)
   };
-  mat.customProgramCacheKey = () => `ground-v3-${shaped}`;
+  mat.customProgramCacheKey = () => `ground-v3-${shaped}-${WET_KEY}`;
 
   const geo = new THREE.PlaneGeometry(mapSize, mapSize, 1, 1);
   geo.rotateX(-Math.PI / 2);
@@ -270,7 +272,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
     pm.defines = { GROUND_PATCH: '' };
     pm.polygonOffset = true; pm.polygonOffsetFactor = -1; pm.polygonOffsetUnits = -2; // wins over the plane where they overlap
     pm.onBeforeCompile = mat.onBeforeCompile;
-    pm.customProgramCacheKey = () => `ground-v3-patch-${shaped}`;
+    pm.customProgramCacheKey = () => `ground-v3-patch-${shaped}-${WET_KEY}`;
     const patch = new THREE.Mesh(pg, pm);
     patch.receiveShadow = patch.castShadow = true;
     patch.name = 'ground-shapes';

@@ -49,6 +49,6 @@ export class PerfOverlay {
     this.el.innerHTML =
       `<b>${this.last.fps.toFixed(0)} FPS</b> · ${this.last.ms.toFixed(1)} ms (worst ${this.last.worstMs.toFixed(0)})<br>` +
       `${s.calls} draws · ${fmt(s.triangles)} tris<br>` +
-      `${s.width}×${s.height} (×${s.pixelRatio.toFixed(2)}) · ${s.quality}`;
+      `${s.width}×${s.height} (×${s.pixelRatio.toFixed(2)}${s.drs ? ` of ${s.maxPixelRatio.toFixed(2)}, auto` : ''}) · ${s.quality}`;
   }
 }
