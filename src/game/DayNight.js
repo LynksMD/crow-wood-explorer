@@ -291,11 +291,10 @@ export class DayNight {
       this.van.add(h, b);
     }
     this.vanBeam = beamMat;
-    // one real light for both headlamps: kept in the scene all the time (dark by day), like the torch,
-    // so turning it on never recompiles every material
+    // one real light for both headlamps; like the torch, it's only in the scene from dusk till he's
+    // gone in the morning (updateLight): two spotlights cost 1-2 ms a frame on High even when dark
     this.headlight = new THREE.SpotLight('#fff1d6', 0, 34, 0.5, 0.55, 1);
     this.headlight.name = 'night-headlights';
-    this.scene.add(this.headlight, this.headlight.target);
     this.beacon = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.2), new THREE.MeshBasicMaterial({ color: '#ffa31a' }));
     this.beacon.position.set(0, 2.14, -m.L / 2 + 0.7);
     this.van.add(this.beacon);
@@ -409,13 +408,12 @@ export class DayNight {
   }
 
   /**
-   * The torch: a spotlight that stays in the scene all the time (dark by day) so adding it never
-   * recompiles every material mid-game, and a faint beam you can see him sweeping.
+   * The torch: a spotlight (in the scene only at night: updateLight) and a faint beam you can see
+   * him sweeping.
    */
   buildTorch() {
     this.spot = new THREE.SpotLight('#fff1d0', 0, NIGHT.TORCH_RANGE + 6, NIGHT.TORCH_HALF_ANGLE + 0.06, 0.55, 1);
     this.spot.name = 'night-torch';
-    this.scene.add(this.spot, this.spot.target);
     this.beam = new THREE.Group();
     this.beam.rotation.order = 'YXZ';
     const len = 13, r = Math.tan(NIGHT.TORCH_HALF_ANGLE) * len;
@@ -668,6 +666,14 @@ export class DayNight {
     const inside = !!this.interiors?.inside;
     const k = this.dark;
     const torchOn = !inside && this.kp && ON_FOOT.has(this.kp.state) && this.kp.state !== 'pray';
+    // the torch and the headlights are real lights only from dusk till he's gone: added then (the
+    // materials recompile for them once, a frame or two) rather than costing every frame all day
+    const lights = k > 0.05 || (this.kp && this.kp.state !== 'off');
+    if (lights !== !!this.lightsIn) {
+      this.lightsIn = lights;
+      if (lights) this.scene.add(this.spot, this.spot.target, this.headlight, this.headlight.target);
+      else this.scene.remove(this.spot, this.spot.target, this.headlight, this.headlight.target);
+    }
     this.spot.intensity = torchOn ? TORCH_POWER * smooth((k - 0.3) / 0.5) : 0;
     // the street lamps come on at dusk (and the van's headlights while it's out)
     lampLight.value = smooth((k - 0.22) / 0.3);
