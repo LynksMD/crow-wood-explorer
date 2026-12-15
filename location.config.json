@@ -26,8 +26,14 @@
     {
       "type": "tree_row",
       "species": "poplar",
-      "from": [53.378067, -2.713833],
-      "to": [53.378391, -2.713818],
+      "from": [
+        53.378067,
+        -2.713833
+      ],
+      "to": [
+        53.378391,
+        -2.713818
+      ],
       "count": 8,
       "note": "Lombardy poplars along the west side of the bowling green"
     },
@@ -132,16 +138,46 @@
       "type": "surface",
       "note": "Tarmac apron south of the pavilion terrace (2025 aerial)",
       "points": [
-        [53.3778695, -2.7145031],
-        [53.3779144, -2.7144729],
-        [53.3779288, -2.7143976],
-        [53.3779288, -2.7139459],
-        [53.3779144, -2.7139007],
-        [53.3778695, -2.7138555],
-        [53.3778156, -2.7138856],
-        [53.3777976, -2.7140061],
-        [53.3777976, -2.7143224],
-        [53.3778156, -2.7144579]
+        [
+          53.3778695,
+          -2.7145031
+        ],
+        [
+          53.3779144,
+          -2.7144729
+        ],
+        [
+          53.3779288,
+          -2.7143976
+        ],
+        [
+          53.3779288,
+          -2.7139459
+        ],
+        [
+          53.3779144,
+          -2.7139007
+        ],
+        [
+          53.3778695,
+          -2.7138555
+        ],
+        [
+          53.3778156,
+          -2.7138856
+        ],
+        [
+          53.3777976,
+          -2.7140061
+        ],
+        [
+          53.3777976,
+          -2.7143224
+        ],
+        [
+          53.3778156,
+          -2.7144579
+        ]
       ]
     },
     {
@@ -149,23 +185,35 @@
       "lat": 53.3779953,
       "lon": -2.7141416,
       "rotation": 0,
-      "note": "Park pavilion built 2019 (Halton BC / Arcus): pale brick block with keeper's store and WCs, glazed viewing box (The Glass Nook caf\u00e9 from 2026), paved terrace. Footprint from the May 2025 aerial; anchor is the south-east corner of the brick block."
+      "note": "Park pavilion built 2019 (Halton BC / Arcus): pale brick block with keeper's store and WCs, glazed viewing box (The Glass Nook café from 2026), paved terrace. Footprint from the May 2025 aerial; anchor is the south-east corner of the brick block."
     },
     {
       "type": "hedge",
       "height": 1.5,
       "note": "Dark hedge line behind the pavilion (2025 aerial), broken where the garden path leaves the back of the building",
       "points": [
-        [53.3780725, -2.7143449],
-        [53.3780725, -2.7141206]
+        [
+          53.3780725,
+          -2.7143449
+        ],
+        [
+          53.3780725,
+          -2.7141206
+        ]
       ]
     },
     {
       "type": "hedge",
       "height": 1.5,
       "points": [
-        [53.3780725, -2.7140694],
-        [53.3780725, -2.7140272]
+        [
+          53.3780725,
+          -2.7140694
+        ],
+        [
+          53.3780725,
+          -2.7140272
+        ]
       ]
     },
     {
@@ -182,7 +230,10 @@
     {
       "type": "park_gate",
       "width": 2.6,
-      "wings": [2.7, 3.3],
+      "wings": [
+        2.7,
+        3.3
+      ],
       "rotation": 8,
       "note": "South entrance off the lane: red-brick piers with stone caps and dark-green gates; opening about 2.6 m (Street View 2025)",
       "lat": 53.3770386,
@@ -195,8 +246,14 @@
       "color": "#1d1f21",
       "note": "Black bar railing in front of the young copse on the north side of Bishops Way (Street View 2025)",
       "points": [
-        [53.3788307, -2.7144278],
-        [53.3788217, -2.7148042]
+        [
+          53.3788307,
+          -2.7144278
+        ],
+        [
+          53.3788217,
+          -2.7148042
+        ]
       ]
     },
     {
@@ -204,8 +261,14 @@
       "style": "postrail",
       "note": "Timber post-and-rail to the field gate",
       "points": [
-        [53.3788217, -2.7148042],
-        [53.378854, -2.7148366]
+        [
+          53.3788217,
+          -2.7148042
+        ],
+        [
+          53.378854,
+          -2.7148366
+        ]
       ]
     },
     {
@@ -290,12 +353,30 @@
       "type": "fence",
       "style": "postrail",
       "points": [
-        [53.3788608, -2.7148622],
-        [53.3788576, -2.7149699],
-        [53.3788217, -2.7150452],
-        [53.3787588, -2.7150753],
-        [53.3787049, -2.7150602],
-        [53.3787049, -2.7151988]
+        [
+          53.3788608,
+          -2.7148622
+        ],
+        [
+          53.3788576,
+          -2.7149699
+        ],
+        [
+          53.3788217,
+          -2.7150452
+        ],
+        [
+          53.3787588,
+          -2.7150753
+        ],
+        [
+          53.3787049,
+          -2.7150602
+        ],
+        [
+          53.3787049,
+          -2.7151988
+        ]
       ]
     },
     {
@@ -309,8 +390,14 @@
       "type": "fence",
       "style": "postrail",
       "points": [
-        [53.3786843, -2.7152108],
-        [53.3785432, -2.7152108]
+        [
+          53.3786843,
+          -2.7152108
+        ],
+        [
+          53.3785432,
+          -2.7152108
+        ]
       ]
     },
     {
@@ -328,16 +415,28 @@
       "height": 2.1,
       "note": "Tall hedges along the lane east of the bowling green",
       "points": [
-        [53.3779347, -2.7128767],
-        [53.3779408, -2.7125002]
+        [
+          53.3779347,
+          -2.7128767
+        ],
+        [
+          53.3779408,
+          -2.7125002
+        ]
       ]
     },
     {
       "type": "hedge",
-      "height": 2.0,
+      "height": 2,
       "points": [
-        [53.377879, -2.7128767],
-        [53.3778851, -2.7125002]
+        [
+          53.377879,
+          -2.7128767
+        ],
+        [
+          53.3778851,
+          -2.7125002
+        ]
       ]
     },
     {
@@ -345,8 +444,14 @@
       "style": "railing",
       "height": 1.4,
       "points": [
-        [53.3779315, -2.7128767],
-        [53.3779378, -2.7125002]
+        [
+          53.3779315,
+          -2.7128767
+        ],
+        [
+          53.3779378,
+          -2.7125002
+        ]
       ]
     },
     {
@@ -354,18 +459,36 @@
       "style": "railing",
       "height": 1.4,
       "points": [
-        [53.3778821, -2.7128767],
-        [53.3778884, -2.7125002]
+        [
+          53.3778821,
+          -2.7128767
+        ],
+        [
+          53.3778884,
+          -2.7125002
+        ]
       ]
     },
     {
       "type": "surface",
       "note": "Paved forecourt in front of the shop parade on Bancroft Road",
       "points": [
-        [53.3778964, -2.7123557],
-        [53.3778964, -2.71219],
-        [53.3774832, -2.712175],
-        [53.3774832, -2.7123436]
+        [
+          53.3778964,
+          -2.7123557
+        ],
+        [
+          53.3778964,
+          -2.71219
+        ],
+        [
+          53.3774832,
+          -2.712175
+        ],
+        [
+          53.3774832,
+          -2.7123436
+        ]
       ]
     },
     {
@@ -373,12 +496,30 @@
       "color": "#bd5846",
       "note": "Red-surfaced entry across the mouth of Bancroft Road at Bishops Way (Street View)",
       "points": [
-        [53.3787786, -2.7125123],
-        [53.3787786, -2.7123858],
-        [53.3787615, -2.7124039],
-        [53.3787049, -2.7124009],
-        [53.3787049, -2.7124912],
-        [53.3787615, -2.7124957]
+        [
+          53.3787786,
+          -2.7125123
+        ],
+        [
+          53.3787786,
+          -2.7123858
+        ],
+        [
+          53.3787615,
+          -2.7124039
+        ],
+        [
+          53.3787049,
+          -2.7124009
+        ],
+        [
+          53.3787049,
+          -2.7124912
+        ],
+        [
+          53.3787615,
+          -2.7124957
+        ]
       ]
     },
     {
@@ -404,8 +545,14 @@
       "spacing": 2.2,
       "note": "Black bollards between the footway and the parade forecourt, seen from about z -28 to -5 (Street View 2026); the ends are left open for cars",
       "points": [
-        [53.377847, -2.7123241],
-        [53.3776449, -2.712318]
+        [
+          53.377847,
+          -2.7123241
+        ],
+        [
+          53.3776449,
+          -2.712318
+        ]
       ]
     },
     {
@@ -430,30 +577,81 @@
       "lon": -2.7125228,
       "species": "lime",
       "scale": 1.3,
-      "note": "Big lime west of Bancroft Road by the alley; position estimated from one panorama (about \u00b15 m)"
+      "note": "Big lime west of Bancroft Road by the alley; position estimated from one panorama (about ±5 m)"
     },
     {
       "type": "footpath",
       "width": 1.6,
       "note": "Winding garden path behind the pavilion, a loop from its back door round to its north-east corner (2025 aerial; surface not verifiable, drawn as tarmac)",
       "points": [
-        [53.3780635, -2.7140965],
-        [53.3780986, -2.7140995],
-        [53.3781282, -2.7141266],
-        [53.3781417, -2.7142019],
-        [53.3781552, -2.7142696],
-        [53.3781884, -2.7143133],
-        [53.3782468, -2.7143284],
-        [53.3783052, -2.7143193],
-        [53.3783483, -2.7142802],
-        [53.3783636, -2.7142019],
-        [53.378342, -2.7141191],
-        [53.3782962, -2.7140664],
-        [53.3782288, -2.7140468],
-        [53.378157, -2.7140362],
-        [53.3781031, -2.7140121],
-        [53.3780689, -2.7139835],
-        [53.3780474, -2.7139519]
+        [
+          53.3780635,
+          -2.7140965
+        ],
+        [
+          53.3780986,
+          -2.7140995
+        ],
+        [
+          53.3781282,
+          -2.7141266
+        ],
+        [
+          53.3781417,
+          -2.7142019
+        ],
+        [
+          53.3781552,
+          -2.7142696
+        ],
+        [
+          53.3781884,
+          -2.7143133
+        ],
+        [
+          53.3782468,
+          -2.7143284
+        ],
+        [
+          53.3783052,
+          -2.7143193
+        ],
+        [
+          53.3783483,
+          -2.7142802
+        ],
+        [
+          53.3783636,
+          -2.7142019
+        ],
+        [
+          53.378342,
+          -2.7141191
+        ],
+        [
+          53.3782962,
+          -2.7140664
+        ],
+        [
+          53.3782288,
+          -2.7140468
+        ],
+        [
+          53.378157,
+          -2.7140362
+        ],
+        [
+          53.3781031,
+          -2.7140121
+        ],
+        [
+          53.3780689,
+          -2.7139835
+        ],
+        [
+          53.3780474,
+          -2.7139519
+        ]
       ]
     },
     {
@@ -461,31 +659,88 @@
       "width": 2.4,
       "note": "Tarmac strip between the pavilion and the poplar row, from the main path north (2025 aerial; north end estimated)",
       "points": [
-        [53.3779144, -2.7139278],
-        [53.3780042, -2.7139248],
-        [53.378139, -2.7139248],
-        [53.3782737, -2.7139308],
-        [53.3784085, -2.7139368]
+        [
+          53.3779144,
+          -2.7139278
+        ],
+        [
+          53.3780042,
+          -2.7139248
+        ],
+        [
+          53.378139,
+          -2.7139248
+        ],
+        [
+          53.3782737,
+          -2.7139308
+        ],
+        [
+          53.3784085,
+          -2.7139368
+        ]
       ]
     },
     {
       "type": "surface",
       "note": "D-shaped tarmac skate pad on the Bongs side of the west boundary fence (2025 aerial)",
       "points": [
-        [53.3781614, -2.7157906],
-        [53.3781866, -2.7157454],
-        [53.3781884, -2.7156099],
-        [53.3781614, -2.7155496],
-        [53.3780941, -2.7155361],
-        [53.3780312, -2.7155391],
-        [53.3779773, -2.7155647],
-        [53.3779369, -2.7156099],
-        [53.3779009, -2.7156475],
-        [53.3778695, -2.7156716],
-        [53.3778677, -2.7157304],
-        [53.3779054, -2.715762],
-        [53.3779593, -2.7157861],
-        [53.3780492, -2.7157981]
+        [
+          53.3781614,
+          -2.7157906
+        ],
+        [
+          53.3781866,
+          -2.7157454
+        ],
+        [
+          53.3781884,
+          -2.7156099
+        ],
+        [
+          53.3781614,
+          -2.7155496
+        ],
+        [
+          53.3780941,
+          -2.7155361
+        ],
+        [
+          53.3780312,
+          -2.7155391
+        ],
+        [
+          53.3779773,
+          -2.7155647
+        ],
+        [
+          53.3779369,
+          -2.7156099
+        ],
+        [
+          53.3779009,
+          -2.7156475
+        ],
+        [
+          53.3778695,
+          -2.7156716
+        ],
+        [
+          53.3778677,
+          -2.7157304
+        ],
+        [
+          53.3779054,
+          -2.715762
+        ],
+        [
+          53.3779593,
+          -2.7157861
+        ],
+        [
+          53.3780492,
+          -2.7157981
+        ]
       ]
     },
     {
@@ -521,8 +776,11 @@
     },
     {
       "type": "park_gate",
-      "width": 3.0,
-      "wings": [2.5, 0.4],
+      "width": 3,
+      "wings": [
+        2.5,
+        0.4
+      ],
       "rotation": 280,
       "note": "Bongs entrance: red-brick piers with stone caps where the path crosses the west boundary fence (2015 Street View; 2018 'new gates at Barnes Road and Bongs entrances')",
       "lat": 53.3778587,
@@ -540,7 +798,7 @@
     {
       "type": "timber_climber",
       "rotation": 75,
-      "note": "Timber climbing trail: log posts with rails, a sloping log and a leaning A-frame (2015 Street View, 2026 caf\u00e9 photo); layout estimated",
+      "note": "Timber climbing trail: log posts with rails, a sloping log and a leaning A-frame (2015 Street View, 2026 café photo); layout estimated",
       "lat": 53.3779953,
       "lon": -2.7151958
     },
@@ -610,23 +868,26 @@
       "wall": "#c2b392",
       "hip": true,
       "canopy": "#5b4248",
-      "note": "Shop parade on Bancroft Road. Units left to right (north to south) from the 2026 Street View panorama; only the KHL Domestics fascia is legible, the rest are plain boards.",
+      "note": "Shop parade on Bancroft Road. Units left to right (north to south) from the 2026 Street View panorama; only the KHL Domestics fascia is legible, the rest are plain boards. \"enter\" makes a unit walkable (Phase 5a); what the two pale-fascia units sell isn't known, so corner shop and chippy are guesses. \"shut\": the shutter is down.",
       "units": [
         {
           "from": 0.4,
           "to": 6,
-          "fascia": "#e6e2da"
+          "fascia": "#e6e2da",
+          "enter": "shop"
         },
         {
           "from": 6,
           "to": 11.5,
-          "fascia": "#e6e2da"
+          "fascia": "#e6e2da",
+          "enter": "takeaway"
         },
         {
           "from": 21.4,
           "to": 24.9,
           "fascia": "#e6e2da",
-          "shutter": "#6e4f8e"
+          "shutter": "#6e4f8e",
+          "shut": true
         },
         {
           "from": 25.2,
@@ -638,7 +899,8 @@
           "to": 36.5,
           "fascia": "#c62f36",
           "text": "KHL Domestics",
-          "fg": "#ffffff"
+          "fg": "#ffffff",
+          "enter": "shop"
         },
         {
           "from": 37,
@@ -715,36 +977,66 @@
     {
       "type": "concrete",
       "points": [
-        [53.3773503, -2.7141251],
-        [53.377335, -2.7140799]
+        [
+          53.3773503,
+          -2.7141251
+        ],
+        [
+          53.377335,
+          -2.7140799
+        ]
       ]
     },
     {
       "type": "concrete",
       "points": [
-        [53.3773727, -2.7137034],
-        [53.3773952, -2.7135182]
+        [
+          53.3773727,
+          -2.7137034
+        ],
+        [
+          53.3773952,
+          -2.7135182
+        ]
       ]
     },
     {
       "type": "concrete",
       "points": [
-        [53.3773539, -2.7132818],
-        [53.3773557, -2.713205]
+        [
+          53.3773539,
+          -2.7132818
+        ],
+        [
+          53.3773557,
+          -2.713205
+        ]
       ]
     },
     {
       "type": "concrete",
       "points": [
-        [53.3771455, -2.7156008],
-        [53.3771535, -2.7155451]
+        [
+          53.3771455,
+          -2.7156008
+        ],
+        [
+          53.3771535,
+          -2.7155451
+        ]
       ]
     },
     {
       "type": "concrete",
       "points": [
-        [53.377211, -2.7151762],
-        [53.3772146, -2.7151295]
+        [
+          53.377211,
+          -2.7151762
+        ],
+        [
+          53.3772146,
+          -2.7151295
+        ]
       ]
     }
   ]
