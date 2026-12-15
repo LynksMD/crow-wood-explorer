@@ -5,21 +5,31 @@ import { Network } from './life/network.js';
 import { carModel } from '../world/estate.js';
 import { pointInRing } from '../world/osm.js';
 import { sfx } from './sfx.js';
-import { NIGHT, darkness, facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route } from './nightRules.js';
+import {
+  CLOCK, NIGHT, sunAtClock, darknessAt, formatClock, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
+} from './dayNightRules.js';
 
 /**
- * Night lock-up (K, or the ☾ Night button; Free Roam only).
+ * Day and night. The park's clock always runs: an hour goes by every 10 real minutes, starting at
+ * 5 pm when you arrive, and the sun, sky and light follow the real sun over Widnes on a late-spring
+ * day (sunset about 9 pm, dark by 10, light again about 5 am). K, or the button, waits till dark
+ * (or, at night, till morning).
  *
- * Dusk falls over 20 s and the people in the park head home (they're taken away once you aren't
- * looking; Lano goes too). Then the park keeper's van pulls up by an entrance, and the keeper walks
- * the footpaths to each park gate and locks it. After that he searches the park with a torch until
- * morning (3 minutes after the last gate is locked). If his torch finds you he comes to look; if he gets a good look he chases
- * you, and if he catches you he walks you out and the night is over. Hide behind walls, hedges
- * and tree trunks, keep out of the beam, and don't sprint near him: he hears it.
+ * As it gets dark the people in the park head home (each goes once you aren't looking; Lano goes
+ * too). Once it's dark the park keeper's van pulls up by an entrance, and he walks the footpaths
+ * to each park gate and locks it. Then he searches the park with a torch all night. If his torch
+ * finds you he comes to look; if he gets a good look he chases you, and if he catches you he walks
+ * you out of the park. Hide behind walls, hedges and tree trunks, keep out of the beam, and don't
+ * sprint near him: he hears it. Be in the park when it's locked and still there, uncaught, when
+ * he unlocks in the morning, and you've beaten him.
  *
- * The rules (what the torch sees, suspicion, path finding) are in nightRules.js, tested by npm test.
- * Everything here is local to your own game. The lighting is lerped between the day values
- * Atmosphere.js set up and a moonlit night; inside a shop Interiors.js owns the light.
+ * The rules (clock, sun, what the torch sees, suspicion, path finding) are in dayNightRules.js,
+ * tested by npm test. Everything here is local to your own game: in an online lobby the light
+ * still changes, but there's no keeper and no waiting. Inside a shop Interiors.js owns the light.
+ *
+ * Address bar: ?time=21:00 starts the clock there; ?clock=off keeps the park as it was built
+ * (late afternoon, no keeper); automated browsers get that by default so benchmarks stay
+ * comparable (?clock=on runs it for them).
  */
 
 export const KEEPER = {
@@ -41,7 +51,7 @@ const LOOK_TIME = 2.6; // s looking round at the end of each leg of his rounds
 const TORCH_POWER = 7;
 
 const NIGHT_LIGHT = {
-  sun: 0.16, sunColor: new THREE.Color('#a9bde8'), // the moon
+  sun: 0.16, sunColor: new THREE.Color('#a9bde8'), // the moon (lighting from MOON)
   hemi: 0.2, sky: new THREE.Color('#3d5288'), ground: new THREE.Color('#141a14'),
   env: 0.02, exposure: 0.012, fog: new THREE.Color('#0b111c'), haze: new THREE.Color('#151d2d'), density: 1.1e-3,
 };
@@ -55,21 +65,31 @@ const SAY = {
   lost: ['Must\'ve been a fox.', 'Hmph. Kids.', 'Where\'ve they gone?'],
   caught: 'Right, out you go. The park\'s shut till morning.',
 };
+const MOON = { elevation: 30, azimuth: 160 };
+const LOW_SUN = new THREE.Color('#ff9d55');
+const _dir = new THREE.Vector3();
+/** Light direction (towards the light) from an elevation and an azimuth clockwise from north (-z). */
+const dirFrom = (el, az, out) => {
+  const phi = (90 - el) * (Math.PI / 180), th = az * (Math.PI / 180);
+  return out.set(Math.sin(phi) * Math.sin(th), Math.cos(phi), -Math.sin(phi) * Math.cos(th));
+};
+const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
-const fmt = (s) => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
-const _v = new THREE.Vector3();
 
-export class NightWatch {
+export class DayNight {
   constructor({ scene, world, config, projection, player, camera, follow, hud, life, npcs = [], play, football, online, interiors, vehicles, atmosphere, profile }) {
     Object.assign(this, { scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile });
-    this.phase = 'day';
-    this.t = 0;
+    this.phase = 'day'; // 'night' from the keeper's arrival to his unlocking in the morning
     this.dark = 0;
-    this.applied = 0;
     this.wasInside = false;
-    this.clock = 0;
+    const q = new URLSearchParams(location.search);
+    const asked = q.get('clock');
+    this.running = asked === 'on' || (asked !== 'off' && !navigator.webdriver);
+    const at = /^(\d{1,2})(?::(\d{2}))?$/.exec(q.get('time') || '');
+    this.minutes = at ? ((+at[1] * 60 + +(at[2] || 0)) % 1440) : CLOCK.START;
+    this.lightDir = new THREE.Vector3();
     this.group = new THREE.Group();
-    this.group.name = 'night-watch';
+    this.group.name = 'day-night';
     scene.add(this.group);
     this.saveDayLight();
 
@@ -251,57 +271,61 @@ export class NightWatch {
     const el = document.createElement('div');
     el.id = 'night-hud';
     el.className = 'panel';
-    el.innerHTML = '<div class="night-top"><span class="night-moon">☾</span> <b id="night-clock"></b> <small id="night-what"></small></div><div class="night-eye" title="How suspicious the park keeper is"><i id="night-eye"></i></div>';
+    el.innerHTML = '<div class="night-top"><span class="night-moon" id="night-icon">☀</span> <b id="night-clock"></b> <small id="night-what"></small></div><div class="night-eye" title="How suspicious the park keeper is"><i id="night-eye"></i></div>';
     document.getElementById('hud')?.appendChild(el) ?? document.body.appendChild(el);
     this.hudEl = el;
     this.$clock = el.querySelector('#night-clock');
     this.$what = el.querySelector('#night-what');
     this.$eye = el.querySelector('#night-eye');
+    this.$icon = el.querySelector('#night-icon');
+    this.$btn = document.getElementById('btn-night');
     this.hudShown = null;
   }
 
   /* ------------------------------------------------------------------ starting and stopping */
 
-  /** K / the ☾ button: night falls, or (at night) skip to morning. */
-  toggle() {
-    if (this.phase === 'day') return this.start();
-    if (this.phase === 'dawn') return;
-    this.hud.toast('You waited for morning.');
-    this.morning();
+  /** Night from the keeper locking up till he unlocks in the morning (Lano and the cage are shut). */
+  get active() { return this.phase === 'night' || this.lanoAway; }
+
+  /** K / the button: wait till dark (by day) or till morning (at night). */
+  wait() {
+    if (!this.running) { this.hud.toast('The clock is off (?clock=off).'); return; }
+    if (this.online?.active) { this.hud.toast('In a lobby, time goes by for everyone: no waiting.', 3500); return; }
+    if (this.phase === 'night' || this.dark > 0.5) {
+      const m = minutesUntil(this.minutes, (k) => k <= CLOCK.OPEN_DARK);
+      if (m > 0) this.minutes = (this.minutes + m) % 1440;
+      this.waited = true; // (waiting doesn't count as hiding all night)
+      this.hud.toast(`You waited till morning. ${formatClock(this.minutes)}`);
+      return;
+    }
+    // to a little before the keeper comes, so you see the light go
+    const m = minutesUntil(this.minutes, (k) => k >= CLOCK.CLOSE_DARK);
+    if (m > 40) this.minutes = (this.minutes + m - 35) % 1440;
+    this.hud.toast(m > 40 ? `You waited till dusk. ${formatClock(this.minutes)}: the park keeper locks up when it's dark.` : 'It\'s nearly dark already.', 4500);
   }
 
-  start() {
-    if (this.online?.active) { this.hud.toast('Night only falls in Free Roam for now.', 3500); return; }
-    if (this.football?.inMatch) { this.hud.toast('Finish Once Bounce first (B).'); return; }
-    if (!this.keeper) return;
-    this.phase = 'dusk';
-    this.t = 0;
-    this.suspicion = 0;
-    if (this.life) this.life.closed = true; // walkers stop coming and go once you look away
-    if (this.play?.buddy?.following) this.play.toggleBuddy();
-    this.hud.toast('It\'s getting dark. Everyone\'s heading home before the park is locked up…', 5000);
+  /** Dark enough: the park keeper comes to lock up. */
+  nightfall() {
+    this.phase = 'night';
+    this.caughtTonight = false;
+    this.waited = false;
+    this.inAtLock = false;
+    this.arrive();
   }
 
-  /** The night is over (survived, caught or skipped): dawn comes up and everything goes back. */
-  morning() {
-    this.phase = 'dawn';
-    this.t = 0;
+  /** Light enough: he unlocks the gates and goes. Still in the park, never caught: you beat him. */
+  daybreak() {
+    const p = this.player.position;
+    const beat = this.inAtLock && !this.caughtTonight && !this.waited && this.inPark(p.x, p.z);
+    this.phase = 'day';
     this.removeKeeper();
     for (const g of this.gates) this.lockGate(g, false);
-  }
-
-  /** Straight back to day (joined a lobby mid-night). */
-  reset() {
-    this.morning();
-    this.phase = 'day';
-    this.t = 0;
-    this.endNight();
-  }
-
-  endNight() {
-    if (this.life) this.life.closed = false;
-    for (const n of this.npcs) {
-      if (!n.object.visible) { n.object.visible = true; n.collider.disabled = false; n.goHome?.(); }
+    if (beat) {
+      this.hud.banner('Morning!', 'You hid from the park keeper all night.', '', 4500);
+      sfx.win();
+      this.profile?.add('nightsSurvived');
+    } else if (this.inAtLock || this.inPark(p.x, p.z)) {
+      this.hud.toast('Morning. The park keeper has unlocked the gates.');
     }
   }
 
@@ -331,85 +355,93 @@ export class NightWatch {
       this.removeKeeper();
       for (const g of this.gates) this.lockGate(g, false);
     }
-    if (this.active && this.online?.active) this.reset();
-    this.t += dt;
-    if (this.phase === 'dusk') {
-      this.sendPeopleHome();
-      if (this.t >= NIGHT.DUSK) {
-        this.phase = 'night';
-        this.t = 0;
-        this.clock = NIGHT.LENGTH;
-        this.arrive();
-      }
-    } else if (this.phase === 'night') {
-      this.sendPeopleHome();
-      if (this.kp.counting) this.clock -= dt;
-      this.updateKeeper(dt);
-      if (this.clock <= 0) {
-        this.hud.banner('Morning!', 'You hid from the park keeper all night.', '', 4500);
-        sfx.win();
-        this.profile?.add('nightsSurvived');
-        this.morning();
-      }
-    } else if (this.phase === 'dawn' && this.t >= NIGHT.DAWN) {
-      this.phase = 'day';
-      this.t = 0;
-      this.endNight();
-    }
-    this.dark = darkness(this.phase, this.t);
+    if (!this.running) return;
+    this.minutes = (this.minutes + (dt * CLOCK.SPEED) / 60) % 1440;
+    this.sun = sunAtClock(this.minutes);
+    this.dark = darknessAt(this.sun.elevation);
+    const keeperOn = !this.online?.active; // (local to your game: not in a lobby)
+    if (this.phase === 'day' && keeperOn && this.dark >= CLOCK.CLOSE_DARK) this.nightfall();
+    else if (this.phase === 'night' && (!keeperOn || this.dark <= CLOCK.OPEN_DARK)) this.daybreak();
+    this.peopleCome();
+    if (this.phase === 'night') this.updateKeeper(dt);
     this.updateLight();
     this.updateHud();
   }
 
-  /** People in the park leave: anyone you aren't looking at is gone; Lano goes home once it's dark. */
-  sendPeopleHome() {
-    if (this.dark < 0.75) return;
+  /**
+   * People go home as it gets dark (each walker once you aren't looking at them; Lano once it's
+   * dark) and come back in the morning.
+   */
+  peopleCome() {
+    if (this.life) this.life.closed = this.phase === 'night' || this.dark >= 0.45;
+    const away = this.dark >= 0.75 || (this.phase === 'night' && this.dark > 0.3);
+    if (away === !!this.lanoAway) return;
     for (const n of this.npcs) {
-      if (!n.object.visible || n.controlled) continue;
-      n.object.visible = false;
-      n.collider.disabled = true;
+      if (away && (!n.object.visible || n.controlled)) continue;
+      if (away && this.play?.buddy?.following) this.play.toggleBuddy();
+      n.object.visible = !away;
+      n.collider.disabled = away;
+      if (!away) n.goHome?.();
     }
+    this.lanoAway = away;
   }
 
   updateLight() {
     const inside = !!this.interiors?.inside;
     const k = this.dark;
     const torchOn = !inside && this.kp && this.kp.state !== 'off' && this.kp.state !== 'van';
-    this.spot.intensity = torchOn ? TORCH_POWER * k : 0;
+    this.spot.intensity = torchOn ? TORCH_POWER * smooth((k - 0.3) / 0.5) : 0;
     if (inside) { this.wasInside = true; return; } // the shop has its own light (Interiors.js)
-    if (!this.wasInside && Math.abs(k - this.applied) < 1e-4) return;
     this.wasInside = false;
-    this.applied = k;
     const a = this.atmosphere, s = this.scene, D = this.day, N = NIGHT_LIGHT, L = THREE.MathUtils.lerp;
-    a.sun.intensity = L(D.sun, N.sun, k);
-    a.sun.color.lerpColors(D.sunColor, N.sunColor, k);
+    const el = this.sun.elevation;
+    // the sun while it's up (a low, warm, weak sun near the horizon), the moon once it's set
+    const sunUp = smooth((el + 1) / 9), moon = N.sun * smooth((k - 0.4) / 0.5);
+    const useSun = el > -2;
+    a.sun.intensity = useSun ? D.sun * sunUp + moon : moon;
+    if (useSun) a.sun.color.copy(D.sunColor).lerp(LOW_SUN, 0.8 * (1 - smooth((el - 2) / 16))).lerp(N.sunColor, smooth((k - 0.4) / 0.5));
+    else a.sun.color.copy(N.sunColor);
+    // the light (and its shadows) turn with the sun in steps of half a degree, so the shadow
+    // cache redraws now and then rather than every frame
+    if (useSun) dirFrom(Math.max(3, el), this.sun.azimuth, _dir); else dirFrom(MOON.elevation, MOON.azimuth, _dir);
+    if (this.lightDir.lengthSq() === 0 || this.lightDir.dot(_dir) < Math.cos(0.5 * Math.PI / 180)) {
+      this.lightDir.copy(_dir);
+      a.sunDir.copy(_dir);
+    }
     a.hemi.intensity = L(D.hemi, N.hemi, k);
     a.hemi.color.lerpColors(D.sky, N.sky, k);
     a.hemi.groundColor.lerpColors(D.ground, N.ground, k);
     s.environmentIntensity = L(D.env, N.env, k);
     const u = a.sky.material.uniforms;
+    dirFrom(el, this.sun.azimuth, u.sunPosition.value); // the sky's own sunset colours
     u.uExposure.value = L(D.exposure, N.exposure, k);
-    if (u.showSunDisc) u.showSunDisc.value = k > 0.5 ? 0 : 1;
+    if (u.showSunDisc) u.showSunDisc.value = el > -1 ? 1 : 0;
     a.fogColor.lerpColors(D.fog, N.fog, k); // (the sky's horizon haze shares this colour)
-    a.sunHaze.lerpColors(D.haze, N.haze, k);
+    a.sunHaze.lerpColors(D.haze, N.haze, k).lerp(LOW_SUN, 0.35 * (1 - smooth((el - 2) / 14)) * (1 - k));
     if (s.fog) { s.fog.color.copy(a.fogColor); s.fog.density = L(D.density, N.density, k); }
     if (s.background?.isColor) s.background.copy(a.fogColor);
   }
 
   updateHud() {
-    const show = this.phase !== 'day';
-    if (show !== this.hudShown) { this.hudEl.classList.toggle('show', show); this.hudShown = show; }
-    if (!show) return;
-    const st = this.kp?.state;
-    let what = 'The park is closing';
-    if (this.phase === 'night') {
+    if (!this.hudShown) { this.hudEl.classList.add('show'); this.hudShown = true; }
+    const night = this.phase === 'night', st = this.kp?.state;
+    let what = '';
+    if (night) {
       what = st === 'van' || st === 'walk' || st === 'lock' ? 'The keeper is locking the gates. Hide!'
         : st === 'chase' ? 'He\'s seen you! Run!'
-          : st === 'investigate' ? 'He\'s coming to look…' : 'till morning. Keep out of the torch';
-    } else if (this.phase === 'dawn') what = 'Morning';
-    this.$clock.textContent = this.phase === 'night' && this.kp.counting ? fmt(this.clock) : '';
-    this.$what.textContent = what;
+          : st === 'investigate' ? 'He\'s coming to look…' : 'Keep out of the torch till morning';
+    } else if (this.dark > 0.15 && this.minutes > 720) what = 'The park is locked at dark';
+    const icon = this.dark > 0.5 ? '☾' : '☀';
+    const time = formatClock(this.minutes);
+    if (time !== this.shownTime) { this.$clock.textContent = time; this.shownTime = time; }
+    if (what !== this.shownWhat) { this.$what.textContent = what; this.shownWhat = what; }
+    if (icon !== this.shownIcon) {
+      this.$icon.textContent = icon;
+      this.shownIcon = icon;
+      if (this.$btn) this.$btn.textContent = icon === '☾' ? '☀ Wait till morning' : '☾ Wait till dark';
+    }
     this.$eye.style.width = `${Math.round((this.suspicion || 0) * 100)}%`;
+    this.hudEl.classList.toggle('night', night);
     this.hudEl.classList.toggle('chase', st === 'chase');
   }
 
@@ -420,7 +452,6 @@ export class NightWatch {
     kp.state = 'van';
     kp.t = 0;
     kp.gate = 0;
-    kp.counting = !this.gates.length;
     this.suspicion = 0;
     this.van.visible = true;
     this.keeper.object.visible = false;
@@ -513,7 +544,11 @@ export class NightWatch {
         if (d < 40) this.say(pick(SAY.locked));
         kp.gate++;
         if (kp.gate < this.gates.length) this.walkTo(...this.gates[kp.gate].inside, 'walk');
-        else { kp.counting = true; this.patrol(); }
+        else {
+          // all locked: whoever's still in the park is in for the night
+          this.inAtLock = this.inPark(this.player.position.x, this.player.position.z);
+          this.patrol();
+        }
       }
     } else if (kp.state === 'look') {
       kp.speed = 0;
@@ -613,8 +648,9 @@ export class NightWatch {
   caught() {
     const p = this.player.position;
     this.say(SAY.caught);
-    this.hud.banner('Caught!', 'The park keeper walked you out. Try again: K, or the ☾ Night button.', '', 4500);
+    this.hud.banner('Caught!', 'The park keeper walked you out. Sneak back in if you dare, or wait till morning (K).', '', 4500);
     sfx.pointLost();
+    this.caughtTonight = true;
     // out through the nearest gate that leads out of the park
     const exits = this.gates.filter((q) => q.exit);
     let g = exits[0] || this.gates[0];
@@ -623,7 +659,14 @@ export class NightWatch {
       const f = this.world.collision.findFreeSpot(...g.outside, 0.5);
       this.player.teleport(f.x, f.z, facingTo(g.x, g.z, f.x, f.z));
       this.follow?.reset?.(this.player);
+      // he stays on his side of the gate, then gets back to his rounds
+      const k = this.kp, i = this.world.collision.findFreeSpot(...g.inside, 0.5);
+      k.x = i.x; k.z = i.z;
+      k.facing = facingTo(i.x, i.z, g.x, g.z);
     }
-    this.morning();
+    this.suspicion = 0;
+    this.kp.state = 'look';
+    this.kp.wait = LOOK_TIME * 2;
+    this.placeKeeper(0);
   }
 }

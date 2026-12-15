@@ -1,17 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NIGHT, darkness, facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route } from './nightRules.js';
+import {
+  CLOCK, NIGHT, clockAt, formatClock, sunPosition, sunAtClock, darknessAt, minutesUntil,
+  facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
+} from './dayNightRules.js';
 import { CollisionWorld } from '../world/collision.js';
 import { Network } from './life/network.js';
 
-test('the light goes at dusk, stays gone all night and comes back at dawn', () => {
-  assert.equal(darkness('day', 5), 0);
-  assert.equal(darkness('dusk', 0), 0);
-  assert.ok(darkness('dusk', NIGHT.DUSK / 2) > 0.4 && darkness('dusk', NIGHT.DUSK / 2) < 0.6);
-  assert.equal(darkness('dusk', NIGHT.DUSK), 1);
-  assert.equal(darkness('night', 100), 1);
-  assert.equal(darkness('dawn', 0), 1);
-  assert.equal(darkness('dawn', NIGHT.DAWN), 0);
+test('an hour goes by every 10 real minutes, from 5 pm, round the clock', () => {
+  assert.equal(clockAt(0), 17 * 60);
+  assert.equal(clockAt(600), 18 * 60, '10 minutes later it is 6 pm');
+  assert.equal(clockAt(7 * 600), 0, 'midnight after 70 minutes');
+  assert.equal(clockAt(4 * 3600), 17 * 60, 'a whole day in 4 hours');
+  assert.equal(formatClock(21 * 60 + 5), '21:05');
+  assert.equal(formatClock(1439.9), '23:59');
+});
+
+test('the sun is where it really is', () => {
+  // midsummer noon in London: about 62° up, due south
+  const noon = sunPosition(Date.UTC(2026, 5, 21, 12, 0), 51.5, 0);
+  assert.ok(Math.abs(noon.elevation - 62) < 1.5, `${noon.elevation}`);
+  assert.ok(Math.abs(noon.azimuth - 180) < 5, `${noon.azimuth}`);
+  // the equinox at Greenwich: rises in the east at about 6 am
+  const rise = sunPosition(Date.UTC(2026, 2, 20, 6, 10), 51.5, 0);
+  assert.ok(Math.abs(rise.elevation) < 2 && Math.abs(rise.azimuth - 90) < 4, JSON.stringify(rise));
+});
+
+test('the park: afternoon sun at 5 pm, dark by 10 pm, light by 5:30 am', () => {
+  const five = sunAtClock(17 * 60);
+  assert.ok(five.elevation > 25 && five.elevation < 45 && five.azimuth > 230 && five.azimuth < 275, JSON.stringify(five));
+  assert.equal(darknessAt(five.elevation), 0);
+  assert.ok(darknessAt(sunAtClock(22 * 60).elevation) > 0.9);
+  assert.equal(darknessAt(sunAtClock(1 * 60).elevation), 1);
+  assert.ok(darknessAt(sunAtClock(5.5 * 60).elevation) < 0.2);
+  // the keeper locks up between 9 and 10 pm, and unlocks before 6 am
+  const close = (17 * 60 + minutesUntil(17 * 60, (k) => k >= CLOCK.CLOSE_DARK)) / 60;
+  assert.ok(close > 21 && close < 22, `${close}`);
+  const open = ((23 * 60 + minutesUntil(23 * 60, (k) => k <= CLOCK.OPEN_DARK)) % 1440) / 60;
+  assert.ok(open > 4 && open < 6, `${open}`);
 });
 
 test('facings follow the game convention and angles wrap', () => {

@@ -1,16 +1,24 @@
 /**
- * Night lock-up rules (no three.js; tested by npm test): how dark it is, what the park keeper's
- * torch can see, how suspicious he gets, and how he finds his way along the footpaths.
- * The game side (keeper, van, gates, light) is NightWatch.js.
+ * Day and night rules (no three.js; tested by npm test): the park's clock, where the sun is, how
+ * dark it is, what the park keeper's torch can see, how suspicious he gets, and how he finds his
+ * way along the footpaths. The game side (light, keeper, van, gates) is DayNight.js.
  *
  * Directions use the game's facing convention: facing f looks along (-sin f, -cos f), so
  * Math.atan2(-dx, -dz) is the facing that looks along (dx, dz).
  */
 
+export const CLOCK = {
+  SPEED: 6, // game seconds per real second: an hour goes by every 10 minutes
+  START: 17 * 60, // minutes after midnight when you arrive (the late-afternoon look the park was built with)
+  // the sky follows the real sun over Widnes on a late-spring day: sunset about 9 pm, light by 5 am
+  SEASON: { month: 5, day: 20 },
+  UTC_OFFSET: 60, // minutes (British Summer Time)
+  LAT: 53.378, LON: -2.714,
+  CLOSE_DARK: 0.6, // how dark it is when the keeper comes to lock up…
+  OPEN_DARK: 0.35, // …and when he unlocks in the morning
+};
+
 export const NIGHT = {
-  DUSK: 20, // s for the light to go
-  DAWN: 12, // s for it to come back
-  LENGTH: 180, // s from the last gate being locked to morning
   WALK: 1.6, // m/s: the keeper on his rounds
   BRISK: 2.8, // m/s: off to lock the gates
   RUN: 6.0, // m/s: chasing (your walk is 4.2, your sprint 8.5 while your stamina lasts)
@@ -28,12 +36,58 @@ export const NIGHT = {
 
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 
-/** How dark it is (0 day … 1 night) `t` seconds into a phase: 'day' | 'dusk' | 'night' | 'dawn'. */
-export function darkness(phase, t) {
-  if (phase === 'dusk') return smooth(t / NIGHT.DUSK);
-  if (phase === 'night') return 1;
-  if (phase === 'dawn') return 1 - smooth(t / NIGHT.DAWN);
-  return 0;
+const rad = Math.PI / 180;
+
+/** Minutes after midnight (0…1440) on the park's clock, `realSeconds` after it started at `start`. */
+export function clockAt(realSeconds, start = CLOCK.START, speed = CLOCK.SPEED) {
+  return (((start + (realSeconds * speed) / 60) % 1440) + 1440) % 1440;
+}
+
+/** "21:05" */
+export function formatClock(minutes) {
+  const m = Math.floor(minutes) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Where the sun is (degrees) at a UTC instant over lat/lon: elevation above the horizon and
+ * azimuth clockwise from north. The usual low-precision solar formulas (good to about a degree).
+ */
+export function sunPosition(utcMs, lat = CLOCK.LAT, lon = CLOCK.LON) {
+  const d = utcMs / 86400000 - 10957.5; // days since 2000-01-01 12:00 UTC
+  const L = (280.46 + 0.9856474 * d) * rad, g = (357.528 + 0.9856003 * d) * rad;
+  const lambda = L + (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const eps = (23.439 - 0.0000004 * d) * rad;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
+  const gmst = (18.697374558 + 24.06570982441908 * d) * 15 * rad;
+  const H = gmst + lon * rad - ra, phi = lat * rad;
+  const el = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(H));
+  return { elevation: el / rad, azimuth: ((az / rad) + 360) % 360 };
+}
+
+/** The sun over the park at a time on its clock (the season and place are fixed: CLOCK). */
+export function sunAtClock(minutes, c = CLOCK) {
+  const utc = Date.UTC(2026, c.SEASON.month - 1, c.SEASON.day, 0, 0, 0) + (minutes - c.UTC_OFFSET) * 60000;
+  return sunPosition(utc, c.LAT, c.LON);
+}
+
+/** How dark it is (0 day … 1 night) with the sun at this elevation: dusk runs through civil twilight. */
+export function darknessAt(elevation) {
+  return 1 - smooth((elevation + 7) / 11); // fully dark 7° below the horizon, full day 4° above
+}
+
+/**
+ * Minutes on from `from` until the clock first reaches a time where test(darkness, evening) holds
+ * (evening: after midday), searching a day ahead a minute at a time. -1 if never.
+ */
+export function minutesUntil(from, test) {
+  for (let m = 1; m <= 1440; m++) {
+    const t = (from + m) % 1440;
+    if (test(darknessAt(sunAtClock(t).elevation), t >= 720)) return m;
+  }
+  return -1;
 }
 
 /** The facing that looks from a to b. */

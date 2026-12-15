@@ -99,7 +99,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Graphics quality (High / Medium / Low) | `G` or the **Graphics** button | **Graphics** button |
 | FPS and performance readout | `` ` `` (backquote), or add `?fps` to the address | – |
 | Challenge board (challenges, hidden crows, wardrobe, friends' records) | `J` or **★ Challenges** | **★ Challenges** button, or tap the Today list |
-| Night lock-up: dusk falls, the park keeper locks the gates and searches the park with a torch. Hide till morning (Free Roam only). Again at night: skip to morning | `K` or **☾ Night** | **☾ Night** button |
+| Wait till dark (at night: till morning). The clock runs all the time, an hour every 10 minutes from 5 pm; at dark the park keeper locks the gates and searches the park with a torch, so hide till morning (no keeper or waiting in online lobbies) | `K` or **☾ Wait till dark** | **☾ Wait till dark** button |
 | Help | `H` | `?` button |
 | Close the map or help, end a match, or open the main menu | `Esc` or the **Menu** button | **Menu** button |
 
@@ -484,8 +484,8 @@ src/characters/             Photo characters (standee / head styles), modelled c
 src/game/Ball.js            The football: bounces, walls, posts and nets, dribbling
 src/game/Football.js        Kicking, the cage, Once Bounce (camera, court, keepy-uppy timing, rings) and Lano's play
 src/game/onceBounceRules.js Once Bounce rules and scoring (no three.js; tested by npm test)
-src/game/NightWatch.js      Night lock-up: dusk, the park keeper's van, locking the park gates, his torch search, dawn
-src/game/nightRules.js      What the keeper's torch sees, suspicion, finding his way along the paths (no three.js; tested by npm test)
+src/game/DayNight.js        Day and night: the clock, sun and light; at dark the park keeper's van, locking the gates, his torch search
+src/game/dayNightRules.js   The clock, where the sun is, what the keeper's torch sees, suspicion, path finding (no three.js; tested by npm test)
 src/game/sfx.js             Little synthesised sound effects (Once Bounce, engine, horn, alarm, crashes)
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online

@@ -30,7 +30,7 @@ import { Soundscape } from './audio/Soundscape.js';
 import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
 import { LobbyGames } from './game/lobby/LobbyGames.js';
-import { NightWatch } from './game/NightWatch.js';
+import { DayNight } from './game/DayNight.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
 
@@ -246,10 +246,11 @@ async function main() {
   life = new Life({ world, scene, player, vehicles, follow, camera, online, npcs, canShove });
   vehicles.ambient = life; // F by a traffic car: pull the driver out (Vehicles.startJack)
   life.setQuality(graphics.q);
-  // Night lock-up: dusk, the park keeper locks the gates and searches with a torch; hide till morning (K)
-  const night = new NightWatch({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile });
+  // Day and night: the clock runs (an hour every 10 minutes); at dark the park keeper locks the gates and
+  // searches with a torch till morning. K waits till dark / till morning (src/game/DayNight.js)
+  const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile });
   await night.init();
-  document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.toggle(); });
+  document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.wait(); });
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
@@ -411,7 +412,7 @@ async function main() {
       }
     }
     if (input.wasPressed('KeyT') && online.active) openChat();
-    if (input.wasPressed('KeyK')) night.toggle(); // night falls / skip to morning
+    if (input.wasPressed('KeyK')) night.wait(); // wait till dark / till morning
     if (input.wasPressed('KeyL') && night.active) hud.toast('Lano\'s gone home for the night.');
     else if (input.wasPressed('KeyL') && !driving && !interiors.inside) play.toggleBuddy(); // Lano: come and play / go home
     if (input.wasPressed('KeyB') && !driving) {
@@ -442,7 +443,7 @@ async function main() {
     // street centres on its door
     vehicles.here = interiors.focus(player.position);
     life.update(dt, vehicles.here);
-    night.update(dt); // dusk, the keeper's rounds, dawn (after the player and the people have moved)
+    night.update(dt); // the clock, the light, the keeper's rounds (after the player and the people have moved)
     feel.applyCamera(camera); // football hit shake / FOV punch, on top of the camera rig (src/game/feel.js)
 
     // The ball: F kicks it when you're next to it (otherwise F talks to someone nearby).
