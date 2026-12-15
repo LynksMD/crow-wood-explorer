@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Network, laneAt, seeded } from './network.js';
 import { TrafficSim } from './traffic.js';
+import { boxOverlap } from '../vehicleSim.js';
 import { WalkerSim } from './walkers.js';
 import { CrowSim } from './crows.js';
 import { parseOSM } from '../../world/osm.js';
@@ -136,10 +137,9 @@ test('traffic: 14 cars on the real roads for two minutes: nobody stuck for long,
       worstStuck.set(c, Math.max(worstStuck.get(c) || 0, c.waited));
       if (c.ghost > 2.95) ghosts++;
     });
-    // body circles of two cars overlapping = a crash
+    // body circles of two cars overlapping = a crash (creeping out of a jam included)
     for (let a = 0; a < sim.cars.length; a++) for (let b = a + 1; b < sim.cars.length; b++) {
       const A = sim.cars[a], B = sim.cars[b];
-      if (A.ghost > 0 || B.ghost > 0) continue; // creeping through a jam on purpose
       for (const ka of A.T.circles) for (const kb of B.T.circles) {
         const ax = A.state.x - Math.sin(A.state.yaw) * ka, az = A.state.z - Math.cos(A.state.yaw) * ka;
         const bx = B.state.x - Math.sin(B.state.yaw) * kb, bz = B.state.z - Math.cos(B.state.yaw) * kb;
@@ -154,6 +154,53 @@ test('traffic: 14 cars on the real roads for two minutes: nobody stuck for long,
   // circles may brush (0.95+0.95 is generous for a car's width), but never sit inside each other
   assert.ok(ghosts <= 4, `${ghosts} jams needed the last-resort creep`);
   assert.ok(minSeen > 0.55, `closest approach ${minSeen.toFixed(2)} of the circles' sum: ${worstPair}`);
+});
+
+test('traffic: 45 cars crammed onto the estate roads for three minutes: never inside each other, nobody stuck for good', () => {
+  const { cars: net } = realMap();
+  for (const seed of [1, 3]) {
+    const rand = seeded(seed);
+    const sim = new TrafficSim(net, { rand });
+    // side roads too (Ireland Street / Barnes Road is where queues knot up)
+    const lanes = net.lanesAround(0, 0, 0, 250).filter((l) => l.rank >= 1 && l.len > 20);
+    while (sim.cars.length < 45) {
+      const l = lanes[Math.floor(rand() * lanes.length)];
+      const s = 4 + rand() * (l.len - 8);
+      const p = laneAt(l, s, 1.5);
+      if (sim.cars.every((c) => Math.hypot(c.state.x - p.x, c.state.z - p.z) > 9)) sim.spawn(l, s, { van: rand() < 0.22 });
+    }
+    const dist = new Map(sim.cars.map((c) => [c, 0]));
+    let worst = 0, where = '';
+    for (let i = 0; i < 30 * 180; i++) {
+      const before = sim.cars.map((c) => [c.state.x, c.state.z]);
+      sim.step(DT);
+      sim.cars.forEach((c, k) => dist.set(c, dist.get(c) + Math.hypot(c.state.x - before[k][0], c.state.z - before[k][1])));
+      for (let a = 0; a < sim.cars.length; a++) for (let b = a + 1; b < sim.cars.length; b++) {
+        const A = sim.cars[a], B = sim.cars[b];
+        const o = boxOverlap(A.state, A.T, B.state, B.T);
+        if (o && o.depth > worst) { worst = o.depth; where = `seed ${seed} t=${(i * DT).toFixed(1)} #${A.id} vs #${B.id} at ${A.state.x.toFixed(0)},${A.state.z.toFixed(0)}`; }
+      }
+    }
+    assert.ok(worst < 0.05, `cars ${worst.toFixed(2)} m inside each other: ${where}`);
+    const least = Math.min(...dist.values());
+    assert.ok(least > 400, `seed ${seed}: a car only drove ${least.toFixed(0)} m in three minutes (jammed)`);
+  }
+});
+
+test('traffic: a car that has given up waiting still stops at another car\'s bodywork', () => {
+  const net = plus();
+  const sim = new TrafficSim(net, { rand: seeded(6) });
+  const lane = laneOf(net, 1, 5);
+  const lead = sim.spawn(lane, 40, { speed: 0 });
+  const back = sim.spawn(lane, 35.5, { speed: 0 }); // 0.4 m between the bumpers
+  lead.mode = 'shaken'; lead.t = -1e9; // the lead car isn't going anywhere
+  back.waited = 11; // past the point where it stops deferring to the car in front
+  for (let i = 0; i < 30 * 8; i++) {
+    sim.step(DT);
+    const o = boxOverlap(back.state, back.T, lead.state, lead.T);
+    assert.ok(!o || o.depth < 0.05, `drove ${o?.depth.toFixed(2)} m into the car in front at step ${i}`);
+  }
+  assert.ok(back.ghost !== 0 || back.waited > 0, 'it did try to creep on');
 });
 
 /* ------------------------------------------------------------------ walkers */

@@ -1,5 +1,5 @@
 import { laneAt } from './network.js';
-import { VEHICLE_TYPES, createVehicleState, collide, carContact } from '../vehicleSim.js';
+import { VEHICLE_TYPES, createVehicleState, collide, carContact, boxOverlap } from '../vehicleSim.js';
 import { CAR_IGNORES_CARS } from '../../world/collision.js';
 
 /**
@@ -27,6 +27,9 @@ const IMPATIENT = 14; // s waiting at a junction before going anyway
 const ROUTE_STEP = 1.5, ROUTE_MAX = 40; // how finely the road ahead is sampled for perception
 const KNOCK_MIN = 1.2; // m/s closing speed that knocks a car off its line
 const MASS = { car: 1, van: 1.6 };
+const TOUCH = 0.03; // m: bodies closer than this to touching may still move (no sticking on contact)
+const SEPARATE = 1.5; // m/s: how fast cars found inside each other are eased apart
+const CIRCLE_SLACK = 0.08; // m: parked cars' circles stick out past the real bodywork by about this
 /** Paint colours for traffic (a carjacked car's id says which: Vehicles.js). At most 16. */
 export const TRAFFIC_COLOURS = ['#c9ccce', '#8e9399', '#1c1d20', '#f1f1ee', '#2c3e5c', '#7d1d1f', '#3a5f8f', '#5b5f63', '#a9adb1', '#24262a', '#e6e5df', '#4b5a4a', '#b8322a', '#d9a521'];
 
@@ -107,6 +110,7 @@ export class TrafficSim {
       else if (car.mode !== 'jacked') this.knocked(car, dt); // (jacked: Vehicles.js has it)
     }
     this.shunts();
+    this.separate(dt);
   }
 
   /** A car knocked off its line into another: pushed apart by mass, and the one it hit is knocked too. */
@@ -125,10 +129,63 @@ export class TrafficSim {
     }
   }
 
+  /**
+   * Cars that are already inside each other (spawned on top of one another, or one recovering
+   * from a knock where another has stopped) are eased apart, by mass, a little each frame: no
+   * bump, no crash, just the overlap going away. (A knocked car's hits are carContact, above.)
+   */
+  separate(dt) {
+    const cars = this.cars, step = SEPARATE * dt;
+    for (let i = 0; i < cars.length; i++) {
+      for (let j = i + 1; j < cars.length; j++) {
+        const a = cars[i], b = cars[j];
+        if (a.mode === 'knocked' || b.mode === 'knocked') continue;
+        if (Math.abs(a.state.x - b.state.x) > 7 || Math.abs(a.state.z - b.state.z) > 7) continue;
+        const o = boxOverlap(a.state, a.T, b.state, b.T, _ov);
+        if (!o) continue;
+        // a car whose driver is being pulled out stays put (Vehicles.js has it lined up with the door)
+        const ia = a.mode === 'jacked' ? 0 : 1 / a.mass, ib = b.mode === 'jacked' ? 0 : 1 / b.mass;
+        if (!ia && !ib) continue;
+        const push = Math.min(o.depth, step) / (ia + ib);
+        a.state.x += o.nx * push * ia; a.state.z += o.nz * push * ia;
+        b.state.x -= o.nx * push * ib; b.state.z -= o.nz * push * ib;
+      }
+    }
+  }
+
+  /**
+   * How far this car's body is inside other bodies: other traffic (as boxes) and the solid
+   * obstacles it's given (parked and loose cars, as their circles). Brushing doesn't count.
+   */
+  bodyOverlap(car, obstacles) {
+    const st = car.state;
+    let sum = 0;
+    for (const o of this.cars) {
+      if (o === car || Math.abs(o.state.x - st.x) > 7 || Math.abs(o.state.z - st.z) > 7) continue;
+      const hit = boxOverlap(st, car.T, o.state, o.T, _ov);
+      if (hit) sum += hit.depth;
+    }
+    const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw), hl = car.T.length / 2, hw = car.T.width / 2;
+    for (let i = 0; i < obstacles.length; i++) {
+      const o = obstacles[i];
+      if (o.kind !== 'static' && o.kind !== 'car') continue; // people: traffic brakes for them; Life.js moves them
+      const dx = o.x - st.x, dz = o.z - st.z;
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+      // the circle in the car's own frame, against its box (circles overhang a body by ~0.1 m)
+      const along = dx * fx + dz * fz, across = dx * fz - dz * fx;
+      const r = o.r - CIRCLE_SLACK;
+      const ca = clamp(along, -hl, hl), cr = clamp(across, -hw, hw);
+      const inside = ca === along && cr === across;
+      const pen = inside ? r + Math.min(hl - Math.abs(along), hw - Math.abs(across)) : r - Math.hypot(along - ca, across - cr);
+      if (pen > 0) sum += pen;
+    }
+    return sum;
+  }
+
   /* ------------------------------------------------------------------ driving */
 
   drive(car, dt, obstacles) {
-    const s0 = car.s;
+    const s0 = car.s, lane0 = car.lane;
     const st = car.state;
     // --- path: move along the lane; pick the next one when entering a new lane
     car.s += car.speed * dt;
@@ -249,6 +306,12 @@ export class TrafficSim {
     const bend = Math.acos(clamp(here.dx * ahead.dx + here.dz * ahead.dz, -1, 1));
     if (bend > 0.35) limit = Math.min(limit, bend > 1.1 ? 4.2 : bend > 0.7 ? 6 : 8.5);
 
+    // last resort for a jam nothing else untangles (lanes that merge right before a junction):
+    // after 10 s stopped, stop deferring to the other cars and creep on for a few seconds. It
+    // still can't go into a junction with a car in it (below), or into another car (the move).
+    if (car.ghost > 0) { car.ghost -= dt; limit = Math.max(limit, Math.min(3, cruise(car.lane))); }
+    else if (car.waited > 10 && car.blockedBy !== 'player' && car.blockedBy !== 'person') { car.ghost = 3; car.waited = 0; }
+
     // junction at the end of this lane
     const j = car.lane.to;
     const dEnd = car.lane.len - car.s;
@@ -265,11 +328,6 @@ export class TrafficSim {
         if (v < limit) { limit = v; blockedBy = 'junction'; }
       }
     }
-
-    // last resort for a jam nothing else untangles (lanes that merge right before a junction):
-    // after 10 s stopped, creep on through the other cars for a few seconds
-    if (car.ghost > 0) { car.ghost -= dt; limit = Math.max(limit, Math.min(3, cruise(car.lane))); }
-    else if (car.waited > 10 && car.blockedBy !== 'player' && car.blockedBy !== 'person') { car.ghost = 3; car.waited = 0; }
 
     // --- speed
     car.target = limit;
@@ -290,9 +348,21 @@ export class TrafficSim {
     const c = this.pointAhead(car, car.s + look, car.lat, _p2);
     const want = Math.atan2(-(c.x - st.x), -(c.z - st.z));
     const maxTurn = (car.speed / 4.5 + 0.4) * dt; // tightest turn about 4.5 m radius
+    const x0 = st.x, z0 = st.z, yaw0 = st.yaw;
+    const d0 = car.speed > 0 ? this.bodyOverlap(car, obstacles) : 0;
     st.yaw += clamp(wrap(want - st.yaw), -maxTurn, maxTurn);
     st.x += -Math.sin(st.yaw) * car.speed * dt;
     st.z += -Math.cos(st.yaw) * car.speed * dt;
+    // the one hard rule, whatever the AI above decided (giving up waiting, creeping through a jam,
+    // misjudging a bend): a driven car never moves further into another car's body. It stops
+    // where it is instead, and waits (Life.js clears a car stuck for long once it's out of sight).
+    if (car.speed > 0 && this.bodyOverlap(car, obstacles) > Math.max(TOUCH, d0 + 1e-4)) {
+      st.x = x0; st.z = z0; st.yaw = yaw0;
+      car.speed = 0;
+      if (car.lane === lane0) car.s = s0;
+      car.blockedBy = 'car';
+      car.waited += dt;
+    }
     st.vx = -Math.sin(st.yaw) * car.speed;
     st.vz = -Math.cos(st.yaw) * car.speed;
     st.yawRate = 0;
@@ -305,6 +375,11 @@ export class TrafficSim {
 
   /** May this car go into junction j now? */
   mayEnter(car, j) {
+    // nobody goes into a box with a car still in it, however long they've waited: cars can't pass
+    // through each other, so a second car in there knots the junction for good
+    for (const o of this.cars) {
+      if (o !== car && (o.state.x - j.x) ** 2 + (o.state.z - j.z) ** 2 < (j.radius + 0.5) ** 2) return false;
+    }
     if (car.ghost > 0) return true;
     if (j.holder && j.holder !== car && j.holder.holds.includes(j) && this.cars.includes(j.holder)) {
       if (car.waited < IMPATIENT) return false;
@@ -381,6 +456,7 @@ const ROAD_SHOUTS = ['Get out the road!', 'Move, will you!', 'Are you lost, mate
 const CRASH_SHOUTS = ['Oi! Watch it!', 'You what?!', 'My car!', 'Learn to drive!', 'I\'m getting your reg!'];
 
 const _sa = { gap: 0, side: 0, r: 0, kind: 'static' };
+const _ov = { nx: 0, nz: 0, depth: 0, x: 0, z: 0 };
 const _w0 = { x: 0, z: 0, dx: 0, dz: 0 }, _w1 = { x: 0, z: 0, dx: 0, dz: 0 };
 const _p0 = { x: 0, z: 0, dx: 0, dz: 0 }, _p1 = { ...(_p0) }, _p2 = { ...(_p0) }, _p3 = { ...(_p0) };
 
