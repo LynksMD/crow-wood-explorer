@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-15-mega',
+    date: '15 Dec 2026',
+    items: [
+      'Mega swing: sit on a swing, hold S to pull it right back, let go, then Space at the top to backflip off. How far can you fling yourself?',
+    ],
+  },
+  {
     id: '2026-12-15',
     date: '15 Dec 2026',
     items: [

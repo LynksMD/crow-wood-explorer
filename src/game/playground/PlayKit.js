@@ -239,6 +239,8 @@ export class PlayKit {
   recordsText() {
     const p = this.profile.data.progress, out = [];
     if (p.swingJump) out.push(`Swing jump ${p.swingJump.toFixed(1)} m`);
+    if (p.megaSwing) out.push(`Mega swing ${p.megaSwing.toFixed(1)} m`);
+    if (p.megaFlips) out.push(`Most flips stuck ${p.megaFlips}`);
     if (p.slideSpeed) out.push(`Slide ${p.slideSpeed.toFixed(1)} mph`);
     if (p.roundaboutSpins) out.push(`Roundabout ${p.roundaboutSpins} spins`);
     if (p.monkeyBars) out.push(`Monkey bars crossed ${p.monkeyBars}×`);
