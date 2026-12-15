@@ -59,6 +59,9 @@ export class Ball {
     this.airborne = false;
     this.onTouchdown = null;
     this.onWall = null; // (x, z) when a court `container` wall turns the ball back
+    // (kind, speed, x, y, z, nx, nz, what) whenever the ball hits something hard enough to feel:
+    // kind 'ground' | 'wall' (fences, walls, nets: what = the collision segment) | 'post' (what = the circle)
+    this.onImpact = null;
     this.lastTouch = 0; // seconds since anyone touched it
     // Match mode (Once Bounce): a floatier ball, kept inside the court by invisible walls
     this.gravityScale = 1;
@@ -141,17 +144,20 @@ export class Ball {
     const [ox, oz] = c.at(0, 0), [ax, az] = c.at(1, 0);
     const ux = ax - ox, uz = az - oz;
     let vu = v.x * ux + v.z * uz, vv = -v.x * uz + v.z * ux;
-    let hit = false;
-    if (u < c.u0 + R) { u = c.u0 + R; if (vu < 0) { vu = -vu * WALL_RESTITUTION; hit = true; } }
-    if (u > c.u1 - R) { u = c.u1 - R; if (vu > 0) { vu = -vu * WALL_RESTITUTION; hit = true; } }
-    if (w < c.v0 + R) { w = c.v0 + R; if (vv < 0) { vv = -vv * WALL_RESTITUTION; hit = true; } }
-    if (w > c.v1 - R) { w = c.v1 - R; if (vv > 0) { vv = -vv * WALL_RESTITUTION; hit = true; } }
+    let hit = false, speed = 0;
+    if (u < c.u0 + R) { u = c.u0 + R; if (vu < 0) { speed = Math.max(speed, -vu); vu = -vu * WALL_RESTITUTION; hit = true; } }
+    if (u > c.u1 - R) { u = c.u1 - R; if (vu > 0) { speed = Math.max(speed, vu); vu = -vu * WALL_RESTITUTION; hit = true; } }
+    if (w < c.v0 + R) { w = c.v0 + R; if (vv < 0) { speed = Math.max(speed, -vv); vv = -vv * WALL_RESTITUTION; hit = true; } }
+    if (w > c.v1 - R) { w = c.v1 - R; if (vv > 0) { speed = Math.max(speed, vv); vv = -vv * WALL_RESTITUTION; hit = true; } }
     if (p.y > c.top) { p.y = c.top; if (v.y > 0) v.y = 0; }
     const [x, z] = c.at(u, w);
     p.x = x; p.z = z;
     v.x = vu * ux - vv * uz;
     v.z = vu * uz + vv * ux;
-    if (hit) this.onWall?.(x, z);
+    if (hit) {
+      if (speed > 1.5) this.onImpact?.('wall', speed, x, p.y, z, 0, 0, null);
+      this.onWall?.(x, z);
+    }
   }
 
   step(dt, bodies) {
@@ -165,6 +171,7 @@ export class Ball {
     if (p.y <= gy) {
       p.y = gy;
       const vy = v.y;
+      if (this.airborne && vy < -2) this.onImpact?.('ground', -vy, p.x, p.y - R, p.z, 0, 0, null);
       // the handler may decide the bounce: { vy, keep } (upward speed, share of ground speed kept)
       const over = this.airborne ? this.onTouchdown?.(p.x, p.z, vy) : null;
       if (over && typeof over === 'object') {
@@ -197,7 +204,10 @@ export class Ball {
       const nx = (p.x - c.px) / c.d, nz = (p.z - c.pz) / c.d;
       p.x = c.px + nx * R; p.z = c.pz + nz * R;
       const vn = v.x * nx + v.z * nz;
-      if (vn < 0) { v.x -= (1 + WALL_RESTITUTION) * vn * nx; v.z -= (1 + WALL_RESTITUTION) * vn * nz; }
+      if (vn < 0) {
+        v.x -= (1 + WALL_RESTITUTION) * vn * nx; v.z -= (1 + WALL_RESTITUTION) * vn * nz;
+        if (vn < -1.5) this.onImpact?.('wall', -vn, c.px, p.y, c.pz, nx, nz, s);
+      }
     });
     // posts, trunks, bins…
     col.eachCircle(p.x, p.z, R + 0.6, (c) => {
@@ -207,7 +217,10 @@ export class Ball {
       const nx = dx / d, nz = dz / d;
       p.x = c.x + nx * rr; p.z = c.z + nz * rr;
       const vn = v.x * nx + v.z * nz;
-      if (vn < 0) { v.x -= (1 + WALL_RESTITUTION) * vn * nx; v.z -= (1 + WALL_RESTITUTION) * vn * nz; }
+      if (vn < 0) {
+        v.x -= (1 + WALL_RESTITUTION) * vn * nx; v.z -= (1 + WALL_RESTITUTION) * vn * nz;
+        if (vn < -1.5) this.onImpact?.('post', -vn, c.x + nx * c.r, p.y, c.z + nz * c.r, nx, nz, c);
+      }
     });
     // people: walking into the ball nudges it along (a little faster than you, so you can dribble)
     for (const b of bodies) {

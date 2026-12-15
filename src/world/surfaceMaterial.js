@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patchWet, wetKindFor, WET_KEY } from './wetSurface.js';
 
 /**
  * Material for flat ground-level surfaces (roads, pavements, kerbs, paths, markings).
@@ -6,6 +7,7 @@ import * as THREE from 'three';
  *  - The mesh's uv attribute carries (distance along, position across 0..1) so the shader can
  *    add gutter grime, kerb bevels or crumbly path edges.
  *  - Layers are drawn in a fixed order with polygon offset, so overlapping surfaces never flicker.
+ *  - Rain wets them (darker, glossier, puddles in low spots and along kerbs): wetSurface.js.
  */
 export function surfaceMaterial({ textures, tex, color = '#ffffff', scale = 4, order = 1, edge = 'none', roughness = 0.9, normalScale = 1, extra = '' }) {
   const mat = new THREE.MeshStandardMaterial({
@@ -52,8 +54,10 @@ export function surfaceMaterial({ textures, tex, color = '#ffffff', scale = 4, o
           return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }`,
       )
       .replace('#include <map_fragment>', `#include <map_fragment>\n${EDGE[edge] || ''}\n${extra}`);
+    patchWet(shader, wetKind, 'vWXZ', 'min(vRoad.y, 1.0 - vRoad.y)');
   };
-  mat.customProgramCacheKey = () => `surface-${edge}-${!!mat.map}-${!!mat.normalMap}-${!!mat.roughnessMap}-${extra.length}`;
+  const wetKind = wetKindFor(tex, edge);
+  mat.customProgramCacheKey = () => `surface-${edge}-${!!mat.map}-${!!mat.normalMap}-${!!mat.roughnessMap}-${extra.length}-${WET_KEY}-${wetKind}`;
   return mat;
 }
 
