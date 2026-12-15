@@ -48,6 +48,18 @@ export class FrameGovernor {
   }
 
   /**
+   * Ignore the frames now in progress and the next `windows` windows: the view just jumped
+   * (map travel, a door, a teleport), so a second or two of streaming, uploads and a full shadow
+   * redraw follows. Judged as usual, that transient stepped the scale down two or three times
+   * and burnt the scales above for minutes. A slowdown that lasts is still caught afterwards.
+   */
+  hold(windows = 2) {
+    this.frames = [];
+    this.acc = 0;
+    this.settle = Math.max(this.settle, windows);
+  }
+
+  /**
    * Feed one frame's duration (ms). Returns null, or { scale } to change the render scale,
    * or { level: -1 } when even the lowest scale is too slow (step the quality level down).
    */

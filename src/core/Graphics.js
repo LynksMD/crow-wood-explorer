@@ -6,6 +6,7 @@ import {
 import { N8AOPostPass } from 'n8ao';
 import { ShadowCache } from './ShadowCache.js';
 import { patchN8AO, tagMaterials } from './aoIndirect.js';
+import { patchAOUpsample } from './aoUpsample.js';
 import { CinematicGradeEffect } from './CinematicGrade.js';
 import { FrameGovernor } from './frameGovernor.js';
 import { SharpenEffect, sharpenFor } from './Sharpen.js';
@@ -46,6 +47,7 @@ export const QUALITY = {
   low: { label: 'Low', pixelRatio: 1, minScale: 0.75, shadow: 1024, shadowRange: 50, ao: false, aoHalf: true, msaa: 0, grass: 0, treeNear: 70, bloom: false, propDistance: 0.6 },
 };
 const ORDER = ['low', 'medium', 'high'];
+const BLOOM_QUARTER = typeof location === 'undefined' || new URLSearchParams(location.search).get('bloomq') !== '0'; // ?bloomq=0: the old half-size bloom (A/B)
 const STORAGE_KEY = 'explorer.quality';
 
 export class Graphics {
@@ -113,6 +115,9 @@ export class Graphics {
       // Occlusion darkens only the sky/bounce share of each pixel (aoIndirect.js); ?aoindirect=0 turns it off for A/B.
       this.aoIndirect = new URLSearchParams(location.search).get('aoindirect') !== '0';
       if (this.aoIndirect) patchN8AO(this.ao);
+      // A cheaper half-res → full-res AO upsample in N8AO's compositor (aoUpsample.js; ?aoupsample=0 for A/B).
+      // After patchN8AO, so it starts from (and keeps) the indirect-only compositor.
+      patchAOUpsample(this.ao);
       // Two versions of the colour pass, so turning bloom off actually skips its blur passes
       // (hiding it with opacity 0 still paid for them every frame).
       // The grade (CinematicGrade.js, in scene light), tone mapping and a soft vignette,
@@ -132,6 +137,16 @@ export class Graphics {
       // The bright-pass runs at full size by default, then the blur's first step halves it
       // anyway; at half size the glow looks the same and skips a full-size HDR write + read.
       this.bloom.luminancePass.resolution.scale = 0.5;
+      // The glow is faint (intensity 0.11) and wide (6 mip levels): its blur chain can start at
+      // quarter size instead of half without a visible change, which saves the biggest of its
+      // downsample/upsample steps (~0.5 ms a frame at High's size on an M4 Air). The bright-pass
+      // then only needs quarter size too.
+      if (BLOOM_QUARTER) {
+        const mb = this.bloom.mipmapBlurPass, setSize = mb.setSize.bind(mb);
+        mb.setSize = (w, h) => setSize(w / 2, h / 2);
+        this.bloom.luminancePass.resolution.scale = 0.25;
+        this.bloom.intensity = 0.1; // the shorter chain keeps a touch more glow; at 0.1 frames match the old ones within a level of 255
+      }
       this.bloomPass = new EffectPass(camera, sharpen(), this.bloom, ...grading());
       this.plainPass = new EffectPass(camera, sharpen(), ...grading());
       this.mainPass = this.q.bloom ? this.bloomPass : this.plainPass;
@@ -448,6 +463,13 @@ export class Graphics {
   }
 
   render(dt) {
+    // The view jumped (map travel, a door, a teleport): the next second or two are a transient
+    // (streaming, uploads, a full shadow redraw), not the place's real cost; see FrameGovernor.hold.
+    const cam = this.camera?.position;
+    if (cam) {
+      if (this.lastCam && this.lastCam.distanceToSquared(cam) > 20 * 20) this.governor.hold();
+      (this.lastCam ||= new THREE.Vector3()).copy(cam);
+    }
     const info = this.renderer.info;
     info.autoReset = false; // count every pass (shadow map, scene, post) for the stats overlay
     info.reset();

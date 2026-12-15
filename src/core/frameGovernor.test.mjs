@@ -84,3 +84,22 @@ test('a true 60 with rAF timing jitter holds the top resolution', () => {
   assert.deepEqual(d, []);
   assert.equal(g.scale, 1.75);
 });
+
+test('a jump in the view (hold) is not judged: its transient slow frames change nothing', () => {
+  const g = new FrameGovernor({ min: 1.05, max: 1.75 });
+  run(g, 16.7, 10); // settled at the top
+  g.hold();
+  // ~3 s of slow frames while the new area streams in, then back to normal
+  const d = run(g, 21, 2.9);
+  run(g, 16.7, 10, d);
+  assert.deepEqual(d, []);
+  assert.equal(g.scale, 1.75);
+});
+
+test('a slowdown that outlasts the hold is still caught', () => {
+  const g = new FrameGovernor({ min: 1.05, max: 1.75 });
+  run(g, 16.7, 10);
+  g.hold();
+  const d = run(g, 21, 8);
+  assert.ok(d.length > 0 && g.scale < 1.75, JSON.stringify(d));
+});
