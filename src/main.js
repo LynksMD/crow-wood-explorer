@@ -30,6 +30,7 @@ import { Soundscape } from './audio/Soundscape.js';
 import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
 import { LobbyGames } from './game/lobby/LobbyGames.js';
+import { NightWatch } from './game/NightWatch.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
 
@@ -245,6 +246,10 @@ async function main() {
   life = new Life({ world, scene, player, vehicles, follow, camera, online, npcs, canShove });
   vehicles.ambient = life; // F by a traffic car: pull the driver out (Vehicles.startJack)
   life.setQuality(graphics.q);
+  // Night lock-up: dusk, the park keeper locks the gates and searches with a torch; hide till morning (K)
+  const night = new NightWatch({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile });
+  await night.init();
+  document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.toggle(); });
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
 
@@ -377,7 +382,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, vehicles, play, interiors, life, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, vehicles, play, interiors, life, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -406,9 +411,12 @@ async function main() {
       }
     }
     if (input.wasPressed('KeyT') && online.active) openChat();
-    if (input.wasPressed('KeyL') && !driving && !interiors.inside) play.toggleBuddy(); // Lano: come and play / go home
+    if (input.wasPressed('KeyK')) night.toggle(); // night falls / skip to morning
+    if (input.wasPressed('KeyL') && night.active) hud.toast('Lano\'s gone home for the night.');
+    else if (input.wasPressed('KeyL') && !driving && !interiors.inside) play.toggleBuddy(); // Lano: come and play / go home
     if (input.wasPressed('KeyB') && !driving) {
-      if (online.active && lobbyGames.playing) lobbyGames.quit(); // sit out the lobby game
+      if (night.active && !football.inMatch) hud.toast('The cage is locked for the night.');
+      else if (online.active && lobbyGames.playing) lobbyGames.quit(); // sit out the lobby game
       else if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, Once Bounce is player v player: start it from the lobby box (top left).' : 'In a lobby, Once Bounce is player v player: the lobby host starts it from the lobby box.', 4500);
       else if (football.inMatch) { football.endMatch(); hud.toast('You left Once Bounce. The ball is yours to kick about.'); }
       else if (football.nearCage(player.position, 6) || football.canReach(player.position)) { play.leave(); football.startMatch(); }
@@ -434,6 +442,7 @@ async function main() {
     // street centres on its door
     vehicles.here = interiors.focus(player.position);
     life.update(dt, vehicles.here);
+    night.update(dt); // dusk, the keeper's rounds, dawn (after the player and the people have moved)
     feel.applyCamera(camera); // football hit shake / FOV punch, on top of the camera rig (src/game/feel.js)
 
     // The ball: F kicks it when you're next to it (otherwise F talks to someone nearby).
@@ -451,7 +460,7 @@ async function main() {
     for (const npc of npcs) {
       npc.update(dt, camera, player);
       const d = npc.object.position.distanceTo(player.position);
-      if (!npc.controlled && !npc.down && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
+      if (npc.object.visible && !npc.controlled && !npc.down && d < nearestD && npc.def.lines?.length) { nearest = npc; nearestD = d; }
     }
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
@@ -538,7 +547,7 @@ async function main() {
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
-    hud.updateLabels([...placeLabels, ...npcLabels, ...online.labels(), ...onboarding.labels(), ...life.labels()], camera, player.position);
+    hud.updateLabels([...placeLabels, ...npcLabels.filter((l) => l.npc.object.visible), ...online.labels(), ...onboarding.labels(), ...life.labels()], camera, player.position);
 
     weather.update(dt, camera);
     sound.update(dt);

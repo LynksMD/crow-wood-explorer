@@ -580,3 +580,18 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 .sound-row input[type="range"] { width: 100%; accent-color: var(--accent); }
 .sound-mute { grid-template-columns: auto 1fr; gap: 8px; margin-top: 2px; cursor: pointer; }
 .sound-mute input { accent-color: var(--accent); }
+
+/* Night lock-up: time till morning and how suspicious the park keeper is (src/game/NightWatch.js) */
+#night-hud {
+  position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 19;
+  padding: 6px 14px 7px; font-size: 13px; text-align: center; min-width: 210px;
+  opacity: 0; transition: opacity 0.4s; pointer-events: none;
+}
+#night-hud.show { opacity: 1; }
+#night-hud b { font-size: 16px; font-variant-numeric: tabular-nums; }
+#night-hud small { color: var(--muted); font-size: 12px; }
+.night-moon { color: #ffe9a8; }
+.night-eye { height: 5px; margin-top: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.night-eye i { display: block; height: 100%; width: 0; background: #ffcf4a; transition: width 0.15s; }
+#night-hud.chase .night-eye i { background: #e2463c; }
+#night-hud.chase small { color: #ff9a8f; font-weight: 700; }

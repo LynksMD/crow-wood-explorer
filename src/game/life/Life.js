@@ -71,6 +71,7 @@ export class Life {
     let off = false;
     try { off = localStorage.getItem('explorer.life') === '0'; } catch { /* private mode */ }
     this.enabled = !off;
+    this.closed = false; // night: no new walkers, and the ones about go home (src/game/NightWatch.js)
     this.counts = COUNTS.High;
     this.shoutLabels = [];
     this.activeLabels = [];
@@ -274,7 +275,8 @@ export class Life {
     for (let i = W.length - 1; i >= 0; i--) {
       const w = W[i];
       const d = Math.hypot(w.x - p.x, w.z - p.z);
-      if (d > DESPAWN.walkers || (d > SPAWN.walkers[1] && !this.inView(w.x, w.z, d))) this.removeWalker(w);
+      // at night (src/game/NightWatch.js) everyone heads home: gone as soon as you look away
+      if (d > DESPAWN.walkers || ((d > SPAWN.walkers[1] || this.closed) && !this.inView(w.x, w.z, d))) this.removeWalker(w);
     }
     const CARS = this.traffic.cars;
     for (let i = CARS.length - 1; i >= 0; i--) {
@@ -292,7 +294,7 @@ export class Life {
     const rounds = fill ? 40 : W.length < C.walkers / 2 || this.traffic.cars.length < C.cars / 2 ? 3 : 1;
     for (let r = 0; r < rounds; r++) {
       const nw = W.length, nd = MAX.dogs - this.slotsFree.dogs.length;
-      if (nw < Math.min(C.walkers, MAX.walkers)) {
+      if (nw < Math.min(C.walkers, MAX.walkers) && !this.closed) {
         const dog = nd < Math.min(C.dogs, MAX.dogs) && this.rand() < 0.45;
         const lane = this.pickLane(this.footNet, p, fill ? 12 : SPAWN.walkers[0], SPAWN.walkers[1], fill, (l) => (dog ? l.rank === 0 || l.edge.road.kind === 'minor' : true));
         if (lane) this.addWalker(lane.lane, lane.s, dog);
