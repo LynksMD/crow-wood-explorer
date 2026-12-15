@@ -5,6 +5,7 @@ import { buildGround } from './ground.js';
 import { Terrain } from './terrain.js';
 import { buildRoads, sidewalks } from './roads.js';
 import { buildBuildings } from './buildings.js';
+import { buildShopfronts } from './shopfronts.js';
 import { TreeField, pickSpecies, buildHedges } from './vegetation.js';
 import { GrassField } from './grass.js';
 import { buildProps, buildBarriers } from './props.js';
@@ -59,6 +60,8 @@ export class World {
     this.roadIndex = new RoadIndex(this.features.roads);
     this.atlas = new TextAtlas(2048, 4096); // street plates + every fascia/sign in the play area
     this.props = [];
+    this.playDefs = []; // play equipment and seats people can use (built by src/game/playground)
+    this.benches = []; // every bench on the map: you can sit on them
   }
 
   /**
@@ -118,6 +121,8 @@ export class World {
       b.override = o;
       if (o.kind) b.kind = o.kind;
       if (o.levels) { b.levels = o.levels; b.height = o.levels * 2.9; }
+      // "home": [lat, lon] inside one house of a semi/terrace mapped as one outline: "enter" uses that house's door
+      if (Array.isArray(o.home)) { const q = this.projection.toLocal(o.home[0], o.home[1]); b.homeAt = { x: q.x, z: q.z }; }
     }
   }
 
@@ -234,11 +239,16 @@ export class World {
 
   buildBuildings() {
     for (const b of this.features.buildings) this.collision.addPolygon(b.rings, b.height + 3);
-    const { meshes, props } = buildBuildings(this.features.buildings, {
+    const { meshes, props, entrances } = buildBuildings(this.features.buildings, {
       textures: this.textures, roadIndex: this.roadIndex, atlas: this.atlas, shops: this.features.shops || [],
     });
     this.add(meshes);
     this.props.push(...props);
+    // shops and pubs you can walk into: their doors, and the shopfront detail round them
+    this.entrances = entrances;
+    const fronts = buildShopfronts(entrances, { atlas: this.atlas, collision: this.collision, roadIndex: this.roadIndex });
+    this.add(fronts.meshes);
+    for (const c of fronts.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h);
   }
 
   buildEstate() {
@@ -248,7 +258,11 @@ export class World {
     });
     this.add(est.meshes);
     this.features.barriers.push(...est.hedges); // planted with the other hedges
-    for (const c of est.colliders) this.collision.addCircle(c.x, c.z, c.r);
+    for (const c of est.colliders) c.ref = this.collision.addCircle(c.x, c.z, c.r);
+    // parked cars and vans, for src/game/Vehicles.js (index = the car's id online)
+    this.parkedVehicles = est.vehicles.map((v, id) => ({ ...v, id, colliders: v.colliders.map((c) => Object.assign(c.ref, { kind: 'car' })) }));
+    // wheelie bins, which a car knocks flying
+    this.bins = (est.bins || []).map((b, id) => ({ x: b.x, z: b.z, rot: b.rot, color: b.color, id, collider: b.collider?.ref && Object.assign(b.collider.ref, { kind: 'bin' }) }));
     this.estateStats = est.stats;
   }
 
@@ -257,6 +271,7 @@ export class World {
       roadIndex: this.roadIndex, collision: this.collision, hardMask: this.hardMask, textures: this.textures, config: this.config, projection: this.projection,
     });
     this.add(park.meshes);
+    this.playDefs.push(...park.play); // working play equipment (src/game/playground)
     this.props.push(...park.props);
     this.features.trees.push(...park.trees);
     for (const c of park.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h ?? 3);
@@ -268,6 +283,7 @@ export class World {
   buildLandmarks() {
     const lm = buildLandmarks(this.config, { projection: this.projection, collision: this.collision, hardMask: this.hardMask, keepOut: this.landmarkMask, textures: this.textures, atlas: this.atlas, terrain: this.terrain });
     this.add(lm.meshes);
+    this.playDefs.push(...lm.play);
     this.features.barriers.push(...lm.hedges);
   }
 
@@ -348,6 +364,7 @@ export class World {
       list.push({ kind, x: p.x, z: p.z, rot, title });
     }
     list.push(...this.streetLamps(list));
+    this.benches = list.filter((p) => p.kind === 'bench');
     const { meshes, colliders } = buildProps(list, { atlas: this.atlas, uniforms: this.uniforms });
     this.add(meshes);
     for (const c of colliders) this.collision.addCircle(c.x, c.z, c.r);

@@ -265,12 +265,7 @@ function archFrame(b, T, rot) {
     tubeL(b, T, [Math.cos(a) * 1.15, 1.55, Math.sin(a) * 1.15], [Math.cos(a + 1.05) * 1.15, 1.55, Math.sin(a + 1.05) * 1.15], 0.018, ROPE, 4);
     tubeL(b, T, [Math.cos(a) * 1.6, 0.95, Math.sin(a) * 1.6], [Math.cos(a + 1.05) * 1.6, 0.95, Math.sin(a + 1.05) * 1.6], 0.018, ROPE, 4);
   }
-  // basket seat
-  for (let k = 0; k < 10; k++) {
-    const a0 = (k / 10) * Math.PI * 2, a1 = ((k + 1) / 10) * Math.PI * 2;
-    tubeL(b, T, [1 + Math.cos(a0) * 0.5, 0.55, Math.sin(a0) * 0.5], [1 + Math.cos(a1) * 0.5, 0.55, Math.sin(a1) * 0.5], 0.05, C('#1d1d1d'), 5);
-  }
-  for (const a of [0, 2.1, 4.2]) tubeL(b, T, [1 + Math.cos(a) * 0.5, 0.55, Math.sin(a) * 0.5], [0.6, 2.1, 0], 0.012, ROPE, 3);
+  // the basket seat swings, so it's drawn by the playground kit (src/game/playground)
 }
 
 function climbingUnit(b, T, rot) {
@@ -314,12 +309,7 @@ function swings(b, T, rot, color = RED, timber = false) {
     tubeL(b, T, [s * L, 0, 0.9], [s * L, H, 0], r, color);
   }
   tubeL(b, T, [-L - 0.1, H, 0], [L + 0.1, H, 0], r * 1.1, color);
-  b.set(0.6, 0.6);
-  for (const x of [-0.8, 0.8]) {
-    for (const dx of [-0.2, 0.2]) tubeL(b, T, [x + dx, H, 0], [x + dx, 0.48, 0], 0.01, C('#7c8084'), 3);
-    b.set(0.7, 0);
-    boxL(b, T, rot, x, 0.42, 0, x < 0 ? 0.45 : 0.42, x < 0 ? 0.06 : 0.22, 0.2, C('#1b1b1c'));
-  }
+  // the seats and chains swing, so the playground kit draws them (src/game/playground)
 }
 
 function slideTower(b, T, rot) {
@@ -351,39 +341,37 @@ function slideTower(b, T, rot) {
 function roundabout(b, T, rot) {
   b.set(0.5, 0.2);
   const [x, , z] = T(0, 0, 0);
-  lathe(b, [[0, 0.22], [0.95, 0.22], [0.95, 0.3], [0, 0.32]], C('#c63a2e'), { x, z, seg: 18 });
   lathe(b, [[0.1, 0], [0.12, 0.22]], GALV, { x, z, seg: 8 });
-  b.set(0.35, 0.8);
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2;
-    tubeL(b, T, [Math.cos(a) * 0.85, 0.3, Math.sin(a) * 0.85], [Math.cos(a) * 0.3, 0.95, Math.sin(a) * 0.3], 0.025, GALV, 5);
-  }
-  lathe(b, [[0.28, 0.93], [0.32, 0.97], [0.28, 1.0]], GALV, { x, z, seg: 14 });
+  // the deck, bars and grab ring turn, so the playground kit draws them (src/game/playground)
 }
 
 function seesaw(b, T, rot) {
   b.set(0.5, 0.2);
   boxL(b, T, rot, 0, 0, 0, 0.3, 0.45, 0.3, C('#2d6c3e'));
-  boxL(b, T, rot, 0, 0.45, 0, 3.0, 0.08, 0.22, YELLOW, 0.0);
-  for (const s of [-1, 1]) {
-    boxL(b, T, rot, s * 1.3, 0.53, 0, 0.3, 0.06, 0.3, C('#1d1d1d'));
-    tubeL(b, T, [s * 1.1, 0.5, -0.12], [s * 1.1, 0.85, -0.12], 0.02, GALV, 5);
-    tubeL(b, T, [s * 1.1, 0.5, 0.12], [s * 1.1, 0.85, 0.12], 0.02, GALV, 5);
-    tubeL(b, T, [s * 1.1, 0.85, -0.12], [s * 1.1, 0.85, 0.12], 0.02, GALV, 5);
-  }
+  // the beam tips, so the playground kit draws it (src/game/playground)
 }
 
-function springer(b, T, rot, col) {
-  b.set(0.5, 0.4);
-  for (let i = 0; i < 6; i++) {
-    const a0 = i * 1.4, a1 = (i + 1) * 1.4;
-    tubeL(b, T, [Math.cos(a0) * 0.09, 0.05 + i * 0.07, Math.sin(a0) * 0.09], [Math.cos(a1) * 0.09, 0.05 + (i + 1) * 0.07, Math.sin(a1) * 0.09], 0.018, C('#2a2a2a'), 4);
-  }
-  b.set(0.55, 0.1);
-  boxL(b, T, rot, 0, 0.45, 0, 0.18, 0.3, 0.75, col);
-  boxL(b, T, rot, 0, 0.7, -0.3, 0.16, 0.3, 0.2, col);
-  tubeL(b, T, [-0.15, 0.85, -0.25], [0.15, 0.85, -0.25], 0.015, GALV, 5);
+function springer(b, T) {
+  // a small concrete pad; the spring and the rocking body are drawn by the playground kit
+  b.set(0.9, 0);
+  const [x, , z] = T(0, 0, 0);
+  lathe(b, [[0.16, 0], [0.16, 0.035], [0, 0.04]], C('#9a978f'), { x, z, seg: 10 });
 }
+
+/*
+ * Working play equipment: what each builder above leaves to the playground kit
+ * (src/game/playground), which draws the moving parts and lets people use them.
+ */
+const PLAY = new Map([
+  [swings, (color = RED, timber = false) => ({ type: 'swing', H: 2.4, color: timber ? '#c9b17c' : `#${color.getHexString()}`, seats: [{ lx: -0.8, kind: 'flat' }, { lx: 0.8, kind: 'cradle' }] })],
+  [slideTower, () => ({ type: 'slide' })],
+  [roundabout, () => ({ type: 'roundabout' })],
+  [seesaw, () => ({ type: 'seesaw' })],
+  [springer, (col) => ({ type: 'springer', color: `#${col.getHexString()}` })],
+  [archFrame, () => ({ type: 'arch' })],
+  [climbingUnit, () => ({ type: 'monkeybars' })],
+  [portholePanel, () => ({ type: 'porthole' })],
+]);
 
 function timberFrame(b, T, rot) {
   // adventure-play climbing frame: log posts, deck, scramble net and ramp
@@ -445,7 +433,8 @@ function goal(kit, b, x, z, rot, w, h) {
   kit.fence(ax, az, bx, bz, 'mesh', { tint: '#e6e6e2', h: h * 0.55 });
   // the net (back and sloping sides) is solid: walk into the goal mouth, not through the net
   const [lx0, , lz0] = p(-w / 2, 0), [rx0, , rz0] = p(w / 2, 0);
-  kit.collision.addSegment(ax, az, bx, bz, { h });
+  const back = kit.collision.addSegment(ax, az, bx, bz, { h });
+  if (back) Object.assign(back, { net: '#e6e6e2', netH: h * 0.55 }); // the ball's net ripple (src/game/impactFx.js): colour, drawn height
   kit.collision.addSegment(lx0, lz0, ax, az, { h });
   kit.collision.addSegment(rx0, rz0, bx, bz, { h });
 }
@@ -526,6 +515,7 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
   let cageBin = null;
   let cage = null; // the fenced court (football cage), for the ball game
   const swingGates = []; // working gates, built by SwingGates (they move, so not merged here)
+  const play = []; // working play equipment for the playground kit (see PLAY)
   const swingGateDefs = (config.extras || []).filter((e) => e.type === 'swing_gate' && e.lat !== undefined).map((e) => {
     const p = projection.toLocal(e.lat, e.lon);
     return { x: p.x, z: p.z, width: e.width, used: false };
@@ -552,7 +542,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
         const [x, z] = P(fu, fv);
         if (!pointInPolygon(x, z, a.rings)) return;
         fn(eq, frame(x, z, rot + r2), rot + r2, ...args);
-        colliders.push({ x, z, r: 0.35 });
+        colliders.push({ x, z, r: fn === roundabout ? 0.95 : fn === springer ? 0.3 : 0.35, h: fn === roundabout ? 0.4 : undefined });
+        const def = PLAY.get(fn);
+        if (def) play.push({ ...def(...args), x, z, rot: rot + r2, area: String(a.id) });
       };
       if (adventure) {
         place(0.3, 0.45, Math.PI / 2, swings, TIMBER, true);
@@ -722,7 +714,8 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
         const back = [[P(-w2, 0), P(-w2, BACK_D)], [P(-w2, BACK_D), P(w2, BACK_D)], [P(w2, BACK_D), P(w2, 0)]];
         for (const [[x0, z0], [x1, z1]] of back) {
           kit.run(x0, z0, x1, z1, 'mesh', { tint: '#2f5fae', h: g.height, clearance: 0, dedupe: false, collide: false });
-          collision.addSegment(x0, z0, x1, z1, { h: g.height, vault: false });
+          const s = collision.addSegment(x0, z0, x1, z1, { h: g.height, vault: false });
+          if (s) Object.assign(s, { net: '#2f5fae', netH: g.height }); // the ball's net ripple (src/game/impactFx.js)
         }
         // the angled panel: from the goal's back corner out and away, so the exit beside the
         // goal leads out at a slant
@@ -868,7 +861,7 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
   flat(lines, decal({ color: '#f1f1ea', roughness: 0.7, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }), 'court-lines');
   for (const m of meshes) { if (m.name === 'play-equipment' || m.name === 'fences' || m.name === 'fence-posts') m.castShadow = true; m.matrixAutoUpdate = false; }
   for (const g of swingGateDefs) if (!g.used) console.warn('[park] swing_gate isn\'t on a playground fence, so it was skipped', g);
-  return { meshes, props, trees, colliders, cage, swingGates };
+  return { meshes, props, trees, colliders, cage, swingGates, play };
 }
 
 function facing(p, road) {

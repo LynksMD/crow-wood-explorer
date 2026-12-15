@@ -14,6 +14,7 @@ export class Minimap {
     this.pxPerMeter = this.source.width / world.mapSize;
     this.open = false;
     this.lastPlayer = { x: 0, z: 0, facing: 0 };
+    this.layers = []; // extra drawing on both maps (addLayer)
 
     this.canvas.addEventListener('click', () => this.toggle());
     this.big.addEventListener('click', (e) => {
@@ -29,6 +30,26 @@ export class Minimap {
       this.toggle(false);
     });
     window.addEventListener('resize', () => this.open && this.drawBig());
+  }
+
+  /**
+   * Draw something extra on both maps (points of interest, collectibles…), after the pins and
+   * before the player arrow. fn(ctx, view), view = { big, scale (px per metre), dpr,
+   * at(x, z) → [px, py] in ctx space, upright(ctx) (undo the minimap's turn; call it after
+   * translating to the point), radius (minimap: px you can draw within; big map: Infinity) }.
+   * Returns a function that removes the layer.
+   */
+  addLayer(fn) {
+    this.layers.push(fn);
+    return () => { this.layers = this.layers.filter((f) => f !== fn); };
+  }
+
+  drawLayers(ctx, view) {
+    for (const fn of this.layers) {
+      ctx.save();
+      try { fn(ctx, view); } catch (e) { console.error(e); }
+      ctx.restore();
+    }
   }
 
   toggle(force) {
@@ -64,6 +85,7 @@ export class Minimap {
     ctx.strokeRect((b.minX - x) * scale, (b.minZ - z) * scale, (b.maxX - b.minX) * scale, (b.maxZ - b.minZ) * scale);
     // Personal points of interest (config extras of type "poi")
     for (const m of this.world.features.markers || []) drawPin(ctx, (m.x - x) * scale, (m.z - z) * scale, 7, m.color, cameraYaw);
+    this.drawLayers(ctx, { big: false, scale, dpr: 1, radius: S / 2, at: (px, pz) => [(px - x) * scale, (pz - z) * scale], upright: (c) => c.rotate(-cameraYaw) });
     // Player arrow
     ctx.rotate(-facing);
     drawArrow(ctx, 9);
@@ -137,6 +159,7 @@ export class Minimap {
       ctx.fillText(l.name, lx, ly);
     }
     for (const m of this.world.features.markers || []) drawPin(ctx, (m.x - minX) * s, (m.z - minZ) * s, 9 * dpr, m.color, 0);
+    this.drawLayers(ctx, { big: true, scale: s, dpr, radius: Infinity, at: (px, pz) => [(px - minX) * s, (pz - minZ) * s], upright: () => {} });
     const { x, z, facing } = this.lastPlayer;
     ctx.save();
     ctx.translate((x - minX) * s, (z - minZ) * s);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MeshBuilder, addBox, mulberry32 } from './geometryUtils.js';
-import { pointInPolygon } from './osm.js';
+import { pointInPolygon, areaTest } from './osm.js';
 import { PB, propMaterial, tube } from './props.js';
 import { surfaceMaterial } from './surfaceMaterial.js';
 import { sidewalks } from './roads.js';
@@ -293,8 +293,12 @@ export class FenceKit {
 
 const CAR_COLOURS = ['#c9ccce', '#8e9399', '#1c1d20', '#f1f1ee', '#2c3e5c', '#7d1d1f', '#3a5f8f', '#5b5f63', '#a9adb1', '#24262a', '#e6e5df', '#4b5a4a'];
 
-/** Low-poly hatchback (or van) facing -z. paint = body panels (tinted per car), trim = everything else. */
-function carModel(van) {
+/**
+ * Low-poly hatchback (or van) facing -z. paint = body panels (tinted per car), trim = everything else.
+ * wheels: false leaves the wheels out (drivable cars draw their own, so they can spin and steer);
+ * `wheelPos` lists where they go either way.
+ */
+export function carModel(van, { wheels = true } = {}) {
   const paint = new PB(), trim = new PB();
   const W = van ? 1.98 : 1.76, L = van ? 5.2 : 4.1, hw = W / 2;
   const white = new THREE.Color(1, 1, 1);
@@ -338,10 +342,21 @@ function carModel(van) {
   }
   // wheels
   trim.set(0.85, 0);
+  const wheelPos = [];
   for (const z of [-L / 2 + (van ? 0.85 : 0.75), L / 2 - (van ? 0.95 : 0.7)]) {
-    for (const s of [-1, 1]) wheel(trim, s * (hw - 0.1), 0.31, z, 0.31, 0.21);
+    for (const s of [-1, 1]) {
+      wheelPos.push([s * (hw - 0.1), 0.31, z]);
+      if (wheels) wheel(trim, s * (hw - 0.1), 0.31, z, 0.31, 0.21);
+    }
   }
-  return { paint, trim, L, W };
+  return { paint, trim, L, W, wheelPos };
+}
+
+/** One wheel at the origin (axle along x) with a spoked hub, so you can see it turn. */
+export function wheelModel() {
+  const mb = new PB().set(0.85, 0);
+  wheel(mb, 0, 0, 0, 0.31, 0.21, true);
+  return mb;
 }
 
 /** Eight-cornered solid between a bottom quad and a top quad (both listed in the same order). */
@@ -356,10 +371,11 @@ function hexa(mb, bot, top, color) {
   for (let i = 0; i < 4; i++) face(bot[i], bot[(i + 1) % 4], top[(i + 1) % 4], top[i]);
 }
 
-function wheel(mb, x, y, z, r, w) {
-  const tyre = new THREE.Color('#151516'), hub = new THREE.Color('#9ea2a6');
+function wheel(mb, x, y, z, r, w, spokes = false) {
+  const tyre = new THREE.Color('#151516'), hubLight = new THREE.Color('#9ea2a6'), hubDark = new THREE.Color('#4a4d50');
   const seg = 10;
   for (let k = 0; k < seg; k++) {
+    const hub = spokes && k % 2 ? hubDark : hubLight;
     const a0 = (k / seg) * Math.PI * 2, a1 = ((k + 1) / seg) * Math.PI * 2;
     const p = (a, s, rr = r) => [x + (s * w) / 2, y + Math.cos(a) * rr, z + Math.sin(a) * rr];
     mb.quadToward([0, Math.cos((a0 + a1) / 2), Math.sin((a0 + a1) / 2)], p(a0, -1), p(a1, -1), p(a1, 1), p(a0, 1), tyre);
@@ -371,7 +387,7 @@ function wheel(mb, x, y, z, r, w) {
 }
 
 /** Wheelie bin facing -z (handles at the back). */
-function binModel() {
+export function binModel() {
   const b = new PB();
   const w = new THREE.Color(1, 1, 1);
   b.set(0.55, 0);
@@ -437,9 +453,9 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
   const drives = new MeshBuilder(), paths = new MeshBuilder();
   const cars = [], vans = [], bins = [], poles = [], colliders = [];
   const openAreas = f.areas.filter((a) => OPEN_KINDS.has(a.kind) && a.area > 150);
-  const inOpen = (x, z) => openAreas.some((a) => pointInPolygon(x, z, a.rings));
+  const inOpen = areaTest(openAreas);
   const parkAreas = openAreas.filter((a) => a.kind !== 'grass');
-  const inPark = (x, z) => parkAreas.some((a) => pointInPolygon(x, z, a.rings));
+  const inPark = areaTest(parkAreas);
   const inBounds = (x, z) => x > bounds.minX + 2 && x < bounds.maxX - 2 && z > bounds.minZ + 2 && z < bounds.maxZ - 2;
   const carriage = (r) => r.kind === 'minor' || r.kind === 'major' || r.kind === 'service';
   const houses = [];
@@ -633,12 +649,17 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
       acc += len;
     }
   }
+  // every parked car and van can be taken and driven (src/game/Vehicles.js): keep its colliders
+  const vehicles = [];
   for (const c of [...cars, ...vans]) {
-    const L = vans.includes(c) ? 1.5 : 1.2;
+    const van = vans.includes(c);
+    const L = van ? 1.5 : 1.2;
     const fx = -Math.sin(c.rot), fz = -Math.cos(c.rot);
-    colliders.push({ x: c.x + fx * L, z: c.z + fz * L, r: 0.95 }, { x: c.x - fx * L, z: c.z - fz * L, r: 0.95 }, { x: c.x, z: c.z, r: 0.95 });
+    const cols = [{ x: c.x + fx * L, z: c.z + fz * L, r: 0.95 }, { x: c.x - fx * L, z: c.z - fz * L, r: 0.95 }, { x: c.x, z: c.z, r: 0.95 }];
+    colliders.push(...cols);
+    vehicles.push({ x: c.x, z: c.z, rot: c.rot, color: c.color, van, colliders: cols });
   }
-  for (const bn of bins) colliders.push({ x: bn.x, z: bn.z, r: 0.33 });
+  for (const bn of bins) colliders.push(bn.collider = { x: bn.x, z: bn.z, r: 0.33 }); // (cars knock them over: Vehicles.js)
 
   // --- telegraph poles every ~38 m on one side of each residential street, wired to the houses
   const wires = [];
@@ -730,5 +751,5 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
     lines.name = 'overhead-wires';
     meshes.push(lines);
   }
-  return { meshes, hedges: kit.hedges, colliders, stats: { houses: houses.length, cars: cars.length, vans: vans.length, bins: bins.length, poles: poles.length } };
+  return { meshes, hedges: kit.hedges, colliders, vehicles, bins, stats: { houses: houses.length, cars: cars.length, vans: vans.length, bins: bins.length, poles: poles.length } };
 }

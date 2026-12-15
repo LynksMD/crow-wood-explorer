@@ -10,7 +10,7 @@ Version 2 gives the place a realistic look:
 - Roads with kerbs, pavements, line markings, junction give-way lines, zebra and signal crossings, and street name plates.
 - Leafy trees that sway in the wind, hedges, and real grass blades.
 - UK street furniture.
-- A sky with drifting clouds, and soft sun shadows, ambient occlusion and filmic colour.
+- A late-afternoon sky with drifting clouds, height haze that warms toward the sun, soft sun shadows, ambient occlusion and a filmic grade, framed by an over-the-shoulder follow camera.
 
 It opens on a main menu: **Free Roam** is playable now; **Story Mode** is shown as *Coming soon*. In the football cage you can kick a ball about or play **Once Bounce** against Lano.
 
@@ -57,12 +57,23 @@ npm run build    # output goes to dist/
 npm run preview  # check the built version locally
 ```
 
+## Your first five minutes
+
+The first time you play, the game shows you round instead of listing every key at once:
+
+- **Lano's waiting.** You start facing Lano, who's marked on your minimap and has a ▼ over his head. Walk up to him and he comes over and points out the swings, the skate ramp and the cage. `F` moves the chat on.
+- **Lano's list** (top-left) has four things to try: go on the swings, skate the mini ramp, play Once Bounce (online: a kickabout in the cage) and ask Lano to come along. Each one ticks off when you do it. The nearest one left is your goal: it shows how far away it is and which way to go. Click an item to head for that one instead.
+- **One control at a time** (bottom-left): walking and looking first, `Shift` to sprint on a long walk, `M` for the map once Lano has pinned his places on it, then `H` for the rest. Each hint goes away once you've used it and doesn't come back. Swings, the skateboard, cars and so on already show their own controls when you're next to or on them.
+- **Points of interest** are on the minimap and the full map (`M`): the cage, the swings, the skate ramp, the kick wall, the pavilion café and, while you need him, Lano. Places you've been are dimmed. When your goal is off the edge of the minimap, its icon sits on the rim pointing the way.
+
+**Skip** on the list turns all this off. The help screen (`H`) still lists every control, and its **Run the guide again** button starts over. Progress is saved in this browser (localStorage `explorer.onboarding`).
+
 ## Controls
 
 | Action | Keyboard / mouse | Phone / tablet |
 |---|---|---|
 | Walk | `W A S D` or arrow keys | Left thumb (virtual joystick) |
-| Run | hold `Shift` | Push the joystick all the way |
+| Sprint (uses stamina; the bar next to your name) | hold `Shift` | Push the joystick all the way |
 | Jump | `Space` | **Jump** button |
 | Climb over a fence (up to 2 m) | `Space` while walking into it (a prompt shows when it's possible) | **Climb** button (the Jump button changes) |
 | Look around | Drag with the mouse, or `Q` / `E` | Drag with your right thumb |
@@ -72,12 +83,22 @@ npm run preview  # check the built version locally
 | Once Bounce: keepy-uppy (and start / serve / rematch) | `F` or `Enter` | **Tap** (**Start** / **Drop** / **Rematch**) button |
 | Once Bounce: return the ball to Lano's half | `Space` (hold `A`/`D` to aim left/right, `W`/`S` deep/short) | **Return** button (aim with the joystick) |
 | Restart Once Bounce at 0–0, or bring the ball back to the cage | `R` | **Restart** button |
+| Use the play equipment (swing, see-saw, roundabout, springer, slide, monkey bars, climbing frames, benches, the skateboard) | `F` next to it (the prompt says what it does); `F` again gets off | **Use** / **Off** button |
+| On it: pump the swing, push the roundabout, lean on the board · jump off, push off, ollie | `W` (and `A`/`D`, `S` to slow down) · `Space` | Joystick · **Jump** / **Push** / **Ollie** button |
+| Ask Lano to come and play (and to go home again) | `L` near Lano | **Lano** / **Bye Lano** button |
+| Go into a shop, the chippy or a pub / buy something at the counter / back out | `F` at the door / at the counter / at the door inside | **Door** / **Buy** button |
+| Break into a parked car or van (jiggle the door; sometimes the alarm goes off) / get in one you've taken before | `F` next to it | **Car** button |
+| Drive: accelerate / brake, then reverse / steer | `W` / `S` / `A` `D` | Joystick |
+| Handbrake: at speed, tap it while steering into a corner, then hold `W` to drift (slides score points; mounds in the park give you air) · horn | `Space` · `X` | **Drift** button |
+| Put the car back on the nearest road (if you're stuck) | `R` while driving | **Road** button |
+| Get out (slow down first; it rolls on without you) | `F` while driving | **Get out** button |
 | Chat (online) | `T`, type, `Enter` | – |
 | Full map, click to travel | `M` or click the minimap | Tap the minimap |
-| Switch character | `C` (not during a match) | "Switch" button |
+| Change character (opens the character screen) | `C` (not during a match) | **Change** button |
 | Copy current lat/lon | `P` or the **Copy** button | **Copy** button |
 | Graphics quality (High / Medium / Low) | `G` or the **Graphics** button | **Graphics** button |
 | FPS and performance readout | `` ` `` (backquote), or add `?fps` to the address | – |
+| Challenge board (challenges, hidden crows, wardrobe, friends' records) | `J` or **★ Challenges** | **★ Challenges** button, or tap the Today list |
 | Help | `H` | `?` button |
 | Close the map or help, end a match, or open the main menu | `Esc` or the **Menu** button | **Menu** button |
 
@@ -102,15 +123,51 @@ The fenced tarmac court in the park is a football cage, with a goal at each end.
   - **★ Trick bonus:** 6 keepy-uppies in one turn earns +1 point (once per turn). Lano goes for it sometimes too, especially when behind.
   - **First to 7** wins. The scoreboard shows the score, whose turn it is and that turn's keepy-uppies (the first two pips are the ones you need, the diamond is the bonus); big banners call each serve, point and the result. `R` restarts at 0–0 at any time (or rematches after the final whistle; `F` works too), `B` or `Esc` leaves and Lano goes back to their usual spot.
   - Lano is forgiving early on: returns land near you at first and spread wider as a rally goes on, and each keepy-uppy has a small chance of going wrong (more on long juggles and stretched catches).
-  - Once Bounce is single-player for now; online, the cage ball is shared for kicking about.
+  - Online, Once Bounce is player v player (see [Lobby games](#lobby-games)); Lano only plays when you're on your own.
 
 Fences, walls and railings up to 2 m high across the map can be climbed the same way, as long as there's a clear landing. Hedges, taller fences (the 2.4 m bowling-green mesh, the barbed-wire fence round the Moorfield rugby pitch) and buildings can't.
 
 The playground's yellow gate by the main path opens with `F` (*"F open the gate"*) and swings shut by itself after a few seconds with nobody near it.
 
+## Playgrounds and the skate pad
+
+Everything in the playgrounds works. Walk up to a piece of equipment and a prompt says what `F` does there.
+
+- **Swings** (flat seat, baby cradle, the nest swing on the rope frame and the timber swing by The Bongs): hold `W` to pump, `S` to slow down. `Space` lets go: time it on the forward swing to fly off. Your longest **swing jump** is kept.
+- **See-saw:** sit on one end and `Space`/`W` pushes off the ground. It needs someone on the other end: another player online, or Lano.
+- **Roundabout:** `W` runs alongside and pushes, `S` drags your feet to brake, `F` lets go (at speed you get flung off). Your most **spins** in one go are kept.
+- **Springers:** `W`/`S` rock back and forth, `A`/`D` side to side.
+- **Slide:** climb the ladder, sit at the top, then whoosh down. Your top **slide speed** is kept (mph).
+- **Monkey bars:** hang from either end and go hand over hand with `W` before your grip runs out. Each **crossing** counts. The climbing wall underneath takes you up to sit on top.
+- **Porthole panel** (crawl through it), **rope frame** (climb up the side and sit on the top bar), **timber climber** (A-frame and scramble net up to the deck, log down), **benches** and the bench in the youth shelter (sit down).
+- **Skateboard** (left at the mini ramps on the skate pad): `W` pushes, `A`/`D` leans to turn, `S` brakes and `Space` ollies. Roll off the top of a ramp for air: your best **air** (height) and **spin** are kept. Land square or you bail. Leave it and it rolls back to the ramps after a while.
+- **Lano joins in:** press `L` near Lano and they follow you about. When you get on something they join in: they push you on the swing, run the roundabout round, take the other end of the see-saw, hop on the springer next to yours or sit beside you on a bench, and watch (and cheer) the rest. `L` again sends them home.
+- **Records** show as a banner when you beat one. They're kept with your other progress (in the browser and, online, on the server).
+
+Online, everyone sees who's on what, and the see-saw and roundabout are shared: push the roundabout and everyone on it goes round.
+
+## Challenges, hidden crows and things to wear
+
+Press `J` (or **★ Challenges**) for the challenge board. There are three **daily** challenges (new at midnight) and three **weekly** ones (new on Monday), built from the records the game already keeps: swing jumps, slide speed, roundabout spins, monkey bars, skateboard air and spins, drifts, Once Bounce, and the crows. Everyone gets the same challenges on the same day. Today's list sits under the minimap. Challenges earn **stars**, and a daily challenge done keeps your **streak** going.
+
+**24 hidden crows** are tucked beside paths, behind trees and near benches all over the map. Look for a glint. The board's Hidden crows tab gives a hint towards the nearest one you haven't found, and found ones show on the full map (`M`).
+
+Stars, crows and records unlock things to wear in the **Wardrobe** (a cap, bobble hat, bucket hat, crown, shades, a scarf, a Once Bounce medal…). What you wear is saved, works on any character, and other players in your lobby see it. The **Friends** tab ranks your records against everyone you've played with online. How it works: [`docs/challenges.md`](docs/challenges.md).
+
 ## Playing online
 
-Menu → **Online**: type a nickname, then **Create lobby**. The game starts and the lobby box shows your code (e.g. `CROW-7KQ2M`) and a **Copy invite link** button. Friends open the link (or type the code and press **Join**). Up to 4 people per lobby; you see each other move, share the cage ball and gate, and can chat with `T`. If someone's connection drops they have 30 seconds to come back into the same slot.
+Menu → **Online**: type a nickname, then **Create lobby**. The game starts and the lobby box shows your code (e.g. `CROW-7KQ2M`) and a **Copy invite link** button. Friends open the link (or type the code and press **Join**). Up to 4 people per lobby; you see each other move, share the cage ball, gate and play equipment, and can chat with `T`. If someone's connection drops they have 30 seconds to come back into the same slot.
+
+### Lobby games
+
+The lobby host (whoever made the lobby) has four buttons in the lobby box. Each one starts a game for everyone in the lobby; the server keeps the score, the turn order and the clock, and checks every tag, checkpoint and goal.
+
+- **Once Bounce**: the usual rules, player v player in the cage. Two play while the others watch and queue. Winner stays on, and the loser goes to the back of the queue.
+- **Tag**: everyone is put in The Bongs, and one player is "it". Run into someone to tag them; no tag-backs for 3 seconds. You can't leave the wood or use a car until it's over. After 3 minutes, whoever spent the least time as "it" wins.
+- **Car race**: a route between named places on the map (a start, two checkpoints and a finish). Everyone is put in a car on the grid. Go when the lights go green, then drive through the yellow columns in order (the white one is the finish), any way you like. The panel at the top shows the times. One player can race on their own against the clock.
+- **Cage 2v2**: football in the cage, Red v Blue (2v2, 2v1 or 1v1), first to 5 goals or the most after 4 minutes. Everyone goes back to their own half for each kick-off.
+
+`B` sits out the game you're in, and the host can stop it from the lobby box. Map travel is off while you're playing. Anyone who joins during Once Bounce joins the queue, and anyone who joins during tag or cage football joins in straight away.
 
 Online needs the small lobby server in `server/`:
 
@@ -137,18 +194,20 @@ There are three quality levels. Switch with `G` or the **Graphics** button; the 
 
 | Level | What you get | Good for |
 |---|---|---|
-| **High** | Sharp shadows, full-resolution ambient occlusion, 4× MSAA, grass blades 34 m around you, detailed trees out to 180 m, small props drawn to full distance | Desktop graphics cards, recent MacBooks |
+| **High** | Sharp shadows, ambient occlusion (computed at half resolution and upscaled along edges), 4× MSAA, grass blades 34 m around you, detailed trees out to 180 m, small props drawn to full distance | Desktop graphics cards, recent MacBooks |
 | **Medium** | Softer shadows, half-resolution lighter ambient occlusion, SMAA, grass to 22 m, small props drawn to 80% of the distance | Most laptops |
 | **Low** | No ambient occlusion, bloom or grass blades, smaller shadow map, small props drawn to 60% of the distance | Phones, older machines |
 
-Phones start on Low and computers on High. If the frame rate falls below about 40 fps in the first 25 seconds, the game steps down a level and tells you, unless you've chosen a level yourself.
+Every level has the same sky, haze, sun, colour grade and camera. The levels only change how much detail is drawn.
 
-Press `` ` `` (or open the game with `?fps` on the end of the address) to show the frame rate, frame time, slowest frame, draw calls, triangles, render size and quality level.
+Phones start on Low and computers on High. While you play, the game keeps the frame rate steady by adjusting the render resolution in small steps (down to about three-quarters of the level's full resolution), whichever level you're on. It steps down quickly when frames are slow and goes back up only after several smooth seconds. A resolution that was too slow isn't tried again for a while (20 s, then up to almost 3 minutes), so it doesn't flicker between sizes. Only if the lowest resolution still runs below about 35 fps does it step the quality level down, once, and it tells you. It never changes a level you chose yourself. Add `?drs=0` to the address to keep the resolution fixed.
+
+Press `` ` `` (or open the game with `?fps` on the end of the address) to show the frame rate, frame time, slowest frame, draw calls, triangles, render size (with the current and full resolution scale) and quality level.
 
 What keeps it fast:
 
 - The merged and instanced scenery (houses, gardens, fences, cars, street furniture) is split into 128 m tiles so the parts behind the camera or out of view aren't drawn.
-- Small props (bins, bollards, garden clutter) stop being drawn beyond a distance based on their size, where they're only a few pixels tall.
+- Small props (bins, bollards, garden clutter) stop being drawn beyond a distance based on their size, where they're only a few pixels tall. Fine parts of bigger things (car trim and wheels, fence posts, gutters and fascias) go sooner, at a pixel or two.
 - The static world isn't re-positioned every frame.
 - Only trees near you cast shadows (shadows only reach about 80 m anyway); mid-distance trees keep full detail without the shadow cost.
 - Grass right around you has full blades; further out it uses simpler clumps.
@@ -170,6 +229,22 @@ What keeps it fast:
 - **Street View, a 2025 aerial photo (Esri World Imagery) and the council's and architect's published photos were used only as visual references** for the hand-placed details: the 2019 pavilion and its glass café box, the concrete roads, the grass verges on Bishops Way, the yellow lines, the red junction entry and its 20 mph zone sign, the shop parade fascias, the copse railing, and the gates and fences. No Google, aerial or third-party imagery is included in the game. What was seen where, how sure it is, and what was estimated are recorded in [`docs/visual-reference.md`](docs/visual-reference.md). Hand-placed positions were read from panoramas and the aerial, so they may be a few metres out.
 - **Surface textures** (brick, render, roof tiles, slate, asphalt, paving, grass, leaf litter, bark) are CC0 photo-scanned materials from [Poly Haven](https://polyhaven.com). They're already in `public/textures/`. `npm run fetch-textures` downloads them again (`npm run fetch-textures brick` downloads one).
 - Map data © OpenStreetMap contributors, under the [ODbL licence](https://www.openstreetmap.org/copyright). The game shows this credit on screen. Keep it if you publish the game.
+
+## Game modes and characters
+
+Opening the game shows the **mode select**: **Free Roam**, **Story Mode** (coming soon) and **Online**. After picking a mode you **choose a character**: a grid of everyone in `characters.json`, a 3D model you can drag to turn, their bio and their **stats**. `C` (or **Change** in the bottom-left panel) brings the character screen back mid-game.
+
+Each character has five stats from 1 to 10. 6 is average and plays exactly as the game did before stats; the five must add up to 30 or less, so a strength costs a weakness somewhere else.
+
+| Stat | What it changes |
+|---|---|
+| **Pace** | Walking and sprinting speed (−17% at 1, +14% at 10) |
+| **Stamina** | How long you can sprint (6 s at 1, 16 s at 6, 24 s at 10) and how fast you get your breath back |
+| **Hops** | Jump height and how quickly you climb over fences |
+| **Touch** | Once Bounce: a wider "Perfect" timing window and more accurate returns; kick the ball from a little further away |
+| **Power** | How hard you kick the ball |
+
+Characters can also have a rigged, animated **3D model made in Blender** (walk, run, jump, climb and kick animations) and a **portrait** for the character screen. The full pipeline, from your photos to a playable character, is in **[docs/characters.md](docs/characters.md)**.
 
 ## Adding your characters
 
@@ -232,9 +307,13 @@ Each character uses one of two styles. Pick the one that suits the photo:
 
 | Field | Meaning |
 |---|---|
-| `player` | `id` of the character you play as when the game starts |
+| `player` | `id` of the character selected the first time someone opens the game |
 | `id` | Short unique name, no spaces |
 | `name` | Shown in the HUD and on name tags |
+| `tagline`, `bio` | *(optional)* A short line and a few sentences for the character screen |
+| `stats` | *(optional)* `{ "pace", "stamina", "hops", "touch", "power" }`, each 1–10, adding up to 30 or less. Missing stats are 6 (average). See *Game modes and characters* above |
+| `portrait` | *(optional)* Picture for the character screen, relative to `public/characters/` (e.g. `"paddy/portrait.png"`). Without one, the game renders the character itself |
+| `model` | *(optional)* A rigged GLB made with `npm run characters` (e.g. `"paddy/model.glb"`). `style` is then only used if the model can't load. See [docs/characters.md](docs/characters.md) |
 | `photo` | Path relative to `public/characters/`. Use `null` for a placeholder |
 | `style` | `"standee"`, `"head"` or `"cartoon"` |
 | `height` | Height in metres (1.75 is average) |
@@ -242,7 +321,7 @@ Each character uses one of two styles. Pick the one that suits the photo:
 | `look` | *(cartoon style)* `skin`, `eyes`, `brows` (colours); `hair` `{ "style": "curly" \| "short", "color", "volume" }`; `glasses` `{ "color" }`; `outfit` `{ "top": "blazer" \| "shirt", "jacket", "shirt", "tie", "badge", "trousers", "shoes" }`. See the `friend` character in `characters.json` for a full example |
 | `faceCrop` | *(head style, optional)* `{ "x": 0.2, "y": 0.05, "size": 0.6 }`: the square to crop, as fractions of the photo |
 | `flipWhenWalkingLeft` | *(standee, optional)* `false` stops the cut-out mirroring when walking left. Use this if the photo has text on it |
-| `playable` | *(optional)* `false` keeps a character out of the `C` switch list (NPC only) |
+| `playable` | *(optional)* `false` keeps a character off the character screen (NPC only) |
 
 **NPCs** are characters placed at a real spot. `wander` is how many metres they stroll around that spot (`0` keeps them still). `lines` are what they say when you press `F` next to them.
 
@@ -250,7 +329,7 @@ To find a spot's coordinates, walk there in the game and press `P`. That copies 
 
 **Quick preview:** drag any image file onto the game window to see it on your current character straight away. Nothing is saved, so do the two steps above to keep it.
 
-Save `characters.json` and refresh the browser to see your changes.
+Save `characters.json` and refresh the browser to see your changes. `npm test` checks the file (ids, stats in range and within budget, and that every `photo`, `portrait` and `model` file exists).
 
 ## Adding things the map is missing
 
@@ -397,8 +476,11 @@ src/characters/             Photo characters (standee / head styles), modelled c
 src/game/Ball.js            The football: bounces, walls, posts and nets, dribbling
 src/game/Football.js        Kicking, the cage, Once Bounce (camera, court, keepy-uppy timing, rings) and Lano's play
 src/game/onceBounceRules.js Once Bounce rules and scoring (no three.js; tested by npm test)
-src/game/sfx.js             Little synthesised sound effects for Once Bounce
-src/ui/                     Main menu, HUD, minimap, full map and the FPS readout (PerfOverlay.js)
+src/game/sfx.js             Little synthesised sound effects (Once Bounce, engine, horn, alarm, crashes)
+src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
+src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online
+src/game/carFx.js           Skid marks, tyre smoke, sparks, brake and reversing lights
+src/ui/                     Main menu, HUD, minimap, full map, the first-visit guide (Onboarding.js) and the FPS readout (PerfOverlay.js)
 docs/roadmap.md             Plan for online play with friends, vehicles, items and Story Mode
 docs/online.md              Running and hosting the online lobby (free tier)
 docs/models.md              The Blender models: references, sizes, budgets, replacing one

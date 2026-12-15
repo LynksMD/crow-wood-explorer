@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { googleMapsUrl, streetViewUrl, yawToHeading } from '../core/geo.js';
 
+// a key at the start of a prompt part: "F get off", "Space: climb over", "Press F to talk", "W/S drive"
+const PROMPT_KEY = /^(Press )?(F|E|L|B|J|R|C|W|S|Space|Shift|Esc|W\/S|A\/D)(?=[: ])/;
+
 /** On-screen UI: location info, coordinates + Google Maps links, labels, speech bubbles, toasts. */
 export class Hud {
   constructor({ config }) {
@@ -26,30 +29,7 @@ export class Hud {
     this.$('loading-bar').style.width = `${Math.round(progress * 100)}%`;
   }
 
-  /* ---------------------------------------------------------- main menu */
-
-  /** World built: the menu's Free Roam button becomes available. */
-  menuReady() {
-    const m = this.$('menu');
-    m.classList.remove('loading');
-    m.classList.add('ready');
-    this.$('btn-freeroam').disabled = false;
-    this.$('freeroam-sub').textContent = 'Explore the park and its streets · play Once Bounce in the cage';
-    this.$('btn-freeroam').focus();
-  }
-
-  /** Shows (true) or hides the menu. `playing`: relabel the button as "resume". */
-  showMenu(open, playing = false) {
-    this.$('menu').classList.toggle('hidden', !open);
-    if (open && playing) {
-      this.$('freeroam-sub').textContent = 'Resume where you were';
-      this.$('btn-freeroam').focus();
-    }
-  }
-
-  get menuOpen() {
-    return !this.$('menu').classList.contains('hidden');
-  }
+  /* ---------------------------------------------------------- main menu (the rest is in Menu.js) */
 
   showError(msg) {
     this.$('loading-text').textContent = msg;
@@ -79,7 +59,9 @@ export class Hud {
     }
     this.$('game-first').textContent = `first to ${g.target}`;
     const turn = this.$('game-turn');
-    const turnText = g.turn === 0 ? (g.phase === 'serve' ? 'Your serve' : 'Your turn') : g.turn === 1 ? (g.phase === 'serve' ? 'Lano serves' : 'Lano\'s turn') : '';
+    const [n0, n1] = this.gameNames || ['You', 'Lano'];
+    const whose = (n) => (n === 'You' ? (g.phase === 'serve' ? 'Your serve' : 'Your turn') : g.phase === 'serve' ? `${n} serves` : `${n}'s turn`);
+    const turnText = g.turn === 0 ? whose(n0) : g.turn === 1 ? whose(n1) : '';
     if (turn.textContent !== turnText) turn.textContent = turnText;
     turn.className = g.turn === 0 ? 'you' : g.turn === 1 ? 'cpu' : '';
     // keepy-uppy pips for whoever has the ball: the first `minTouches` are required, the last is the bonus
@@ -107,6 +89,14 @@ export class Hud {
     }
     if (this.$('game-status').textContent !== g.status) this.$('game-status').textContent = g.status;
     this.lastGame = { score: [...g.score] };
+  }
+
+  /** The two names on the Once Bounce scoreboard (online: the players), or null for You v Lano. */
+  setGameNames(names) {
+    this.gameNames = names;
+    const [a, b] = names || ['You', 'Lano'];
+    this.$('game-side-you').querySelector('.game-name').textContent = a;
+    this.$('game-side-cpu').querySelector('.game-name').textContent = b;
   }
 
   /** Big centre banner (serve, point won, match result). title null hides it; ms 0 keeps it up. */
@@ -155,9 +145,19 @@ export class Hud {
     }
   }
 
-  setCharacterName(name, canSwitch) {
+  setCharacterName(name) {
     this.$('char-name').textContent = name;
-    this.$('char-switch').style.display = canSwitch ? '' : 'none';
+  }
+
+  /** Stamina bar beside the name: 0–1, winded = ran out (orange until it's back to 30%). Hidden when full. */
+  setStamina(v, winded) {
+    const q = Math.round(v * 100);
+    if (q === this.lastStamina && winded === this.lastWinded) return;
+    this.lastStamina = q;
+    this.lastWinded = winded;
+    this.$('stamina-fill').style.width = `${q}%`;
+    this.$('stamina').classList.toggle('show', q < 100);
+    this.$('stamina').classList.toggle('winded', winded);
   }
 
   async copyPosition() {
@@ -216,13 +216,37 @@ export class Hud {
     }
   }
 
-  setPrompt(text) {
-    const el = this.$('prompt');
-    el.textContent = text || '';
-    el.classList.toggle('show', !!text);
+  /** Driving: the speedo (mph) bottom-centre; null hides it. */
+  setDash(d) {
+    const el = this.$('dash');
+    if (!el) return;
+    // while a drift's going on, its score counts up under the speed
+    const drift = d?.drift ? `<em>Drift ${d.drift.toLocaleString()}</em>` : '';
+    const text = d ? `${d.mph}<small>mph${d.reverse ? ' · R' : ''}</small>${drift}` : '';
+    if (text === this.lastDash) return;
+    this.lastDash = text;
+    el.innerHTML = text;
+    el.classList.toggle('show', !!d);
   }
 
-  say(name, line) {
+  /** The action prompt: keys at the start of each "·" part become keycaps ("F sit on the swing · Space jump off"). */
+  setPrompt(text) {
+    const el = this.$('prompt');
+    text = text || '';
+    el.classList.toggle('show', !!text);
+    if (text === this.lastPrompt) return;
+    this.lastPrompt = text;
+    el.textContent = '';
+    text.split(' · ').forEach((part, i) => {
+      if (i) el.append(Object.assign(document.createElement('span'), { className: 'sep', textContent: '·' }));
+      const m = PROMPT_KEY.exec(part);
+      if (!m) { el.append(part); return; }
+      if (m[1]) el.append(m[1]); // "Press "
+      el.append(Object.assign(document.createElement('kbd'), { textContent: m[2] }), part.slice(m[0].length).replace(/^:\s*/, ' '));
+    });
+  }
+
+  say(name, line, ms = 4500) {
     const el = this.$('speech');
     el.innerHTML = '';
     const n = document.createElement('strong');
@@ -232,7 +256,7 @@ export class Hud {
     el.append(n, t);
     el.classList.add('show');
     clearTimeout(this.sayTimer);
-    this.sayTimer = setTimeout(() => el.classList.remove('show'), 4500);
+    this.sayTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
 }
 
