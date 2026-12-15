@@ -15,9 +15,25 @@ The server is a referee, not a simulator. Movement is predicted by each player's
 - rate-limits everything (about 40 messages/s per player; kicks, chat, gates and saves have their own limits) and drops a connection that keeps flooding;
 - keeps a dropped player's slot for **30 seconds** so they can reconnect into it;
 - relays chat (`T` in game) and the playground gate opening and closing;
-- saves each player's **progress** (e.g. Once Bounce games and wins) and **equipped items**, keyed by a private token kept in their browser. Saves happen at most every 20 s and when the player leaves.
+- relays the **play equipment**: each position update says what the player is on (`r`, e.g. `swing:1/0`, `p:Hang`, `skate`) and how it's swinging or tilting (`ra`), and `play` messages carry the shared state of the see-saws and roundabouts (whoever pushes sends it; at most about 8 a second per player). The server checks the ids and numbers and passes them on; the browsers do the physics;
+- tracks which **shop or pub** each player is inside (`in`, Phase 5a). The rooms are built past the map's east edge, so the jump in is allowed when the new position is there; coming out must be within 30 m of where they went in (otherwise they're put back at that door). Position updates carry the building (`in` on `pl`), so other browsers draw someone only when they're in the same place, and show "(inside)" at the door from the street. Map travel takes a player out. Refused while a lobby game holds players in place;
+- saves each player's **progress** (e.g. Once Bounce games and wins) and **equipped items**, keyed by a private token kept in their browser. Saves happen at most every 20 s and when the player leaves;
+- referees the **lobby games** (below).
 
-Messages are documented in [`shared/protocol.js`](../shared/protocol.js). The tests run with `npm test`; they cover joining, the 4-player limit, reconnecting, host hand-over, kicks, saves, floods and junk input.
+Messages are documented in [`shared/protocol.js`](../shared/protocol.js). The tests run with `npm test`; they cover joining, the 4-player limit, reconnecting, host hand-over, kicks, play equipment, saves, floods, junk input and the lobby games.
+
+## Lobby games
+
+The lobby host starts a game for everyone from the lobby box. [`server/games.js`](../server/games.js) referees one game at a time. The browsers still do the physics and the moving about. The server owns who plays, whose turn it is, the score and the clock, and it checks each claim against what it knows before it counts:
+
+| Game | Who simulates what | What the server checks |
+|---|---|---|
+| **Once Bounce** (player v player) | Whoever's turn it is simulates the ball and streams it (`gb`, 15/s); they report their own keepy-uppies, returns and where the ball lands | The rules from [`onceBounceRules.js`](../src/game/onceBounceRules.js) run on the server: only the right player can serve, tap or return, and only the ball's current owner can say where it landed. A return must start where the server last saw the kicker. Keepy-uppies closer together than 250 ms don't count. A ball left alone for 10 s replays the point, and not serving for 20 s gives the point away. Winner stays on, and the rest queue. |
+| **Tag** in The Bongs | Each browser moves its own player; "it" reports a tag when they run into someone | A tag counts only if the server last saw the two players within 2.6 m of each other, there are no tag-backs for 3 s, and the time each player spends as "it" is kept on the server. Once in the wood you can't leave it (a correction puts you back), and cars and map travel are refused. |
+| **Car race** | Each browser drives its own car and reports passing a checkpoint | Checkpoints count only in order, and only if the server last saw the racer within 22 m of that checkpoint. The server keeps the times. Map travel is refused. |
+| **Cage football** | The ball host's browser (it already simulates the shared ball) reports goals | A goal counts only if the last ball position the host sent was at that goal. The server keeps the score and the clock, and calls kick-offs. |
+
+When a game moves people (to their end of the cage, into the wood, onto the grid), the server lets each player make one map jump without the 3 s wait. The game's setup (the arena outline, the route, the goals) comes from the host's browser, which has the map; the server checks that it is sensible (inside the map, checkpoints at least 30 m apart, goals 10–80 m apart). Someone could still lie about their own ball landing, but these are games for friends. Messages: `g`, `ge`, `gb` and `gno` in [`shared/protocol.js`](../shared/protocol.js). The tests are in `server/games.test.mjs`.
 
 ## Running it locally
 
@@ -29,6 +45,17 @@ npm run dev      # terminal 2: the game; Vite forwards /room/... to the lobby se
 Then Menu → **Online** → **Create lobby**, and open the invite link in a second browser (or a private window) to join yourself. `VITE_LOBBY_URL=wss://example.com` points the game at a different lobby server.
 
 To try the Cloudflare version locally, run `npx vite build && npx wrangler dev` and open the address it prints.
+
+### The two-browser test
+
+[`tools/perf/online.mjs`](../tools/perf/online.mjs) plays a real session with two separate headless Chromes. One creates a lobby and the other joins by the invite link. It then checks that they see each other, walking and map travel, the shared ball (the guest kicks, the host's ball moves), chat, a gate, a character change, a dropped connection reconnecting into its slot, and leaving:
+
+```bash
+npx vite build && npx wrangler dev --port 8791        # terminal 1
+cd tools/perf && npm install && node online.mjs http://127.0.0.1:8791/   # terminal 2
+```
+
+Point it at the deployed address to check the live site. GitHub Actions runs it on every push (`.github/workflows/ci.yml`), after `npm test` and the build.
 
 ## Putting it online for free (Cloudflare)
 
@@ -52,6 +79,5 @@ If a limit is hit, Cloudflare refuses new work until the next day (UTC). Nothing
 
 ## Not done yet
 
-- Once Bounce against each other online (online, the cage ball is shared for kicking about, and Once Bounce is single-player).
 - Phones and tablets: online works in a mobile browser, but the touch controls haven't been tested on a real device.
 - Accounts: a profile lives in one browser. Clearing site data loses the token and starts a new profile.

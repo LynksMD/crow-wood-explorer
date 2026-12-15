@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { NetClient } from './NetClient.js';
 import { SEND_HZ, makeRoomCode, normaliseCode } from '../../shared/protocol.js';
+import { cleanRecords } from '../../shared/records.js';
+import { mergeValue } from '../game/challenges.js';
 
 const INTERP_DELAY = 120; // ms: other players are drawn this far in the past, so movement is smooth
 const TOKEN_KEY = 'explorer.token';
@@ -30,8 +32,8 @@ export class Profile {
   merge(remote) {
     if (!remote) return;
     for (const [k, v] of Object.entries(remote.progress || {})) {
-      const mine = this.data.progress[k];
-      this.data.progress[k] = typeof v === 'number' && typeof mine === 'number' ? Math.max(v, mine) : mine ?? v;
+      // numbers: the higher; crowBits: both sets of crows; dated challenge slots: the later (src/game/challenges.js)
+      this.data.progress[k] = mergeValue(k, this.data.progress[k], v);
     }
     if (!this.data.equipped?.length && remote.equipped?.length) this.data.equipped = remote.equipped;
     this.store();
@@ -64,6 +66,9 @@ export class Online {
     this.lastSent = null;
     this.ballTimer = 0;
     this.onStatus = null; // (state, why) for the menu
+    this.vehicles = null; // src/game/Vehicles.js, set by main (cars people are driving)
+    this.playKit = null; // src/game/playground/PlayKit.js, set by main (swings, see-saw… people are on)
+    this.interiors = null; // src/game/interiors/Interiors.js, set by main (who's inside which shop or pub)
     try { this.token = localStorage.getItem(TOKEN_KEY) || null; } catch { this.token = null; }
     profile.onChange = () => this.saveProfile();
     if (world.gates) world.gates.onToggle = (i, open) => this.net?.send({ t: 'gate', i, open });
@@ -109,18 +114,31 @@ export class Online {
     net.on('back', ({ id, name, character }) => { const r = this.remotes.get(id); if (r) { r.away = false; r.name = name; if (character !== r.characterId) r.setCharacter(character); this.renderPanel(); } });
     net.on('host', ({ id }) => this.setHost(id));
     net.on('ch', ({ id, character }) => this.remotes.get(id)?.setCharacter(character));
+    // their records (friends leaderboard) and what they're wearing (src/game/ChallengeBoard.js)
+    net.on('rec', ({ id, rec, eq }) => this.remotes.get(id)?.setRecords(rec, eq));
     net.on('gate', ({ i, open }) => { const g = this.world.gates?.gates[i]; if (g) this.world.gates.toggle(g, open, true); });
     net.on('pl', (m) => this.remotes.get(m.id)?.push(m));
+    net.on('play', (m) => this.playKit?.onPlay(m));
     net.on('fix', ({ p }) => {
+      this.interiors?.onFix(p); // put back on the street: we're not inside a shop any more
       this.player.position.set(p[0], p[1], p[2]);
       this.player.velocity.set(0, 0, 0);
+      this.vehicles?.correct(p);
       this.lastSent = null;
     });
+    // cars: where someone left one, and "someone else is already driving that"
+    net.on('car', ({ i, p, r, u, k }) => this.vehicles?.remoteParked(i, p, r, u, k === 1));
+    net.on('carx', ({ i }) => this.vehicles?.refused(i));
     net.on('kick', (m) => {
       if (m.reset) { this.football.ball.place(...this.football.home); return; }
       this.football.applyRemoteKick(m.v, m.p);
     });
     net.on('ball', (m) => this.football.netBall(m.p, m.v));
+    // lobby games (src/game/lobby/LobbyGames.js; the server referees them in server/games.js)
+    net.on('g', (m) => { this.games?.onState(m.g); this.renderPanel(); });
+    net.on('ge', (m) => this.games?.onEvent(m));
+    net.on('gb', (m) => this.games?.onBall(m));
+    net.on('gno', ({ why }) => this.games?.onRefused(why));
     net.on('say', ({ id, text }) => {
       const r = this.remotes.get(id);
       this.hud.say(r ? r.name : 'You', text);
@@ -137,11 +155,14 @@ export class Online {
     // on a reconnect, rebuild everyone from the server's list
     for (const id of [...this.remotes.keys()]) if (!m.players.some((p) => p.id === id)) this.removeRemote(id);
     for (const p of m.players) if (!this.remotes.has(p.id)) this.addRemote(p);
+    for (const c of m.cars || []) this.vehicles?.remoteParked(c.i, c.p, c.r, null, c.k === 1);
     this.setHost(m.host);
     this.profile.merge(m.profile);
     this.saveProfile();
     this.lastSent = null;
-    this.sendState(true);
+    this.games?.onState(m.game ?? null);
+    if (this.interiors?.inside) this.enterSpace(this.interiors.spaceId); // (joined while in a shop)
+    else this.sendState(true);
     this.renderPanel();
     if (first) {
       const others = m.players.length;
@@ -163,6 +184,7 @@ export class Online {
     this.myId = null;
     this.hostId = null;
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
+    this.games?.onState(null);
     this.football.setNet(null);
     this.panel.hidden = true;
     this.setBadge(null);
@@ -174,6 +196,7 @@ export class Online {
 
   setHost(id) {
     this.hostId = id;
+    this.games?.renderBox();
     const role = id === this.myId ? 'host' : 'guest';
     if (this.football.net?.role === role) return;
     this.football.setNet({
@@ -207,8 +230,32 @@ export class Online {
     this.lastSent = { x: p.x, y: p.y, z: p.z, f: this.player.facing, at: performance.now() };
   }
 
+  /** Put on / took off a cosmetic: the save carries it, and the server tells the others. */
+  equipChanged() {
+    this.saveProfile();
+  }
+
+  /** We went into a shop or pub (its id) or came back out (null): our position jumps to the room or the door. */
+  enterSpace(s) {
+    if (!this.net?.open) return;
+    const p = this.player.position;
+    this.net.send({ t: 'in', s, p: [r2(p.x), r2(p.y), r2(p.z)] });
+    this.lastSent = { x: p.x, y: p.y, z: p.z, f: this.player.facing, at: performance.now() };
+  }
+
   characterChanged() {
     this.net?.send({ t: 'ch', character: this.getCharacterId() });
+  }
+
+  /** For Vehicles: send a message if we're in a lobby. */
+  send(msg) {
+    if (this.net?.open) this.net.send(msg);
+  }
+
+  /** The name of whoever else is driving car `id` right now, or null. */
+  driverOf(id) {
+    for (const r of this.remotes.values()) if (r.carId === id && !r.away) return r.name;
+    return null;
   }
 
   say(text) {
@@ -224,11 +271,21 @@ export class Online {
   sendState(force = false) {
     if (!this.net?.open) return;
     const p = this.player.position, f = this.player.facing, s = this.player.speed;
+    const car = this.vehicles?.myCarId ?? null;
+    const ride = this.playKit?.netRide() || null; // on a swing, the see-saw, a skateboard…
     const l = this.lastSent, now = performance.now();
-    const moved = !l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 0.02 || Math.abs(f - l.f) > 0.02;
+    const moved = !l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 0.02 || Math.abs(f - l.f) > 0.02 || car !== l.car || ride?.r !== l.ride;
     if (!force && !moved && now - l.at < 1000) return; // standing still: a heartbeat a second
-    this.net.send({ t: 'st', p: [r2(p.x), r2(p.y), r2(p.z)], f: Math.round(f * 1000) / 1000, s: Math.round(s * 10) / 10 });
-    this.lastSent = { x: p.x, y: p.y, z: p.z, f, at: now };
+    const msg = { t: 'st', p: [r2(p.x), r2(p.y), r2(p.z)], f: Math.round(f * 1000) / 1000, s: Math.round(s * 10) / 10 };
+    if (car !== null) { msg.m = 'car'; msg.v = car; }
+    if (ride) { msg.r = ride.r; if (ride.ra) msg.ra = ride.ra; }
+    this.net.send(msg);
+    this.lastSent = { x: p.x, y: p.y, z: p.z, f, car, ride: ride?.r, at: now };
+  }
+
+  /** Shared play-equipment state (see-saw tilt, roundabout spin): { id: 'seesaw:0', s: [numbers] }. */
+  sendPlay(id, s) {
+    if (this.net?.open) this.net.send({ t: 'play', id, s });
   }
 
   /* -------------------------------------------------------------- per frame */
@@ -241,7 +298,8 @@ export class Online {
       this.sendState();
     }
     // the ball host shares the ball: 15×/s while it moves, once a second at rest
-    if (this.hostId === this.myId && this.net.open) {
+    // (not during an online Once Bounce match: its ball comes from whoever's turn it is)
+    if (this.hostId === this.myId && this.net.open && !this.football.inMatch) {
       this.ballTimer -= dt;
       const b = this.football.ball;
       const moving = b.velocity.lengthSq() > 0.0004 || b.airborne;
@@ -254,13 +312,21 @@ export class Online {
     for (const r of this.remotes.values()) r.update(dt, camera, renderAt);
   }
 
+  /** The ball host sends the ball's position straight away (cage goals are checked against it). */
+  sendBallNow() {
+    if (this.hostId !== this.myId || !this.net?.open) return;
+    const b = this.football.ball;
+    this.net.send({ t: 'ball', p: [b.position.x, b.position.y, b.position.z].map(r2), v: [b.velocity.x, b.velocity.y, b.velocity.z].map(r2) });
+    this.ballTimer = 1 / SEND_HZ;
+  }
+
   /** Everyone else's positions (gates don't swing shut on them). */
   positions() {
-    return [...this.remotes.values()].map((r) => r.object.position);
+    return [...this.remotes.values()].filter((r) => r.here).map((r) => r.object.position);
   }
 
   labels() {
-    return [...this.remotes.values()].filter((r) => r.ready).map((r) => r.label);
+    return [...this.remotes.values()].filter((r) => r.ready && !r.labelHidden).map((r) => r.label);
   }
 
   /* ------------------------------------------------------------ lobby panel */
@@ -301,6 +367,7 @@ export class Online {
     add(`${this.savedName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '');
     for (const [id, r] of this.remotes) add(r.name, [r.away ? '· reconnecting' : '', this.hostId === id ? '· ball' : ''].join(' ').trim());
     document.getElementById('lobby-count').textContent = `${this.remotes.size + 1}/4`;
+    this.games?.renderBox();
   }
 }
 
@@ -310,6 +377,7 @@ class RemotePlayer {
     this.online = online;
     this.id = p.id;
     this.name = p.name;
+    this.setRecords(p.rec, p.eq);
     this.away = !!p.away;
     this.object = new THREE.Group();
     this.object.name = `remote:${p.id}`;
@@ -319,12 +387,15 @@ class RemotePlayer {
     this.facing = p.f || 0;
     this.speed = 0;
     this.vel = { x: 0, z: 0 };
-    this.collider = online.world.collision.addDynamicCircle(0, 0, 0.35);
+    this.collider = online.world.collision.addDynamicCircle(0, 0, 0.35, { kind: 'person' });
     this.collider.disabled = true;
     this.label = { id: `remote-${p.id}`, text: p.name, kind: 'npc', position: new THREE.Vector3(), maxDist: 120 };
     this.ready = false;
+    this.carId = null; // the car they're driving (Vehicles draws it), or null on foot
+    this.space = p.in || null; // the shop or pub they're inside (src/game/interiors), or null
+    this.here = true; // in the same place as us (both on the street, or in the same building)
     this.setCharacter(p.character);
-    if (p.p) this.push({ p: p.p, f: p.f, s: p.s, tp: 1 });
+    if (p.p) this.push({ p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, tp: 1, in: p.in });
   }
 
   async setCharacter(id) {
@@ -337,11 +408,21 @@ class RemotePlayer {
     this.object.add(character.object);
   }
 
+  /** Their best records (friends leaderboard) and the cosmetics they wear (ids). */
+  setRecords(rec, eq) {
+    this.rec = cleanRecords(rec);
+    this.eq = Array.isArray(eq) ? eq.filter((s) => typeof s === 'string').slice(0, 8) : [];
+  }
+
   push(m) {
     const now = performance.now();
     if (m.tp) this.buffer.length = 0; // travelled: jump there, don't slide across the map
-    this.buffer.push({ at: now, x: m.p[0], y: m.p[1], z: m.p[2], f: m.f, s: m.s });
+    this.buffer.push({ at: now, x: m.p[0], y: m.p[1], z: m.p[2], f: m.f, s: m.s, car: m.m === 'car' && Number.isInteger(m.v) ? m.v : null });
     if (this.buffer.length > 30) this.buffer.splice(0, this.buffer.length - 30);
+    // what they're on (see PlayKit.afterNet, which seats and poses them)
+    this.ride = typeof m.r === 'string' ? m.r : null;
+    this.rideA = Array.isArray(m.ra) ? m.ra : null;
+    this.space = typeof m.in === 'string' ? m.in : null;
   }
 
   body() {
@@ -372,18 +453,36 @@ class RemotePlayer {
     while (b.length > 2 && b[1].at < renderAt) b.shift();
     this.object.visible = true;
     this.ready = !!this.character;
+    // in a car: the car is drawn (and is solid) instead of them
+    const car = c.car ?? null, vehicles = this.online.vehicles;
+    if (car !== this.carId) {
+      if (this.carId !== null) vehicles?.remoteRelease(this.id);
+      this.carId = car;
+    }
+    if (car !== null && vehicles) vehicles.remoteDrive(this.id, car, pos, this.facing, this.speed, dt);
+    // inside a shop or pub we're not in: not drawn; seen from the street, their name hangs by its door
+    const interiors = this.online.interiors, mine = interiors?.spaceId ?? null;
+    this.here = this.space === mine;
+    if (this.character) this.character.object.visible = car === null && this.here;
     this.collider.x = pos.x;
     this.collider.z = pos.z;
-    this.collider.disabled = false;
-    this.label.text = this.away ? `${this.name} (reconnecting)` : this.name;
-    if (this.character) {
-      this.label.position.set(pos.x, pos.y + this.character.def.height + 0.5, pos.z);
-      this.character.update(dt, { speed: this.speed, camera, facing: this.facing });
+    this.collider.disabled = car !== null || !this.here;
+    this.label.text = this.away ? `${this.name} (reconnecting)` : this.badge ? `${this.name} · ${this.badge}` : this.name; // badge: a lobby game's tag ('IT', 'Red')
+    const door = !this.here && !mine && this.space ? interiors?.doorOf(this.space) : null;
+    this.labelHidden = !this.here && !door;
+    if (door) {
+      this.label.text = `${this.label.text} (inside)`;
+      this.label.position.set(door.x, door.y + 2.6, door.z);
+      this.character?.update(dt, { speed: 0, camera, facing: this.facing, pose: this.pose });
+    } else if (this.character) {
+      this.label.position.set(pos.x, pos.y + (car !== null ? 2.4 : this.character.def.height + 0.5), pos.z);
+      this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
     }
   }
 
   dispose() {
     this.disposed = true;
+    if (this.carId !== null) this.online.vehicles?.remoteRelease(this.id);
     this.object.removeFromParent();
     this.collider.disabled = true;
     const dyn = this.online.world.collision.dynamic;

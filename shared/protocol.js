@@ -4,20 +4,25 @@
  *
  * client → server
  *   hello  { name, character, token?, create }       join (create: make the lobby if it's empty)
- *   st     { p:[x,y,z], f, s, m? }                   my position, facing, speed, mode
+ *   st     { p:[x,y,z], f, s, m?, v? }               my position, facing, speed, mode ('car' + v: the car's id while driving)
+ *   car    { i, p:[x,y,z], r, u?:[vx,vz], k? }       I left car i here, facing r (u: still rolling; sent again when it stops; k:1 still locked: a parked car I shunted)
  *   tp     { p:[x,y,z] }                             I travelled (map click); rate-limited
  *   kick   { v:[vx,vy,vz], p:[x,y,z] } | { reset:1 } I kicked the ball / asked for it back
  *   ball   { p:[x,y,z], v:[vx,vy,vz] }               ball state (only from the ball host)
  *   say    { text }                                  chat line
  *   ch     { character }                             I switched character
  *   gate   { i, open }                               I opened/closed a gate
+ *   play   { id, s:[n…] }                            shared play-equipment state ('seesaw:0' tilt, 'roundabout:1' spin)
+ *   (st also carries r?, ra?: what I'm on, e.g. r 'swing:2/1' (item/seat), 'p:Hang' (a pose), 'skate'; ra its angles)
  *   save   { progress, equipped }                    my saved progress (kept between sessions)
+ *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
  * server → client
- *   welcome { id, token, code, max, host, players:[…], profile }
+ *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }] }
  *   full { max } · nolobby {} · bad { why }
  *   join { player } · leave { id } · away { id } · back { id } · host { id }
- *   pl { id, p, f, s, m, tp? } · fix { p } · kick { id, v, p } | { id, reset:1 } · ball { p, v } · say { id, text } · ch { id, character } · gate { i, open }
+ *   pl { id, p, f, s, m, v?, tp?, in? } (in: the building they're inside) · fix { p } · car { i, p, r, u?, k? } · carx { i } (someone else is driving car i) · kick { id, v, p } | { id, reset:1 } · ball { p, v } · say { id, text } · ch { id, character } · gate { i, open } · play { id, s }
+ *   rec { id, rec, eq }   someone's best records (shared/records.js) and the cosmetics they wear; players in join/welcome carry rec + eq too
  */
 
 export const PROTOCOL_VERSION = 1;
@@ -29,6 +34,15 @@ export const MAX_MSG_BYTES = 4096;
 export const NAME_MAX = 16;
 // Fastest legitimate movement per mode (m/s), with slack for frame hitches; travel uses `tp`.
 export const MODE_SPEED = { walk: 13, car: 40 };
+// Shop and pub interiors are built past the map's east edge (src/game/interiors/rooms.js, x ≈ 600):
+// positions inside one are east of this line, and you leave one close to where you went in.
+export const ROOM_MIN_X = 575;
+export const ROOM_EXIT_RANGE = 30;
+
+/** A building id for `in` ('pub:w350342616', 'shop:w1354519470-0'), or null. */
+export function cleanSpace(s) {
+  return typeof s === 'string' && /^(?:shop|takeaway|pub|house):[a-z0-9_-]{1,40}$/.test(s) ? s : null;
+}
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
 export const ROOM_CODE = /^CROW-[A-HJ-NP-Z2-9]{5}$/;
@@ -74,3 +88,57 @@ export function cleanVec(v, max) {
 }
 
 export const round = (n) => Math.round(n * 100) / 100;
+
+/** What a player is on (see src/game/playground): 'swing:2/1', 'p:Hang', 'skate' (or null). */
+export function cleanRide(r) {
+  return typeof r === 'string' && /^(?:[a-z]{2,12}:\d{1,4}\/\d|p:[A-Z][a-z]{1,8}|skate)$/.test(r) ? r : null;
+}
+
+/** A short array of finite, modest numbers (equipment angles and spins), or null. */
+export function cleanNums(a, n = 4, max = 100) {
+  if (!Array.isArray(a) || !a.length || a.length > n) return null;
+  const out = a.map(Number);
+  return out.every((x) => Number.isFinite(x) && Math.abs(x) <= max) ? out.map((x) => Math.round(x * 1000) / 1000) : null;
+}
+
+/** A play-equipment id like 'seesaw:0'. */
+export const PLAY_ID = /^[a-z]{2,12}:\d{1,4}$/;
+
+/*
+ * Lobby games (server/games.js referees them; src/game/lobby plays them). The lobby host
+ * starts one from the lobby box; everyone connected joins in.
+ *
+ * client → server
+ *   g { a:'start', k:'bounce'|'tag'|'race'|'cage', setup }   host only. setup: tag { arena:[[x,z]…] },
+ *                                                     race { route:[{ p:[x,z], n }…] }, cage { goals:[[x,z],[x,z]] }
+ *   g { a:'stop' }  host only · g { a:'quit' }  sit this one out
+ *   Once Bounce: g { a:'serve' } · { a:'tap', q } · { a:'kick', p, v } · { a:'land', in, h } · { a:'fence' }
+ *                · { a:'ball', p, v } (the player whose turn it is streams the ball)
+ *   tag: g { a:'tag', id }   race: g { a:'cp', i }   cage: g { a:'goal', g } (ball host only)
+ *
+ * server → client
+ *   g { g: state | null }   the whole game state, after every change (also in welcome as `game`)
+ *   ge { e, … }             something happened: serve, tap, kick, bounce, point, replay, over, tag, cp, finish, goal, end
+ *   gb { p, v }             Once Bounce ball from the player whose turn it is
+ *   gno { why }             the host's start was refused
+ *   (while a game needs it, the server lets each player make one `tp` without the 3 s wait: the warp)
+ */
+export const GAME_KINDS = ['bounce', 'tag', 'race', 'cage'];
+export const GAME = {
+  readyMs: 4000, // countdown before a game starts (everyone moves to their spot)
+  overMs: 20000, // results stay up this long
+  tagMs: 180000, // a round of tag
+  tagReach: 2.6, // metres: a tag counts this close (server check, with lag slack)
+  tagTouch: 1.4, // metres: the game tags when you get this close
+  tagImmuneMs: 3000, // no tag-backs for this long
+  arenaMargin: 4, // metres outside the tag arena before the server puts you back
+  raceGridMs: 8000, // getting into the cars before the lights go green
+  raceCpR: 12, // checkpoint radius (metres)
+  raceAfterFirstMs: 45000, // the rest get this long after the winner finishes
+  raceMaxMs: 360000,
+  cageGoals: 5, // first to
+  cageMs: 240000, // or most goals after this long
+  cageKickoffMs: 3000,
+  bounceStuckMs: 10000, // a ball nobody touches this long replays the point
+  bounceServeMs: 20000, // not serving this long gives the point away
+};

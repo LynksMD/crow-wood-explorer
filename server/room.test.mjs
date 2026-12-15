@@ -160,3 +160,140 @@ test('floods are dropped and junk is ignored', async () => {
   relayed = b.inbox.length - before;
   assert.ok(relayed <= 41, `relayed ${relayed} of 300 in one instant`);
 });
+
+test('cars: driving is relayed, one driver per car, and where a car was left is shared', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await room.message(a, JSON.stringify({ t: 'st', p: [0, 0, 0], f: 0, s: 0 }));
+  await room.message(b, JSON.stringify({ t: 'st', p: [5, 0, 0], f: 0, s: 0 }));
+  // Ann drives car 7 at 25 m/s: far too fast on foot, fine in a car
+  clock.advance(1000);
+  await room.message(a, JSON.stringify({ t: 'st', p: [25, 0, 0], f: 1, s: 25, m: 'car', v: 7 }));
+  const pl = b.last('pl');
+  assert.deepEqual([pl.m, pl.v, pl.p[0]], ['car', 7, 25]);
+  assert.equal(a.last('fix'), undefined);
+  // Ben tries to take the same car: refused
+  clock.advance(100);
+  await room.message(b, JSON.stringify({ t: 'st', p: [6, 0, 0], f: 0, s: 1, m: 'car', v: 7 }));
+  assert.deepEqual(b.last('carx'), { t: 'carx', i: 7 });
+  assert.equal(a.last('pl').v, null);
+  // Ann gets out and leaves it; Ben hears where, and so does someone joining later
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ t: 'st', p: [26, 0, 0], f: 1, s: 0 }));
+  await room.message(a, JSON.stringify({ t: 'car', i: 7, p: [27, 0, 1], r: 1.5 }));
+  assert.deepEqual(b.last('car'), { t: 'car', i: 7, p: [27, 0, 1], r: 1.5 });
+  const c = await join('Cat');
+  assert.deepEqual(c.last('welcome').cars, [{ i: 7, p: [27, 0, 1], r: 1.5 }]);
+  // now it's free, Ben can drive it
+  clock.advance(500);
+  await room.message(b, JSON.stringify({ t: 'st', p: [8, 0, 0], f: 0, s: 2, m: 'car', v: 7 }));
+  assert.equal(a.last('pl').v, 7);
+  // junk and far-away parking reports are ignored
+  const before = c.inbox.length;
+  await room.message(a, JSON.stringify({ t: 'car', i: -1, p: [0, 0, 0], r: 0 }));
+  clock.advance(300);
+  await room.message(a, JSON.stringify({ t: 'car', i: 3, p: [400, 0, 0], r: 0 }));
+  assert.equal(c.inbox.filter((m) => m.t === 'car').length, 0);
+  assert.equal(c.inbox.length, before);
+  // a parked car Ann shunted (k: still locked) stays locked for everyone, late joiners too
+  clock.advance(300);
+  await room.message(a, JSON.stringify({ t: 'car', i: 12, p: [20, 0, 3], r: 0.5, u: [3, 0], k: 1 }));
+  assert.deepEqual(c.last('car'), { t: 'car', i: 12, p: [20, 0, 3], r: 0.5, k: 1, u: [3, 0] });
+  const d = await join('Dee');
+  assert.deepEqual(d.last('welcome').cars.find((x) => x.i === 12), { i: 12, p: [20, 0, 3], r: 0.5, k: 1 });
+});
+
+test('play equipment: what you are on rides with your position, shared state is relayed and checked', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await room.message(a, JSON.stringify({ t: 'st', p: [1, 0.5, 1], f: 0, s: 0, r: 'swing:2/1', ra: [0.42] }));
+  let pl = b.last('pl');
+  assert.equal(pl.r, 'swing:2/1');
+  assert.deepEqual(pl.ra, [0.42]);
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ t: 'st', p: [1, 0.5, 1], f: 0, s: 0, r: '<script>', ra: ['x'] }));
+  pl = b.last('pl');
+  assert.equal(pl.r, undefined);
+  assert.equal(pl.ra, undefined);
+  await room.message(a, JSON.stringify({ t: 'play', id: 'seesaw:0', s: [0.26, -1.3] }));
+  assert.deepEqual(b.last('play'), { t: 'play', id: 'seesaw:0', s: [0.26, -1.3] });
+  assert.equal(a.last('play'), undefined);
+  b.inbox.length = 0;
+  await room.message(a, JSON.stringify({ t: 'play', id: 'seesaw:0', s: [0.1, 0] })); // too soon after the last one
+  await room.message(a, JSON.stringify({ t: 'play', id: 'Bad Id', s: [1] }));
+  clock.advance(200);
+  await room.message(a, JSON.stringify({ t: 'play', id: 'roundabout:1', s: ['spin', 1] }));
+  await room.message(a, JSON.stringify({ t: 'play', id: 'roundabout:1', s: [1, 2, 3, 4, 5] }));
+  assert.equal(b.last('play'), undefined);
+});
+
+test('records and cosmetics reach the others (friends leaderboard), only when they change', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 4.2, crowBits: 0b111, day: '2026-12-14|1,0,0' }, equipped: ['cap'] }));
+  clock.advance(100);
+  const b = await join('Ben');
+  const ann = b.last('welcome').players.find((p) => p.name === 'Ann');
+  assert.deepEqual(ann.rec, { swingJump: 4.2, crows: 3 });
+  assert.deepEqual(ann.eq, ['cap']);
+  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111 }, equipped: ['cap'] }));
+  assert.deepEqual(b.last('rec'), { t: 'rec', id: ann.id, rec: { swingJump: 5, crows: 3 }, eq: ['cap'] });
+  const n = b.inbox.length;
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111, day: 'x' }, equipped: ['cap'] }));
+  assert.equal(b.inbox.length, n, 'nothing on the leaderboard changed: no message');
+  assert.equal(a.inbox.filter((m) => m.t === 'rec').length, 0, 'not sent back to yourself');
+});
+
+test('going into a shop or pub and coming back out', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const say = (c, m) => room.message(c, JSON.stringify(m));
+  await say(a, { t: 'st', p: [180, 0, -20], f: 0, s: 0 });
+  clock.advance(300);
+  // in: the jump to the room (past the map edge) is allowed and everyone hears which building
+  await say(a, { t: 'in', s: 'shop:w1354519470-0', p: [598, 0, -36] });
+  assert.equal(b.last('pl').in, 'shop:w1354519470-0');
+  assert.equal(b.last('pl').tp, 1);
+  assert.deepEqual(b.last('pl').p, [598, 0, -36]);
+  // walking about inside is relayed with the building attached
+  clock.advance(100);
+  await say(a, { t: 'st', p: [598.5, 0, -36.5], f: 0, s: 2 });
+  assert.equal(b.last('pl').in, 'shop:w1354519470-0');
+  // an inside position that isn't in the rooms zone, a bad id: ignored
+  clock.advance(300);
+  const before = b.inbox.length;
+  await say(a, { t: 'in', s: 'pub:w1', p: [100, 0, 0] });
+  await say(a, { t: 'in', s: 'castle:w1', p: [600, 0, 40] });
+  assert.equal(b.inbox.length, before);
+  // a street position while still inside is corrected
+  await say(a, { t: 'st', p: [180, 0, -20], f: 0, s: 0 });
+  assert.deepEqual(a.last('fix').p, [598.5, 0, -36.5]);
+  // out: back by the door, no building
+  clock.advance(300);
+  await say(a, { t: 'in', s: null, p: [181, 0, -19] });
+  assert.equal(b.last('pl').in, undefined);
+  assert.deepEqual(b.last('pl').p, [181, 0, -19]);
+  // coming out somewhere else entirely puts you back at the door you went in by
+  clock.advance(300);
+  await say(a, { t: 'in', s: 'pub:w350342616', p: [600, 0, 44] });
+  clock.advance(300);
+  await say(a, { t: 'in', s: null, p: [-400, 0, 300] });
+  assert.deepEqual(a.last('fix').p, [181, 0, -19]);
+  assert.deepEqual(b.last('pl').p, [181, 0, -19]);
+  // late joiners see who's inside where
+  clock.advance(300);
+  await say(a, { t: 'in', s: 'takeaway:w1354519470-1', p: [600, 0, 2] });
+  const c = await join('Cat');
+  assert.equal(c.last('welcome').players.find((p) => p.name === 'Ann').in, 'takeaway:w1354519470-1');
+  // map travel takes you out
+  clock.advance(3500);
+  await say(a, { t: 'tp', p: [0, 0, 0] });
+  assert.equal(b.last('pl').in, undefined);
+  clock.advance(100);
+  await say(a, { t: 'st', p: [0.5, 0, 0], f: 0, s: 3 });
+  assert.equal(b.last('pl').in, undefined);
+});
