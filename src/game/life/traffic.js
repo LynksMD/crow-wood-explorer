@@ -101,9 +101,12 @@ export class TrafficSim {
    * Advances every car by dt.
    * ctx.obstacles: [{ x, z, r, vx, vz, kind }] things in the road that aren't traffic
    *   (kind 'static' parked cars, 'player', 'person', 'car' for the player's or other loose cars).
+   * ctx.bodies (optional): [{ x, z, yaw, T }] the same cars' actual boxes, which a driven car is
+   *   never allowed to move into (without them, their 'static'/'car' circles stand in).
    */
   step(dt, ctx = {}) {
     const obstacles = ctx.obstacles || [];
+    this.bodies = ctx.bodies || null;
     for (const car of this.cars) {
       car.honkCd -= dt;
       if (car.mode === 'drive') this.drive(car, dt, obstacles);
@@ -154,8 +157,8 @@ export class TrafficSim {
   }
 
   /**
-   * How far this car's body is inside other bodies: other traffic (as boxes) and the solid
-   * obstacles it's given (parked and loose cars, as their circles). Brushing doesn't count.
+   * How far this car's body is inside other bodies: other traffic and the parked and loose cars
+   * (as boxes; as their obstacle circles if no boxes were given).
    */
   bodyOverlap(car, obstacles) {
     const st = car.state;
@@ -164,6 +167,14 @@ export class TrafficSim {
       if (o === car || Math.abs(o.state.x - st.x) > 7 || Math.abs(o.state.z - st.z) > 7) continue;
       const hit = boxOverlap(st, car.T, o.state, o.T, _ov);
       if (hit) sum += hit.depth;
+    }
+    if (this.bodies) {
+      for (const b of this.bodies) {
+        if (Math.abs(b.x - st.x) > 7 || Math.abs(b.z - st.z) > 7) continue;
+        const hit = boxOverlap(st, car.T, b, b.T, _ov);
+        if (hit) sum += hit.depth;
+      }
+      return sum;
     }
     const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw), hl = car.T.length / 2, hw = car.T.width / 2;
     for (let i = 0; i < obstacles.length; i++) {
@@ -347,7 +358,9 @@ export class TrafficSim {
     const look = 2.4 + car.speed * 0.6; // short at low speed, so tight bends aren't cut into the other lane
     const c = this.pointAhead(car, car.s + look, car.lat, _p2);
     const want = Math.atan2(-(c.x - st.x), -(c.z - st.z));
-    const maxTurn = (car.speed / 4.5 + 0.4) * dt; // tightest turn about 4.5 m radius
+    // tightest turn about 4.5 m radius; a stopped car doesn't steer (turning on the spot swung its
+    // corners into parked cars beside it, and the hard rule below only watches cars that move)
+    const maxTurn = car.speed > 0 ? (car.speed / 4.5 + 0.4) * dt : 0;
     const x0 = st.x, z0 = st.z, yaw0 = st.yaw;
     const d0 = car.speed > 0 ? this.bodyOverlap(car, obstacles) : 0;
     st.yaw += clamp(wrap(want - st.yaw), -maxTurn, maxTurn);
