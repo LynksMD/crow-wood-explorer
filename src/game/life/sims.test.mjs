@@ -82,6 +82,20 @@ test('traffic: queues behind a stopped car without touching it, then moves off',
   assert.ok(back.speed > 3, 'moving again once the road is clear');
 });
 
+test('traffic: another player online standing in the lane doesn\'t hold it up for good, and isn\'t honked at', () => {
+  // (they can't see this game's traffic, so they'll never step aside: it goes round, or goes anyway)
+  const net = plus();
+  const sim = new TrafficSim(net, { rand: seeded(5) });
+  const lane = laneOf(net, 1, 5);
+  const car = sim.spawn(lane, 10, { speed: 10 });
+  const q = laneAt(lane, 35, 2);
+  const remote = [{ x: q.x, z: q.z, r: 0.45, kind: 'remote' }];
+  let maxWait = 0;
+  for (let i = 0; i < 30 * 20; i++) { sim.step(DT, { obstacles: remote }); maxWait = Math.max(maxWait, car.waited); }
+  assert.ok(car.s > 45 || car.lane !== lane, `got past (s ${car.s.toFixed(1)}, waited up to ${maxWait.toFixed(1)} s)`);
+  assert.ok(!sim.events.some((e) => e.type === 'honk' || e.type === 'shout'), 'no honking or shouting at them');
+});
+
 test('traffic: edges round a car parked at the kerb', () => {
   const net = plus();
   const sim = new TrafficSim(net, { rand: seeded(3) });

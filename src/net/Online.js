@@ -332,6 +332,20 @@ export class Online {
     return [...this.remotes.values()].filter((r) => r.here).map((r) => r.object.position);
   }
 
+  /**
+   * Everyone else out here with us, for the traffic and the crowd: where they are, how fast
+   * they're going, and whether they're driving (then their car is in Vehicles.live, solid).
+   */
+  people() {
+    const out = [];
+    for (const r of this.remotes.values()) {
+      if (!r.here) continue;
+      const p = r.object.position;
+      out.push({ x: p.x, z: p.z, vx: r.vel.x, vz: r.vel.z, driving: r.carId !== null });
+    }
+    return out;
+  }
+
   labels() {
     return [...this.remotes.values()].filter((r) => r.ready && !r.labelHidden && !this.games?.hidesLabel?.(r.id)).map((r) => r.label);
   }
