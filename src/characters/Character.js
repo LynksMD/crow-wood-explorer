@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadImage, standeeTexture, faceTexture, placeholderStandee, placeholderFace } from './textures.js';
 import { buildCartoon } from './cartoon.js';
+import { loadCharacterModel } from './model.js';
 
 /**
  * A character's visual. Two styles, chosen per character in characters.json:
@@ -13,10 +14,15 @@ import { buildCartoon } from './cartoon.js';
  *               (hair, glasses, skin, eyes, outfit), see cartoon.js. Dropping a photo
  *               on a cartoon character shows it as a "head" style instead.
  *
+ * On top of any style, "model": "<id>/model.glb" uses a rigged, animated model made in
+ * Blender (tools/blender/build_characters.py, see docs/characters.md). The style is then
+ * only the fallback for when the model can't be loaded.
+ *
  * Every character exposes the same API, so the player and NPCs don't care which style is used:
  *   character.object      THREE.Object3D to add to the scene
- *   character.update(dt, { speed, camera, moving })
+ *   character.update(dt, { speed, camera, facing, airborne?, vaulting?, pose?, vy? })   pose: 'Sit' | 'Hang' | … (models only)
  *   character.setPhoto(src)   swap the photo at runtime (used by drag-and-drop)
+ *   character.trigger(name)   one-off action ('Kick', 'Wave', 'Use')
  */
 export class Character {
   constructor(def) {
@@ -31,8 +37,24 @@ export class Character {
 
   static async create(def) {
     const c = new Character(def);
+    if (c.def.model) {
+      try {
+        c.model = await loadCharacterModel(c.def.model);
+      } catch (err) {
+        console.warn(`[characters] ${c.def.id}: couldn't load ${c.def.model}, using the "${c.def.style}" style instead.`, err);
+      }
+    }
     await c.setPhoto(c.def.photo);
     return c;
+  }
+
+  /**
+   * One-off animation over the walk cycle (Kick, Wave, Use). Models play the clip; the simple
+   * styles move an arm (Wave, Use) or the whole cut-out (a little hop), so every style shows it.
+   */
+  trigger(name) {
+    if (this.rig) return this.rig.trigger(name);
+    this.shot = { name, t: 0, dur: SHOT_TIME[name] || 0.6 };
   }
 
   addShadowBlob() {
@@ -59,8 +81,10 @@ export class Character {
   async setPhoto(src) {
     const img = await loadImage(src);
     this.visual.clear();
-    this.card = this.body = this.face = null;
-    if (this.def.style === 'cartoon' && !img) this.buildCartoon();
+    this.rig?.dispose();
+    this.card = this.body = this.face = this.rig = null;
+    if (this.model && !img) this.buildModel();
+    else if (this.def.style === 'cartoon' && !img) this.buildCartoon();
     else if (this.def.style === 'head' || this.def.style === 'cartoon') this.buildHead(img);
     else this.buildStandee(img);
   }
@@ -81,6 +105,11 @@ export class Character {
     const back = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: t.texture, alphaTest: 0.5, color: '#c8b89a', side: THREE.BackSide }));
     back.position.z = -0.015;
     this.visual.add(back);
+  }
+
+  buildModel() {
+    this.rig = this.model.instance(this.def.height);
+    this.visual.add(this.rig.object);
   }
 
   buildCartoon() {
@@ -138,9 +167,16 @@ export class Character {
 
   /**
    * @param {number} dt seconds
-   * @param {{speed:number, camera:THREE.Camera, facing:number, screenDirX?:number}} s
+   * @param {{speed:number, camera:THREE.Camera, facing:number, screenDirX?:number, airborne?:boolean, vaulting?:boolean, vy?:number}} s
+   *   vy: vertical speed (m/s) if known; models use it to tell a jump from a fall and to size the landing
    */
-  update(dt, { speed = 0, camera, facing = 0, screenDirX = 0 }) {
+  update(dt, { speed = 0, camera, facing = 0, screenDirX = 0, airborne = false, vaulting = false, pose = null, vy = null, rate = 1 }) {
+    if (this.rig) {
+      this.rig.object.rotation.y = facing;
+      this.rig.update(dt, { speed, facing, airborne, vaulting, pose, vy, rate });
+      this.phase = this.rig.footPhase; // +π per footfall, like the simple styles' walk cycle (footstep sounds use it)
+      return;
+    }
     const moving = speed > 0.2;
     this.phase += dt * (moving ? 2.2 + speed * 1.6 : 0);
     if (!moving) this.phase = THREE.MathUtils.damp(this.phase, Math.round(this.phase / Math.PI) * Math.PI, 8, dt);
@@ -157,6 +193,7 @@ export class Character {
         const target = screenDirX < 0 ? -1 : 1;
         this.visual.scale.x = THREE.MathUtils.damp(this.visual.scale.x, target, 14, dt);
       }
+      this.playShot(dt);
     } else if (this.body) {
       this.body.rotation.y = facing;
       const amp = Math.min(1, speed / 3) * 0.7;
@@ -165,12 +202,33 @@ export class Character {
       this.arms[0].rotation.x = -swing * amp * 0.8;
       this.arms[1].rotation.x = swing * amp * 0.8;
       this.body.position.y = Math.abs(swing) * 0.05 * Math.min(1, speed / 3);
+      this.playShot(dt);
       if (!this.face) return; // cartoon: the modelled head turns with the body
       this.face.rotation.y = toCam;
       this.face.position.y = this.body.position.y + (1.47 + 0.31) * (this.def.height / 1.75) + Math.sin(this.phase * 2) * 0.02;
     }
   }
+
+  /** A trigger()ed one-off on the simple styles: an arm wave / reach, or a cut-out's hop. */
+  playShot(dt) {
+    const sh = this.shot;
+    if (!sh) return;
+    sh.t += dt;
+    if (sh.t >= sh.dur) { this.shot = null; return; }
+    const e = Math.sin(Math.PI * sh.t / sh.dur); // 0 → 1 → 0
+    if (this.card) {
+      this.visual.position.y += 0.06 * e;
+      this.visual.rotation.z += (sh.name === 'Wave' ? Math.sin(sh.t * 14) * 0.08 : 0.06) * e;
+      return;
+    }
+    const arm = this.arms?.[1]; // right arm
+    if (!arm) return;
+    if (sh.name === 'Wave') { arm.rotation.z = 2.5 * e; arm.rotation.x = Math.sin(sh.t * 12) * 0.25 * e; }
+    else if (sh.name === 'Use') arm.rotation.x = 1.35 * e;
+    else if (sh.name === 'Kick') this.legs[1].rotation.x = 1.1 * e; // forwards
+  }
 }
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const SHOT_TIME = { Wave: 1.2, Use: 0.7, Kick: 0.5 };

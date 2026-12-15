@@ -1,0 +1,249 @@
+# Characters
+
+Everything about the people you can play as: the menus, the stats, and how a friend's photos become a playable, animated 3D character.
+
+## The quick version: adding a friend
+
+1. `npm run new-character -- sam "Sam" --height 1.78` scaffolds the files.
+2. Put their photos in `assets/characters/sam/refs/`. They stay on your machine: see [Reference photos are private](#reference-photos-are-private).
+3. Fill in `assets/characters/sam/model.json` (hair, clothes, colours) from the photos, as in [Turning photos into a spec](#turning-photos-into-a-spec).
+4. `npm run characters -- sam`, then `npm run check-character -- sam`.
+5. Add Sam to `public/characters/characters.json` with a `tagline`, a `bio`, `stats`, `"portrait": "sam/portrait.png"` and `"model": "sam/model.glb"`.
+6. `npm test` checks the entry: ids, stat ranges and budget, and that the files exist. Refresh the game: Sam is on the character screen.
+
+## Modes and the character screen
+
+The menu (`src/ui/Menu.js`) is a few steps, one at a time:
+
+| Step | What's on it | Where it goes |
+|---|---|---|
+| **Modes** | Resume (once you're playing), **Free Roam**, **Story Mode** (*Coming soon*), **Online** | a mode → the character screen |
+| **Characters** | a card per playable character (portrait, or a render of the model), a turning 3D preview (drag to spin), tagline, bio, stat bars | **Play as …**: Free Roam starts; Online goes on to the lobby form |
+| **Online** | name, create a lobby, or join with a code | into the lobby |
+
+- `C` or the **Change** button opens the character screen mid-game ("Change character" mode). Picking someone swaps your model and stats on the spot. Online, the other players see the change.
+- An invite link (`?room=CROW-XXXXX`) goes straight to the character screen with an "invited" note, then to the lobby form with the code filled in.
+- **Adding a mode:** add it to `MODES` in `src/ui/Menu.js`, add a `btn-<id>` button to `#step-modes` in `index.html`, and handle the new `mode` in `menu.onPick` in `src/main.js`. `available: false` shows it greyed out with its badge, as Story Mode is now.
+- The last character you picked is remembered in the browser (`localStorage` key `explorer.character`). The first time, `"player"` in `characters.json` is selected.
+
+## Stats
+
+Every character has five stats from 1 to 10, in `characters.json`:
+
+```json
+"stats": { "pace": 5, "stamina": 6, "hops": 5, "touch": 8, "power": 6 }
+```
+
+**6 is average** and plays exactly as the game did before stats existed. The five may add up to **30 or less** (`STAT_BUDGET`), so a 9 somewhere costs points elsewhere. `npm test` rejects a character over budget or out of range. Missing stats count as 6.
+
+| Stat | Changes | At 1 | At 6 | At 10 |
+|---|---|---|---|---|
+| **Pace** | walking and sprinting speed | ×0.83 | 4.2 / 8.5 m/s | ×1.14 |
+| **Stamina** | how long you can sprint from a full bar, and how long the bar takes to refill | 6 s / 11.5 s | 16 s / 9 s | 24 s / 7 s |
+| **Hops** | take-off speed (jump height goes with its square), and fence-climb time | ×0.8 / ×1.3 | ×1 | ×1.16 / ×0.76 |
+| **Touch** | Once Bounce: width of the *Perfect* timing band, how far returns stray from the aim; reach for kicking the ball | ×0.65 / ×1.35 / ×0.85 | ×1 | ×1.28 / ×0.72 / ×1.12 |
+| **Power** | how hard you kick the ball in free roam | ×0.7 | ×1 | ×1.24 |
+
+- **Sprinting** (`Shift`) drains stamina, and anything else refills it. The bar next to your name shows only while it isn't full. Run it to empty and you're *winded* (the bar turns orange): no sprinting until it's back to 30%.
+- All the numbers come from one function, `modifiers()` in `src/characters/stats.js`. The player gets them as `player.mods` when its character is set (`Player.setCharacter` → `setStats`), and `Football.js` reads `player.mods.timing`, `.accuracy`, `.reach` and `.kick`. Lano, the CPU opponent in Once Bounce, isn't affected by stats.
+- **Online:** each player's stats only change their own movement and kicks. The fastest possible character (Pace 10, 9.7 m/s) is inside the server's speed check (13 m/s), and a test keeps it that way.
+- **Adding a stat** (say *Driving* for the cars, or *Charm* for Story Mode):
+  1. Add it to `STATS` in `stats.js`, with a label and what it affects (shown on the character screen).
+  2. Return a multiplier for it from `modifiers()`, and use that multiplier wherever it applies.
+  3. Give every character a value, and decide whether `STAT_BUDGET` should go up (each new stat at average adds 6).
+
+## How the game plays the models
+
+`src/characters/model.js` loads a character's `model.glb` once and gives every player, NPC, online player and character-screen preview its own copy: own skeleton and animation mixer, with the meshes shared.
+- **States, every frame:** climbing a fence → `Climb`; a held pose → that clip; in the air → `Jump`; otherwise on foot. States cross-fade by weight over 0.18 s (0.1 s on touchdown), and every clip's weight adds up to 1, so the bind pose never shows through.
+- **On foot, `Idle`, `Walk` and `Run` play together**, weighted by speed:
+  - Idle → Walk over 0.15–0.9 m/s;
+  - Walk → Run from 30% to 75% of the way between the two reference speeds.
+
+  Walk and Run share one step phase, so the feet stay in step through the blend; the builder keys both from the same planted-foot timing.
+- **Footfalls:** `character.phase` grows by π per footfall, with a foot landing at every multiple of π (left foot at phase 0 of Walk and Run, right at 0.5). It only advances while on foot and moving. Footstep sounds use it, the same as the simple styles' walk cycle. The cycle rate follows the actual ground speed, so a Pace 10 character's legs keep up with the ground.
+- **Jumps and landings:**
+  - A jump plays `Jump` from the take-off.
+  - Walking off an edge skips straight to the air pose. A moment off the ground (a kerb, 0.1 s) doesn't show it at all.
+  - On touchdown the knees dip: `Crouch` is blended in for 0.36 s. The dip is deeper the harder the landing and softer at a run.
+  - Pass `vy` (vertical speed) to `character.update` for this. Without it, the fall is guessed from the time in the air.
+- **Lean, on top of the clips:**
+  - the body banks into turns, about half the lean a real runner needs, at most 15°;
+  - it leans forwards when speeding up and back when pulling up;
+  - the head looks into a turn and stays a little more level than the body.
+
+  All of it comes from how speed and facing change, so NPCs and online players get it too. Poses and climbing turn it off.
+- **One-off clips:** `character.trigger('Kick')` fades a clip in over whatever is playing (0.08 s) and back out over its last 0.2 s. The game triggers `Kick` for free-roam kicks and Once Bounce returns. `Wave` is there for later.
+- **Tests:** `src/characters/rig.test.mjs` runs all of this headless on the explorer's GLB (`npm test`).
+- **Held poses** (playground equipment, cars): `character.update(dt, { pose: 'Sit', rate })` holds a pose clip instead of the walk cycle. The poses are `Sit`, `Hang`, `Slide`, `Skate`, `Push`, `Pull`, `Jiggle`, `Crouch`, `Crawl` and `Climb`. Two poses map to other clips (`poseClip()` in model.js). `Climb` as a pose means going up a ladder, net or frame, so it plays the `Ladder` loop; the `Climb` clip itself is the 0.6 s fence vault, and holding it froze the model upright, gliding up the frame. `Hang` while moving along the monkey bars plays `Bars`. The moving cycles (`Ladder`, `Crawl`, `Bars`) run at `rate`: the game sets it from the climbing speed, and makes it negative to climb down or go back along the bars. A missing clip falls back to a near one (Ladder → Climb, Bars → Hang, Pull/Jiggle → Push, Hang → Climb, Slide → Sit, Crawl → Crouch, the rest → Idle).
+- **Interaction one-shots:** `character.trigger('Use')` reaches out and back (gates, shop doors, the counter), and `trigger('Wave')` plays when you talk to someone; they wave back. The simple styles do a version of these too (an arm on cartoon and photo-head bodies, a hop on a cut-out).
+- **Height:** the model is scaled to the `height` in `characters.json`, so it can differ from the spec's. Walk and Run reference speeds scale with it.
+- **If the GLB is missing or broken,** the console says so and the character falls back to its `style` (`standee`, `head` or `cartoon`). Keep a sensible `style` on every character with a model.
+- **The character screen** shows `portrait` if it's set and the file loads. Otherwise it renders a head-and-shoulders still from the character itself (`CharacterPreview.thumbnail`), so placeholders get a picture too.
+
+## Building the 3D model (Blender)
+
+Every playable character can have a rigged, animated, cartoon-style 3D model, built in Blender from a short spec. One command makes the model and the select-screen pictures.
+
+| File | What it is |
+|---|---|
+| `assets/characters/<id>/model.json` | The spec: height, build and look (committed) |
+| `assets/characters/<id>/refs/` | Reference photos. **Git-ignored. Never commit them** (see below). |
+| `public/characters/<id>/model.glb` | The model the game loads |
+| `public/characters/<id>/portrait.png` | 512×640, transparent background, head and shoulders, 3/4 view |
+| `public/characters/<id>/fullbody.png` | 512×1024, transparent background, full body, 3/4 view |
+
+### Adding a friend
+
+```sh
+npm run new-character -- sam "Sam" --height 1.78   # scaffolds the spec and folders, prints the characters.json entry
+# put photos in assets/characters/sam/refs/, then edit assets/characters/sam/model.json
+npm run characters -- sam                           # build model.glb + portrait.png + fullbody.png
+npm run check-character -- sam                      # verify the GLB against the game's contract
+```
+
+Then add the printed entry (`"model": "sam/model.glb", "portrait": "sam/portrait.png"`) to `public/characters/characters.json`. The scaffold never edits that file.
+
+Other ways to run it:
+- `npm run characters` builds every spec.
+- `npm run characters -- sam --no-renders` rebuilds only the GLB (a few seconds).
+- `npm run characters -- sam --contact /some/dir` also renders a contact sheet of animation frames, for checking the clips.
+- `--blend` also saves `assets/characters/sam/model.blend` (git-ignored), to open in Blender.
+
+The first render of a session takes a minute or more while EEVEE compiles its shaders; after that it's about 30–60 s per character.
+
+The builder exits non-zero and names the field when a spec is bad, e.g. `look.hair.style must be one of short, curly, ...`.
+
+### Reference photos are private
+
+This repository is **public**, and the reference photos are of real people. `assets/characters/*/refs/` is in `.gitignore`, so photos dropped there stay on your machine.
+- Don't move them anywhere else in the repo.
+- Don't put a real photo in `public/` (everything there is deployed).
+
+The spec's `notes` field is committed, so keep it to a description of what the model should look like ("short dark hair, round glasses, usually in a grey hoodie"). No surnames, addresses or anything else personal.
+
+### The spec
+
+```jsonc
+{
+  "id": "friend",              // = the folder name; lower-case letters, digits, - and _
+  "name": "Lano",              // display name
+  "height": 1.85,              // metres (1.0–2.3). The model's bounding box, hair included, is exactly this tall.
+  "build": "average",          // "slim" | "average" | "broad"
+  "headScale": 1.0,            // 0.8–1.3: bigger = more cartoony
+  "notes": "what the reference photos show (not used by the build)",
+  "look": {
+    "skin": "#efc6ab",         // colours are "#rrggbb"
+    "eyes": "#7590a0",         // iris
+    "brows": "#5a3a26",        // default: hair colour
+    "lips": "#b0645e",         // default: a darker shade of the skin
+    "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0 },
+        // style: short | curly | long | buzz | bald | ponytail | bun | quiff
+        // volume 0–2: how much it stands up (curly, short, quiff)
+    "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#..." }
+    "glasses": { "color": "#2c2c31", "shape": "square" },   // or null; shape: square | round
+    "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false }
+    "outfit": {
+      "top": "blazer",         // tshirt | hoodie | shirt | blazer | jacket
+      "shirt": "#a9cbee",      // t-shirt / shirt colour, and the shirt under a blazer or jacket
+      "jacket": "#1f2438",     // hoodie / blazer / jacket colour
+      "tie": "#7e1f2e",        // or null (shirt and blazer)
+      "badge": "#8a2432",      // or null: a crest on the left chest (blazer, jacket, hoodie)
+      "legs": "trousers",      // trousers | shorts
+      "trousers": "#2d2f33",   // trousers or shorts colour
+      "socks": "#f2f2f2",      // only seen with shorts
+      "footwear": "shoes",     // shoes | trainers | boots
+      "shoes": "#18181a",
+      "soles": "#f4f4f2"       // default: white for trainers, dark otherwise
+    }
+  }
+}
+```
+
+The two examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair) and `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge).
+
+### Turning photos into a spec
+
+Pick colours from the photos: skin in good light, hair (the mid-tone, not the highlights), the clothes they usually wear. Then:
+- **Height:** what they tell you. Most people are 1.6–1.9 m.
+- **Build:** slim, average or broad. It changes the width of the shoulders, chest and limbs.
+- **Hair:** pick the nearest style. `volume` pushes curls, quiffs and short hair up and out.
+
+The model is a cartoon, so aim for "you can tell who it is from across the park", not a likeness. Build it, look at `portrait.png`, adjust, and build again.
+
+### What's in the GLB (the contract with the game)
+
+- **Axes and size:** glTF binary, +Y up, feet on y = 0, **facing −Z**, real height in metres.
+  - The builder works in three.js coordinates and converts them for Blender (three.js (x, y, z) → Blender (x, −z, y)). The glTF exporter converts back, so the game sees the same numbers.
+  - The character's right hand side is +X.
+  - `npm run check-character` verifies the facing: the shoes stick out in front of the ankles, so it checks that the foot-skinned vertices average to z < 0.
+- **Mesh and skeleton:** one skinned mesh, one skin, up to 4 bone influences per vertex. Weights blend smoothly at the elbows, knees and spine.
+- **Bones:** `root` → `hips` → `spine` → `chest` → `neck` → `head`
+  - `chest` → `shoulder_L|R` → `upper_arm_L|R` → `forearm_L|R` → `hand_L|R`
+  - `hips` → `thigh_L|R` → `shin_L|R` → `foot_L|R`
+  - `_L` is the character's left (−X). The names have no dots, so three.js leaves them as they are.
+- **Materials:** three standard PBR materials, all colour from vertex colours (`COLOR_0`):
+  - `Body`, matte;
+  - `Gloss`: eyes, glasses frames, buttons, leather shoes;
+  - `Lens`: alpha-blended; only present when the character wears glasses.
+
+  No textures. That's 2–3 draw calls per character.
+- **Clips** (30 fps, in place, no root motion; every clip keys every bone):
+
+  | Clip | Kind | Length | Notes |
+  |---|---|---|---|
+  | `Idle` | loop | 3 s | breathing, weight shift, a glance round |
+  | `Walk` | loop | ~0.53 s | authored for **4.2 m/s**: the planted foot moves at exactly that speed |
+  | `Run` | loop | ~0.47 s | authored for **8.5 m/s** |
+  | `Jump` | one-shot | 0.4 s | take-off into an air pose; hold the last frame while airborne |
+  | `Climb` | one-shot | 0.6 s | hands on the rail, knees tucked through, landing. Height stays put: the game moves the body over the rail. |
+  | `Kick` | one-shot | 0.5 s | right foot; contact at about frame 8 (0.27 s) |
+  | `Wave` | one-shot | 1.2 s | right hand |
+  | `Use` | one-shot | 0.7 s | right hand reaches out at chest height and back (a gate, a door, a counter) |
+  | `Sit` | loop (hold) | 2 s | thighs forward, hands up at swing-chain height |
+  | `Hang` | loop (hold) | 2 s | arms straight up (monkey bars) |
+  | `Slide` | loop (hold) | 2 s | sitting, legs out, leaning back, arms out |
+  | `Skate` | loop (hold) | 2 s | side-on: the body faces +X (to the right of travel), left foot leading, knees bent, arms out |
+  | `Push` | loop (hold) | 2 s | arms straight forward, one foot back |
+  | `Crouch` | loop (hold) | 2 s | squat, feet planted |
+  | `Ladder` | loop (cycle) | 1 s | climbing a ladder/net facing it: one hand reaches while the opposite knee comes up, then the other side. About 0.7 m a loop; the game sets the rate (backwards to climb down). |
+  | `Bars` | loop (cycle) | 1 s | hand over hand along the monkey bars, the body swinging; hands at about the `Hang` grip |
+  | `Crawl` | loop (cycle) | 1 s | hands and knees, knees on y = 0, opposite hand and knee together (about 0.55 m a loop) |
+  | `Pull` | loop | 1 s | leaning back, both hands hauling (a driver out of a car) |
+  | `Jiggle` | loop | 0.53 s | right hand rattling a door handle, left hand on the roof |
+
+  Stride and cadence come from each character's leg length, so taller characters take slightly slower steps at the same speed. The Walk/Run cycle lengths change with height for the same reason.
+- **Metadata:** the root node (an empty named after the id) carries this in its glTF extras:
+
+  ```json
+  { "crow": { "kind": "character", "id": "friend", "name": "Lano", "height": 1.85, "forward": "-Z", "version": 1,
+              "clips": { "Walk": { "loop": true, "duration": 0.533, "speed": 4.2 }, "Run": { "...": "...", "speed": 8.5 }, "...": {} },
+              "poses": { "Sit": { "seat": 0.762 }, "Slide": { "seat": 0.743 }, "Hang": { "grip": 1.878 } } } }
+  ```
+
+  - `seat` is the height of the seat surface under the character in Sit/Slide.
+  - `grip` is the height of the hands (the bar) in Hang.
+  - Both are in metres from the root at the model's own height, so scale them with the model. To sit a character on a bench whose top is at y = b, put the root at b − seat; to hang from a bar at y = h, put it at h − grip.
+
+### How it's built
+
+`tools/blender/build_characters.py` is self-contained: no add-ons, no textures, no network.
+1. It builds the body from simple shapes, the same visual language as `src/characters/cartoon.js`:
+   - lathed torso, limbs and shoes;
+   - an egg-shaped head with eyes, brows, nose, smiling mouth and ears placed on its surface;
+   - hair shells that are thin at the hairline and fuller on top, plus curls, fringes and buns;
+   - clothing details as thin patches following the torso surface: lapels, tie, pocket, badge, zip.
+
+   Every vertex gets bone weights as it's made, and all of it becomes one mesh.
+2. It builds the skeleton and checks its rotation conventions with a quick pose test, failing loudly if Blender's bone axes ever change.
+3. It keys every clip, every frame:
+   - **Walk/Run:** planted-foot 2-bone IK, with toe roll and hip bob, sway and twist.
+   - **Other clips:** key poses with Catmull-Rom interpolation. The feet are put back on the ground where a pose needs it.
+4. It exports with `export_animation_mode='ACTIONS'`, so each Blender action becomes its own glTF animation.
+5. It renders the pictures with EEVEE.
+
+**Blender 5.x notes.**
+- Actions are layered (slots). Assigning a fresh action and calling `keyframe_insert` creates its slot, and `ACTIONS` export picks up every action, as long as each has `use_fake_user`.
+- `Material.use_nodes` is deprecated (a harmless warning).
+- The EEVEE engine id is `BLENDER_EEVEE`.
+- A Python exception in a `--python` script does not change Blender's exit code, so the builder ends with `os._exit(1)` itself on failure.

@@ -21,10 +21,11 @@ export class Npc {
     this.wait = 1 + Math.random() * 3;
     this.speed = 0;
     this.lineIndex = 0;
-    this.collider = world.collision.addDynamicCircle(free.x, free.z, 0.35);
+    this.collider = world.collision.addDynamicCircle(free.x, free.z, 0.35, { kind: 'npc' });
     this.name = character.def.name;
     this.controlled = false; // true while a mini-game moves this character (see Football)
     this.driveSpeed = 0;
+    this.pose = null; // riding pose while a mini-game or the playground kit has them (see characters/poses.js)
   }
 
   /** Back to the spot they hang about at. */
@@ -41,7 +42,7 @@ export class Npc {
       this.collider.x = pos.x;
       this.collider.z = pos.z;
       this.speed = THREE.MathUtils.damp(this.speed, this.driveSpeed, 10, dt);
-      this.character.update(dt, { speed: this.speed, camera, facing: this.facing });
+      this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
       return;
     }
     const nearPlayer = player.position.distanceTo(pos) < 3;
