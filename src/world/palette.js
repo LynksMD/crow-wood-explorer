@@ -21,6 +21,12 @@ export const AREA_COLORS = {
   plaza: '#c3bdb3',
 };
 
+/**
+ * Multiplier on the lit ground, its patches and the grass blades: real turf has an albedo of
+ * ~0.1–0.2 and is a little blue-green next to the painted map colours below.
+ */
+export const TURF_TINT = [0.8, 0.8, 0.9];
+
 /** Natural surface colours for the 3D ground (darker than the minimap's, like real turf / soil). */
 export const GROUND_COLORS = {
   base: '#6e8738',

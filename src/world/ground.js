@@ -1,6 +1,20 @@
 import * as THREE from 'three';
-import { GROUND_COLORS } from './palette.js';
+import { GROUND_COLORS, TURF_TINT } from './palette.js';
 import { patchWet, WET_KEY } from './wetSurface.js';
+
+/**
+ * Macro variation on turf, tens of metres across: drier, yellower patches and lusher, bluer
+ * hollows, so a big lawn isn't one flat colour from far away or from above. GLSL, shared by the
+ * ground shader and the grass blades (grass.js) so the two always agree. Input: world x, z.
+ */
+export const TURF_VARIATION = /* glsl */ `
+float turfH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float turfNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(turfH(i), turfH(i+vec2(1,0)), f.x), mix(turfH(i+vec2(0,1)), turfH(i+vec2(1,1)), f.x), f.y); }
+vec3 turfVariation(vec2 xz){
+  float m = turfNoise(xz * 0.031) * 0.62 + turfNoise(xz * 0.093 + 17.0) * 0.38;
+  return mix(vec3(0.9, 0.95, 0.97), vec3(1.07, 1.04, 0.9), smoothstep(0.28, 0.78, m));
+}`;
 
 /**
  * Ground surface. Two painted maps drive one shader:
@@ -61,7 +75,9 @@ function mowingStripes(ctx, a, { minX, minZ, s }) {
   const band = (a.kind === 'pitch' ? 5 : 1.6) * s;
   const R = r * s;
   for (let y = -R, k = 0; y < R; y += band, k++) {
-    ctx.fillStyle = k % 2 ? 'rgba(255,255,220,0.07)' : 'rgba(0,20,0,0.06)';
+    // faint: real stripes are sheen from bent blades, strongest on the pitches
+    const pitch = a.kind === 'pitch';
+    ctx.fillStyle = k % 2 ? `rgba(255,255,220,${pitch ? 0.04 : 0.03})` : `rgba(0,20,0,${pitch ? 0.035 : 0.025})`;
     ctx.fillRect(-R, y, 2 * R, band);
   }
   ctx.restore();
@@ -188,6 +204,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
     roughness: 0.95,
     metalness: 0,
   });
+  mat.color.setRGB(...TURF_TINT);
   const uniforms = {
     uMask: { value: maskTex },
     uGrass: { value: grass },
@@ -203,7 +220,14 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
     uMapMin: { value: new THREE.Vector2(mapMin.x, mapMin.z) },
     uShapes: { value: terrain ? terrain.uniformArray() : [] },
   };
-  const shaped = !!terrain?.shapes.length;
+  // Holes under mounds and dips (terrain patches fill them) are cut into the plane's geometry.
+  // They used to be a `discard` in the ground shader, and any discard switches off the Apple
+  // GPU's hidden-surface removal for that draw: the ground covers half the screen, so every
+  // ground pixel later hidden by grass, hedges or walls was shaded anyway. The shader path is
+  // kept only as a fallback for overlapping shapes, which a single shape with holes can't express.
+  const shapes = terrain?.shapes || [];
+  const overlap = shapes.some((a, i) => shapes.some((b, j) => j > i && Math.hypot(a.x - b.x, a.z - b.z) < a.radius + b.radius));
+  const shaped = shapes.length > 0 && overlap;
   const hasTex = !!(grass && forest && hard && mat.normalMap);
   mat.onBeforeCompile = (shader) => {
     if (!hasTex) return;
@@ -219,7 +243,8 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
         ${shaped ? 'uniform vec4 uShapes[8];' : ''}
         vec3 surfW;
         vec2 wuv;
-        float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }`,
+        float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+        ${TURF_VARIATION}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -242,7 +267,11 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
         vec3 tinted = base.rgb * (surfW.r * g / uGrassAvg + surfW.g * f / uForestAvg + surfW.b * h / uHardAvg);
         // keep some of the real photo colour for richness
         vec3 photo = (surfW.r * g + surfW.g * f + surfW.b * h) * (lum(base.rgb) / max(lum(surfW.r * uGrassAvg + surfW.g * uForestAvg + surfW.b * uHardAvg), 1e-3));
-        diffuseColor.rgb *= mix(tinted, photo, 0.3 - 0.18 * surfW.r);`,
+        diffuseColor.rgb *= mix(tinted, photo, 0.3 - 0.18 * surfW.r);
+        // Macro variation on turf, tens of metres across: drier, yellower patches and lusher,
+        // bluer hollows, so a big lawn isn't one flat colour from far away or from above.
+        // The grass blades use the same field (TURF_VARIATION in grass.js), so they match.
+        diffuseColor.rgb *= mix(vec3(1.0), turfVariation(uMapMin + vec2(vMapUv.x, 1.0 - vMapUv.y) * uMapSize), surfW.r);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -256,10 +285,30 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
       );
     patchWet(shader, 'ground', 'uMapMin + vec2(vMapUv.x, 1.0 - vMapUv.y) * uMapSize'); // rain (wetSurface.js)
   };
-  mat.customProgramCacheKey = () => `ground-v3-${shaped}-${WET_KEY}`;
+  mat.customProgramCacheKey = () => `ground-v4-${shaped}-${WET_KEY}`;
 
-  const geo = new THREE.PlaneGeometry(mapSize, mapSize, 1, 1);
-  geo.rotateX(-Math.PI / 2);
+  let geo;
+  if (shapes.length && !overlap) {
+    const plane = new THREE.Shape(), x0 = mapMin.x, y0 = mapMin.z, x1 = x0 + mapSize, y1 = y0 + mapSize;
+    plane.moveTo(x0, y0); plane.lineTo(x1, y0); plane.lineTo(x1, y1); plane.lineTo(x0, y1); plane.closePath();
+    for (const sh of shapes) {
+      // same edge as the old discard (radius − 0.12, so the patch overlaps it); the polygon's
+      // vertices sit just outside that circle so its chords don't cut into it
+      const n = Math.max(48, Math.ceil(sh.radius * 3)), r = (sh.radius - 0.12) / Math.cos(Math.PI / n);
+      const hole = new THREE.Path();
+      for (let k = 0; k < n; k++) { const a = (-k / n) * Math.PI * 2; (k ? hole.lineTo : hole.moveTo).call(hole, sh.x + Math.cos(a) * r, -sh.z + Math.sin(a) * r); }
+      hole.closePath();
+      plane.holes.push(hole);
+    }
+    geo = new THREE.ShapeGeometry(plane, 1);
+    // uvs as on the plane it replaces: (0,0)–(1,1) across the map, v up the shape's y (= −z)
+    const p = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - x0) / mapSize, (p.getY(i) - y0) / mapSize);
+    geo.rotateX(-Math.PI / 2);
+  } else {
+    geo = new THREE.PlaneGeometry(mapSize, mapSize, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+  }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = 'ground';
@@ -269,6 +318,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
   const pg = terrain?.patchGeometry(mapMin, mapSize);
   if (pg) {
     const pm = new THREE.MeshStandardMaterial({ map: colorTex, normalMap: mat.normalMap, normalScale: mat.normalScale, roughness: 0.95, metalness: 0 });
+    pm.color.setRGB(...TURF_TINT);
     pm.defines = { GROUND_PATCH: '' };
     pm.polygonOffset = true; pm.polygonOffsetFactor = -1; pm.polygonOffsetUnits = -2; // wins over the plane where they overlap
     pm.onBeforeCompile = mat.onBeforeCompile;
@@ -287,7 +337,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
   const outer = new THREE.ShapeGeometry(skirt, 24);
   outer.rotateX(-Math.PI / 2);
   outer.translate(0, -0.08, 0);
-  const surround = new THREE.Mesh(outer, new THREE.MeshStandardMaterial({ color: '#5a7a37', roughness: 1 }));
+  const surround = new THREE.Mesh(outer, new THREE.MeshStandardMaterial({ color: new THREE.Color('#5a7a37').multiply(new THREE.Color(...TURF_TINT)), roughness: 1 }));
   surround.receiveShadow = true;
   surround.name = 'surround';
 

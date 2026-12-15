@@ -274,7 +274,7 @@ export class FenceKit {
     const out = [];
     if (!this.panels.empty) {
       const mat = new THREE.MeshStandardMaterial({ map: fenceAtlas(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
-      mat.userData.a2c = true;
+      mat.userData.a2c = 'wire'; // fence panels and fine mesh (goal nets): see src/core/alphaCoverage.js
       const m = new THREE.Mesh(this.panels.build(), mat);
       m.name = 'fences';
       out.push(m);

@@ -23,12 +23,19 @@ const DETAIL_FACTOR = 130;
 // or two wide; walls, roofs, hedges and roads stay to the horizon.
 export const MERGED_DRAW_DISTANCE = { 'fence-posts': 220, 'barrier-trim': 220, 'building-trims': 320, 'play-equipment': 380 };
 
+// Tile size per mesh. Each tile is a draw call, and on ANGLE/Metal the per-draw cost, not the
+// triangles, set the frame's floor: at 128 m the seven road layers alone made ~285 of ~650 draws
+// at the park. Roads are flat and cheap to over-draw, so they get big tiles.
+const CELL_BY_NAME = [[/^(road-|garden-paths$)/, 384]];
+const cellFor = (name, cell) => CELL_BY_NAME.find(([re]) => re.test(name))?.[1] ?? cell;
+
 export function chunkWorld(group, { cell = 96, skip = new Set(['grass']) } = {}) {
   group.updateMatrixWorld(true);
   const chunks = [];
   for (const m of [...group.children]) {
     if (!m.isMesh || skip.has(m.name) || m.frustumCulled === false || Array.isArray(m.material) || m.geometry.groups.length > 1) continue;
-    const parts = m.isInstancedMesh ? splitInstanced(m, cell) : splitMerged(m, cell);
+    const c = cellFor(m.name, cell);
+    const parts = m.isInstancedMesh ? splitInstanced(m, c) : splitMerged(m, c);
     if (!parts) continue;
     if (!m.isInstancedMesh && MERGED_DRAW_DISTANCE[m.name]) for (const p of parts) p.userData.drawDistance = MERGED_DRAW_DISTANCE[m.name];
     const at = group.children.indexOf(m);
