@@ -7,43 +7,51 @@ import { pointInRing, pointInPolygon } from '../world/osm.js';
 import { isGrassPitch } from '../world/ground.js';
 import { lampLight } from '../world/props.js';
 import { buildLampGlow } from '../world/lampGlow.js';
-import { placeBushes, bushSpotTest, buildBushes } from '../world/bushes.js';
+import { placeBushes, placeFenceBushes, bushSpotTest, buildBushes } from '../world/bushes.js';
 import { applyPose, resetPose } from '../characters/poses.js';
 import { sfx } from './sfx.js';
 import { speak, hush } from './keeperVoice.js';
+import { HI_VIS, addHiVisBands } from '../characters/hiVis.js';
 import {
   CLOCK, NIGHT, WEEK, DAYS, sunAtClock, darknessAt, formatClock, formatWeek, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion,
-  sightBlocked, nearestNode, route, dayOf, keeperFor, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
+  sightBlocked, nearestNode, route, dayOf, keeperFor, SHIFT, parkShut, onShift, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
   pointAlong, vanSpeed,
 } from './dayNightRules.js';
 import { clockNow, parkClock, KEEPER_STATES } from '../../shared/protocol.js';
+import { Showdown } from './Showdown.js';
 
 /**
  * Day and night. The park's clock always runs, and it's the same for everyone: it's worked out
  * from real time (shared/protocol.js parkClock), an hour going by every 10 real minutes, so a day
  * every 4 real hours. The sun, sky and light follow the real sun over Widnes on a late-spring day
  * (sunset about 9 pm, dark by 10, light again about 5 am). Playing on your own, Z or the button
- * waits till dark (or, at night, till morning); online nobody can, so night comes for everyone at
- * once. Night is just something that happens in the park, not the point of the game: nothing on
+ * waits till dark (or, at night, till morning); online night comes for everyone at once, and for
+ * now anyone in a lobby can skip it to the morning for everyone (server/room.js onWait), not the day. Night is just something that happens in the park, not the point of the game: nothing on
  * screen counts down to it, and the night strip at the top only shows while you're in the park
  * after dark (or the keeper's onto you).
  *
  * As it gets dark the people in the park head home (each goes once you aren't looking; Lano goes
- * too). Once it's dark the park keeper's van pulls up by an entrance, and he walks the footpaths
- * to each park gate and locks it. Then he searches the park with a torch all night. If his torch
- * finds you he comes to look; if he gets a good look he chases you, and if he catches you he walks
- * you out of the park. Hide behind walls, hedges and tree trunks, keep out of the beam, and don't
- * sprint near him: he hears it. Be in the park when it's locked and still there, uncaught, when
- * he unlocks in the morning, and you've beaten him.
+ * too). At 8 pm the park keeper's van pulls up by an entrance, and he walks the footpaths
+ * to each park gate and locks it. Then he searches the park with a torch till 9:15. If his torch
+ * finds you he comes to look; if he gets a good look he chases you, and if he catches you it's a
+ * showdown (src/game/Showdown.js): fists and feet. Lose and you come round outside the park; win
+ * and he's out for the night: the gates open, for everyone, till he's back the next night. Hide
+ * behind walls, hedges and tree trunks, keep out of the beam, and don't sprint near him: he hears
+ * it. Be in the park when it's locked and still there, uncaught, when he goes home, and it's yours.
  *
  * At night the street lamps light up (src/world/lampGlow.js), owls call, and you hear the keeper's
  * footsteps and keys and what he says (out loud: keeperVoice.js). His van drives in along the roads
  * with its headlights on, and in the morning he walks back to it and drives away. Bushes round the
  * park's edge (src/world/bushes.js): the big ones you can push into and hide in.
  *
- * The clock counts through the week (shown as "Fri 21:05"; a week goes by every 28 real hours). On
- * Friday nights the keeper is Yusuf. Once he's locked the gates he goes to the football pitch, lays
- * out his prayer mat facing Mecca and says the night prayer (Isha) before he starts his rounds.
+ * The park keeps its hours (dayNightRules.js SHIFT), whatever the light: at 8 pm Yusuf, the park
+ * keeper, in his hi-vis, comes to lock a gate on every way into the park (the main park and the
+ * skate area, as far as the gate into The Bongs, whose woods stay open), clears it, and at 9:15
+ * goes home; the gates stay locked till 8 am, though you can climb over one (Space). Hide from
+ * him in the big bushes, the ones along the back-garden fences most of all, or in the hut by the
+ * skate ramp: he never looks in there. Once he's locked the gates he goes to the football pitch,
+ * lays out his prayer mat facing Mecca and says the night prayer (Isha) before he starts his rounds.
+ * The clock counts through the week (shown as "Fri 21:05"; a week goes by every 28 real hours).
  *
  * The rules (clock, sun, what the torch sees, suspicion, path finding, the week, the prayer, the
  * van's route) are in dayNightRules.js, tested by npm test. Inside a shop Interiors.js owns the light.
@@ -52,7 +60,9 @@ import { clockNow, parkClock, KEEPER_STATES } from '../../shared/protocol.js';
  * of day, even with a browser whose own clock is wrong. The keeper is run by the host's game, like the cage
  * ball: he hunts everyone in the lobby (bar anyone in a lobby game, e.g. cage football, till it's
  * over) and the host streams him (kp, 10 a second); the others
- * draw him from that. A catch is checked by the server and sent to whoever was caught (kc). If
+ * draw him from that. A catch is checked by the server and sent to whoever was caught (kc), whose
+ * game runs the showdown (sd: the host's holds him there meanwhile, 'fight'; won, everyone's game
+ * sends him home and opens the gates, and late joiners hear of it: welcome.down). If
  * the host leaves, the next host's game takes him over from where he was. What he says goes out
  * by number (l), and everyone near enough to him sees and hears it.
  *
@@ -71,15 +81,15 @@ export const KEEPER = {
     outfit: UNIFORM,
   },
 };
-/** Friday nights' keeper (dayNightRules.js keeperFor): an Arab man in the same uniform, who prays before his rounds. */
+/** The park keeper every night (dayNightRules.js keeperFor): Yusuf, a Muslim man in a hi-vis jacket, who prays before his rounds. */
 export const YUSUF = {
-  id: 'keeper-yusuf', name: 'Yusuf (park keeper)', style: 'cartoon', height: 1.78, color: '#2f4b33',
+  id: 'keeper-yusuf', name: 'Yusuf (park keeper)', style: 'cartoon', height: 1.78, color: HI_VIS,
   look: {
     skin: '#c08f68', eyes: '#3b2a20', brows: '#1e1a17',
     hair: { style: 'short', color: '#1e1a17' },
     beard: { color: '#211c19' },
     glasses: null,
-    outfit: UNIFORM,
+    outfit: { top: 'blazer', jacket: HI_VIS, shirt: '#2f4b33', trousers: '#24272c', shoes: '#141416' },
   },
 };
 const KEEPERS = [KEEPER, YUSUF];
@@ -109,8 +119,8 @@ const SAY = {
   heard: ['What was that?', 'Who\'s running about?'],
   chase: ['Oi! The park\'s shut!', 'Come here, you!'],
   lost: ['Must\'ve been a fox.', 'Hmph. Kids.', 'Where\'ve they gone?'],
-  caught: ['Right, out you go. The park\'s shut till morning.'],
-  morning: ['Morning! Gates are open.', 'Right, that\'s me done for the night.'],
+  caught: ['Right, you. The park\'s shut. Out, or I\'ll put you out.'],
+  morning: ['Right, park\'s clear. Gates stay locked till eight.', 'That\'s me done for the night.'],
 };
 /** Every line, numbered (online, the host sends the number: protocol.js kp.l). */
 const LINES = [];
@@ -128,11 +138,13 @@ const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const DRIVABLE = (r) => (r.kind === 'major' || r.kind === 'minor') && r.highway !== 'motorway' && !r.area;
 /** Keeper states where he's out of his van and on his feet (and his torch is on, bar praying). */
-const ON_FOOT = new Set(['walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave']);
+const ON_FOOT = new Set(['walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave', 'fight']);
 
 export class DayNight {
-  constructor({ scene, world, config, projection, player, camera, follow, hud, life, npcs = [], play, football, online, interiors, vehicles, atmosphere, profile, hideSeek }) {
-    Object.assign(this, { scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek });
+  constructor({ scene, world, config, projection, player, camera, follow, hud, life, npcs = [], play, football, online, interiors, vehicles, atmosphere, profile, hideSeek, brawl = null }) {
+    Object.assign(this, { scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek, brawl });
+    this.showdown = new Showdown(this); // caught by him: the two of you fight it out
+    this.keeperDown = false; // beaten in a showdown: he's gone for the night and the park's open
     this.phase = 'day'; // 'night' from the keeper's arrival to his unlocking in the morning
     this.dark = 0;
     this.wasInside = false;
@@ -156,6 +168,9 @@ export class DayNight {
     // the park: where people are sent home from, and where the keeper searches
     const areas = world.features.areas.filter((a) => a.tags?.leisure === 'park' && PARK_NAMES.has(a.name));
     this.parkRings = (areas.length ? areas : world.features.areas.filter((a) => a.name === config.name)).map((a) => a.rings[0]);
+    // the part he locks up and clears: the main park and the skate area, as far as the Bongs gate
+    // (The Bongs' woods beyond stay open all night)
+    this.locked = this.lockedArea(areas.find((a) => a.name === config.name)?.rings[0]);
     const all = this.parkRings.flat();
     const bounds = all.length ? {
       minX: Math.min(...all.map((p) => p[0])), maxX: Math.max(...all.map((p) => p[0])),
@@ -169,11 +184,18 @@ export class DayNight {
     this.parkNodes = [...this.net.nodes.values()].filter((n) => n.out.length && this.inPark(n.x, n.z));
 
     this.buildGates();
+    // the hut (the youth shelter by the skate ramp): he never looks in there, so you can wait him out
+    this.huts = (config.extras || []).filter((e) => e.type === 'shelter' && e.lat !== undefined).map((e) => {
+      const p = projection.toLocal(e.lat, e.lon);
+      return { x: p.x, z: p.z, r: (e.radius || 2.4) - 0.2 };
+    });
     this.buildVan();
     this.buildTorch();
     this.buildPrayerMat();
     // bushes round the park's edge, the same for everyone (src/world/bushes.js)
     const list = placeBushes(this.parkRings, bushSpotTest({ world, rings: this.parkRings, gates: this.gates }));
+    // and big ones along the back-garden fences round the part he locks: places to hide from him
+    if (this.locked) list.push(...placeFenceBushes(world.collision, this.locked, (x, z) => this.inPark(x, z), bushSpotTest({ world, rings: this.parkRings, gates: this.gates, gardens: true }), { taken: list }));
     this.bushes = buildBushes(list, { world, scene });
     this.lampGlow = buildLampGlow(world, scene);
     this.buildHud();
@@ -184,6 +206,7 @@ export class DayNight {
     this.keepers = await Promise.all(KEEPERS.map((def) => Character.create(def)));
     this.keepers.forEach((k, i) => {
       k.object.name = `night-keeper-${i}`;
+      if (KEEPERS[i] === YUSUF) addHiVisBands(k);
       this.group.add(k.object);
       // left at the van's stop, visible, so warmUp compiles their shaders now; hidden on the first update
       k.object.position.set(this.vanSpot.x + 2 + i, 0, this.vanSpot.z);
@@ -209,7 +232,15 @@ export class DayNight {
 
   get keeperName() { return KEEPERS[this.who || 0].name; }
 
+  /** In the hut by the skate ramp (he doesn't look in there). */
+  inHut(x, z) {
+    return this.huts.some((h) => Math.hypot(h.x - x, h.z - z) < h.r);
+  }
+
+  /** In the part of the park he locks up and clears (not The Bongs' woods beyond its gate). */
   inPark(x, z) {
+    const b = this.locked;
+    if (b && (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ)) return false;
     return this.parkRings.some((r) => pointInRing(x, z, r));
   }
 
@@ -226,15 +257,69 @@ export class DayNight {
   }
 
   /** A closed pair of gate leaves (with a padlock) in each park entrance; shown when it's locked. */
+  /**
+   * The box (within the park's outline) he locks: from the main park's outline (`ring`) out to the
+   * gate into The Bongs, a little north and south for its edges. null: all of the park.
+   */
+  lockedArea(ring) {
+    if (!ring) return null;
+    const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+    const box = { minX: Math.min(...xs) - 120, maxX: Math.max(...xs) + 25, minZ: Math.min(...zs) - 70, maxZ: Math.max(...zs) + 45 };
+    const inRings = (x, z) => this.parkRings.some((r) => pointInRing(x, z, r));
+    for (const e of this.config.extras || []) {
+      if (e.type !== 'park_gate' || e.lat === undefined) continue;
+      const p = this.projection.toLocal(e.lat, e.lon), rot = ((e.rotation || 0) * Math.PI) / 180;
+      const fx = Math.sin(rot) * 2.6, fz = Math.cos(rot) * 2.6;
+      // park on both sides: the gate between the park and The Bongs; the park he locks starts there
+      if (inRings(p.x + fx, p.z + fz) && inRings(p.x - fx, p.z - fz) && p.x < box.maxX) box.minX = Math.max(box.minX, p.x);
+    }
+    return box;
+  }
+
+  /** Where a path crosses the edge of the part he locks (each one gets a gate): [{ x, z, rot, half }]. */
+  entrances(known) {
+    const out = [], b = this.locked;
+    const cross = (a, b2, c, d) => {
+      const r = (b2[0] - a[0]) * (d[1] - c[1]) - (b2[1] - a[1]) * (d[0] - c[0]);
+      if (!r) return null;
+      const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / r, u = ((c[0] - a[0]) * (b2[1] - a[1]) - (c[1] - a[1]) * (b2[0] - a[0])) / r;
+      return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * (b2[0] - a[0]), a[1] + t * (b2[1] - a[1])] : null;
+    };
+    for (const road of this.world.features.roads) {
+      if (road.highway === 'trunk' || road.highway === 'motorway' || road.bridge || road.tunnel) continue;
+      const pts = road.points;
+      for (let i = 1; i < pts.length; i++) {
+        for (const ring of this.parkRings) for (let j = 0; j < ring.length; j++) {
+          const P = cross(pts[i - 1], pts[i], ring[j], ring[(j + 1) % ring.length]);
+          if (!P || (b && (P[0] < b.minX || P[0] > b.maxX || P[1] < b.minZ || P[1] > b.maxZ))) continue;
+          const dx = pts[i][0] - pts[i - 1][0], dz = pts[i][1] - pts[i - 1][1], L = Math.hypot(dx, dz) || 1;
+          // a way in: park on one side, not on the other
+          if (this.inPark(P[0] + (dx / L) * 3, P[1] + (dz / L) * 3) === this.inPark(P[0] - (dx / L) * 3, P[1] - (dz / L) * 3)) continue;
+          // (not the same way in as a gate on the map, a little along the path, or one already found)
+          if (known.some((q) => Math.hypot(q.x - P[0], q.z - P[1]) < 35) || out.some((q) => Math.hypot(q.x - P[0], q.z - P[1]) < 12)) continue;
+          out.push({ x: P[0], z: P[1], rot: Math.atan2(-dx, -dz), half: (road.width || 2.4) / 2 + 0.5 });
+        }
+      }
+    }
+    return out;
+  }
+
   buildGates() {
     this.gates = [];
     const col = this.world.collision;
     const mat = new THREE.MeshStandardMaterial({ color: GATE_GREEN, roughness: 0.55, metalness: 0.3 });
     const lockMat = new THREE.MeshStandardMaterial({ color: '#3a3b3d', roughness: 0.35, metalness: 0.7 });
+    // the park's gates (on the map), then one on every other way into the part he locks
+    const list = [];
     for (const e of this.config.extras || []) {
       if (e.type !== 'park_gate' || e.lat === undefined) continue;
       const p = this.projection.toLocal(e.lat, e.lon);
-      const rot = ((e.rotation || 0) * Math.PI) / 180, half = (e.width || 3.2) / 2;
+      list.push({ x: p.x, z: p.z, rot: ((e.rotation || 0) * Math.PI) / 180, half: (e.width || 3.2) / 2, built: true });
+    }
+    list.push(...this.entrances(list));
+    const postMat = new THREE.MeshStandardMaterial({ color: GATE_GREEN, roughness: 0.6, metalness: 0.25 });
+    for (const q of list) {
+      const p = { x: q.x, z: q.z }, rot = q.rot, half = q.half;
       const c = Math.cos(rot), s = Math.sin(rot);
       const at = (lx, lz) => [p.x + lx * c + lz * s, p.z - lx * s + lz * c];
       const parts = [];
@@ -254,8 +339,22 @@ export class DayNight {
       g.rotation.y = rot;
       for (const m of [leaves, lock]) { m.castShadow = true; m.receiveShadow = true; }
       this.group.add(g);
+      if (!q.built) {
+        // (no gate on the map here: its posts, there all day; the gates themselves only when locked)
+        const posts = new THREE.Group();
+        for (const side of [-1, 1]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.05, 0.12), postMat);
+          post.position.set(side * (half + 0.06), 1.02, 0);
+          post.castShadow = true;
+          posts.add(post);
+        }
+        posts.position.copy(g.position);
+        posts.rotation.y = rot;
+        this.group.add(posts);
+      }
       const [ax, az] = at(-half, 0), [bx, bz] = at(half, 0);
-      const seg = col.addSegment(ax, az, bx, bz, { h: 1.85, vault: false });
+      // (locked, you can still climb over: Space, like a fence)
+      const seg = col.addSegment(ax, az, bx, bz, { h: 1.85, vault: true });
       seg.off = true;
       // which side is the park: the keeper locks up from inside; you're put out on the other side
       const front = at(0, 2.6), back = at(0, -2.6);
@@ -475,21 +574,25 @@ export class DayNight {
     if (!this.running) { this.hud.toast('The clock is off (?clock=off).'); return; }
     if (this.hold) { this.hud.toast('Story Mode happens in the daytime.'); return; }
     if (this.online?.active) {
-      // online the clock is everyone's: nobody can skip it
-      this.hud.toast('Online, everyone shares the park\'s clock, so there\'s no skipping time.', 3500);
+      // online the clock is the lobby's: anyone can skip the night (for now), for everyone, but not the day
+      if (this.phase === 'night') {
+        // till just past 8 in the morning, when the gates open (server/room.js onWait checks it lands in the morning)
+        const m = (SHIFT.OPEN - this.minutes + 1440) % 1440 + 0.5;
+        if (this.online.sendWait?.(m)) this.hud.toast('Waiting till morning…', 1500);
+      } else this.hud.toast('Online, night comes for everyone at once: you can skip the night, not the day.', 3500);
       return;
     }
-    if (this.phase === 'night' || this.dark > 0.5) {
-      const m = minutesUntil(this.minutes, (k) => k <= CLOCK.OPEN_DARK);
-      if (m > 0) this.setTime(this.week + m);
-      this.waited = true; // (waiting doesn't count as hiding all night)
-      this.hud.toast(`You waited till morning. ${formatClock(this.minutes)}`);
+    if (this.phase === 'night') {
+      // till 8 in the morning, when the gates open
+      this.setTime(this.week + ((SHIFT.OPEN - this.minutes + 1440) % 1440));
+      this.waited = true; // (waiting doesn't count as hiding from him)
+      this.hud.toast(`You waited till morning. ${formatClock(this.minutes)}: the park gates are open.`);
       return;
     }
-    // to a little before the keeper comes, so you see the light go
-    const m = minutesUntil(this.minutes, (k) => k >= CLOCK.CLOSE_DARK);
-    if (m > 40) this.setTime(this.week + m - 35);
-    this.hud.toast(m > 40 ? `You waited till dusk. ${formatClock(this.minutes)}: the park keeper locks up when it's dark.` : 'It\'s nearly dark already.', 4500);
+    // to a few minutes before he comes to lock up at 8
+    const m = (SHIFT.LOCK - this.minutes + 1440) % 1440;
+    if (m > 10) this.setTime(this.week + m - 5);
+    this.hud.toast(m > 10 ? `You waited till ${formatClock(this.minutes)}. The park keeper locks up at 8.` : 'He\'s nearly here to lock up.', 4500);
   }
 
   /** Moves the clock to `m` minutes since Monday 00:00 (waiting, on your own: online it's everyone's). */
@@ -507,7 +610,14 @@ export class DayNight {
     this.lobby = { m, at: performance.now() };
     this.week = m;
     this.minutes = m % 1440;
-    if (darknessAt(sunAtClock(m % 1440).elevation) >= CLOCK.CLOSE_DARK) this.lateJoin = true; // (a night you joined halfway doesn't count)
+    if (parkShut(m % 1440)) this.lateJoin = true; // (a night you joined halfway doesn't count)
+  }
+
+  /** Someone in the lobby skipped the night (server `clock`): morning, for everyone in it. */
+  onSkipped(m, who) {
+    this.onLobbyClock(m);
+    this.waited = true; // (a skipped night doesn't count as hiding all night)
+    this.hud.toast(`${who} skipped the night. ${formatClock(this.minutes)}`, 3500);
   }
 
   /** Left the lobby: carry on from its time on your own (so a browser whose clock is off doesn't jump). */
@@ -521,15 +631,46 @@ export class DayNight {
     return !this.online?.active || this.online.hostId === this.online.myId;
   }
 
-  /** Dark enough: the park keeper comes to lock up. */
+  /** 8 pm: the park keeper comes to lock up (or, later than his shift, the gates are just locked). */
   nightfall() {
     this.phase = 'night';
     this.caughtTonight = false;
     this.waited = false;
     this.inAtLock = false;
+    this.shiftDone = false;
     this.sus = new Map();
     this.wasAuthority = this.authority;
+    if (this.keeperDown) { this.shiftDone = true; return; } // (someone beat him tonight: the park's open)
+    if (!onShift(this.minutes)) { this.shiftDone = true; this.lockAll(true); return; }
     if (this.wasAuthority) this.arrive(); // (otherwise he comes from the host's game: onKeeper)
+  }
+
+  /** 9:15: he's cleared the park and goes home; the gates stay locked. Still in there, never caught: it's yours. */
+  shiftOver() {
+    this.shiftDone = true;
+    const p = this.player.position;
+    const stayed = this.inAtLock && !this.caughtTonight && !this.waited && !this.lateJoin && this.inPark(p.x, p.z);
+    if (this.authority) this.leave();
+    if (!this.keeperDown) this.lockAll(true); // (any he hadn't got to)
+    if (stayed) {
+      this.hud.toast(`${this.keeperName.split(' ')[0]}'s gone home and never found you. The park's yours till 8 in the morning.`, 5000);
+      sfx.bonus?.();
+      this.profile?.add('nightsSurvived');
+    }
+  }
+
+  /** The clock went back into his shift (joined a lobby at 8 pm from later on your own): he comes after all. */
+  backOnShift() {
+    if (this.keeperDown) { this.shiftDone = true; return; }
+    this.shiftDone = false;
+    this.inAtLock = false;
+    this.caughtTonight = false;
+    this.lockAll(false);
+    if (this.authority) this.arrive(); // (otherwise the host's game has him)
+  }
+
+  lockAll(on) {
+    for (const g of this.gates) if (g.locked !== on) this.lockGate(g, on);
   }
 
   /** Morning: back to his van and away. */
@@ -555,22 +696,16 @@ export class DayNight {
     this.van.visible = true;
   }
 
-  /** Light enough: he unlocks the gates and goes. Still in the park, never caught: you beat him. */
+  /** 8 am: the gates open. */
   daybreak() {
     const p = this.player.position;
-    const beat = this.inAtLock && !this.caughtTonight && !this.waited && !this.lateJoin && this.inPark(p.x, p.z);
     this.phase = 'day';
     this.lateJoin = false;
-    // he unlocks the gates (keys and a padlock at each) and heads home
+    this.keeperDown = false; // (he's back tomorrow night)
+    this.showdown.cancel();
     for (const g of this.gates) if (g.locked) { this.lockGate(g, false); this.at(g.x, g.z, 30).padlock(); }
-    if (this.authority) this.leave();
-    if (beat) {
-      this.hud.toast('Morning. You stayed out all night and the park keeper never caught you.', 4500);
-      sfx.bonus?.();
-      this.profile?.add('nightsSurvived');
-    } else if (this.inAtLock || this.inPark(p.x, p.z)) {
-      this.hud.toast('Morning. The park keeper has unlocked the gates.');
-    }
+    if (this.authority && this.kp.state !== 'off') this.removeKeeper(); // (waited through his shift)
+    if (this.inPark(p.x, p.z)) this.hud.toast('8 o\'clock: the park gates are open again.');
   }
 
   lockGate(g, on) {
@@ -618,14 +753,24 @@ export class DayNight {
     this.minutes = this.week % 1440;
     this.sun = sunAtClock(this.minutes);
     this.dark = darknessAt(this.sun.elevation);
-    if (this.phase === 'day' && this.dark >= CLOCK.CLOSE_DARK) this.nightfall();
-    else if (this.phase === 'night' && this.dark <= CLOCK.OPEN_DARK) this.daybreak();
+    const shut = parkShut(this.minutes);
+    if (this.phase === 'day' && shut) this.nightfall();
+    else if (this.phase === 'night' && !shut) this.daybreak();
+    if (this.phase === 'night') {
+      const duty = onShift(this.minutes);
+      if (!duty && !this.shiftDone) this.shiftOver();
+      else if (duty && this.shiftDone) this.backOnShift();
+    }
     this.peopleCome();
     const auth = this.authority;
     if (auth && !this.wasAuthority) this.takeOver(); // (the host left: our game runs him now)
     else if (!auth && this.wasAuthority) { this.removeKeeper(); this.sus = new Map(); } // (joined a lobby: its keeper now)
     this.wasAuthority = auth;
-    if (!auth) this.followKeeper(dt);
+    if (this.showdown.active) {
+      // fighting him: the showdown moves him (online, in the caught player's game; the host's game holds him: 'fight')
+      this.showdown.update(dt);
+      if (auth) this.sendKeeper(dt);
+    } else if (!auth) this.followKeeper(dt);
     else if (this.kp.state !== 'off') { this.updateKeeper(dt); this.sendKeeper(dt); }
     this.updateBush(dt);
     this.nightSounds(dt);
@@ -662,7 +807,7 @@ export class DayNight {
    */
   peopleCome() {
     if (this.life) this.life.closed = this.phase === 'night' || this.dark >= 0.45;
-    const away = this.dark >= 0.75 || (this.phase === 'night' && this.dark > 0.3);
+    const away = this.phase === 'night' || this.dark >= 0.75; // (home when the park shuts at 8)
     if (away === !!this.lanoAway) return;
     if (away) {
       // hide and seek with Lano stops (he's off home), and so does him following you about
@@ -740,20 +885,24 @@ export class DayNight {
     const p = this.player.position;
     const show = !this.hold && ((night && this.inPark(p.x, p.z)) || this.chasingMe() || (this.suspicion || 0) > 0.05);
     if (show !== this.hudShown) { this.hudEl.classList.toggle('show', show); this.hudShown = show; }
-    // the wait button: on your own only (online there's no skipping time; Story Mode is in the day)
+    // the wait button: on your own, either way; online only at night (anyone can skip the night); not in Story Mode
     const icon = this.dark > 0.5 ? '☾' : '☀';
     if (this.$btn) {
-      const btn = this.online?.active || this.hold ? '' : icon === '☾' ? '☀ Wait till morning' : '☾ Wait till dark';
+      const btn = this.hold ? '' : night ? '☀ Wait till 8 am' : this.online?.active ? '' : '☾ Wait till 8 pm';
       if (btn !== this.shownBtn) { this.$btn.hidden = !btn; if (btn) this.$btn.textContent = btn; this.shownBtn = btn; }
     }
     if (!show) return;
     let what = '';
     if (night) {
-      what = st === 'van' || st === 'walk' || st === 'lock' ? `${who} is locking up`
+      what = this.keeperDown ? `${who}'s out for the night: the park's open`
+        : st === 'fight' ? (this.showdown.active ? `Showdown with ${who}!` : `${who}'s in a showdown`)
+        : st === 'van' || st === 'walk' || st === 'lock' ? `${who} is locking up`
         : st === 'chase' ? (this.chasingMe() ? 'He\'s seen you! Run!' : 'He\'s chasing someone')
           : st === 'investigate' ? 'He\'s coming to look…'
             : st === 'pray' ? `${who} is praying on the pitch`
-              : this.inBush ? 'Hidden in a bush' : 'The park\'s shut for the night';
+              : this.inBush ? 'Hidden in a bush'
+                : this.inHut(p.x, p.z) ? 'In the hut: he won\'t look in here'
+                  : this.shiftDone ? 'Locked in till 8 in the morning' : 'The park\'s shut for the night';
     } else if (st === 'leave' || st === 'away') what = `${who} is heading home`;
     const time = formatWeek(this.week);
     if (time !== this.shownTime) { this.$clock.textContent = time; this.shownTime = time; }
@@ -785,7 +934,7 @@ export class DayNight {
     this.keeper.object.visible = false;
     this.mat.visible = false;
     const p = this.player.position;
-    if (this.inPark(p.x, p.z)) this.hud.toast(`It's dark: the park keeper's on his way to lock up${this.who === 1 ? ' (Yusuf tonight)' : ''}.`, 4000);
+    if (this.inPark(p.x, p.z)) this.hud.toast(`8 o'clock: ${this.keeperName.split(' ')[0]}'s on his way to lock the park up.`, 4000);
   }
 
   /** He says something from `group` (SAY): everyone near enough sees and hears it (online too: kp.l). */
@@ -908,13 +1057,13 @@ export class DayNight {
     const kp = this.kp, bushes = this.bushes.hideable;
     // (anyone in a lobby game, e.g. cage football, is left alone till it's over: src/game/lobby)
     const g = this.lobbyGames?.g, inGame = (id) => !!g && g.phase !== 'over' && id != null && g.ids.includes(id);
-    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) || inGame(this.online?.myId) || hiddenInBush(bushes, me.x, me.z, kp.x, kp.z) });
+    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) || inGame(this.online?.myId) || this.inHut(me.x, me.z) || hiddenInBush(bushes, me.x, me.z, kp.x, kp.z) });
     if (this.online?.active) {
       for (const r of this.online.remotes.values()) {
         if (r.away || !r.ready) continue;
         const q = r.object.position;
         const spared = this.spared?.id === r.id && (kp.t || 0) < this.spared.until; // (just caught: on their way out)
-        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: spared || !!r.space || r.carId != null || !this.inPark(q.x, q.z) || inGame(r.id) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
+        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: spared || !!r.space || r.carId != null || !this.inPark(q.x, q.z) || inGame(r.id) || this.inHut(q.x, q.z) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
       }
     }
     return out;
@@ -982,6 +1131,18 @@ export class DayNight {
           this.patrol();
         }
       }
+    } else if (kp.state === 'fight') {
+      // a showdown in someone else's game (sd): he squares up to them where they are
+      const t = this.targets().find((q) => q.id === kp.target);
+      kp.speed = 0;
+      if (t) {
+        if (Math.hypot(t.x - kp.x, t.z - kp.z) > 2.2) this.moveToward(dt, t.x, t.z, NIGHT.WALK);
+        kp.facing += angleDiff(facingTo(kp.x, kp.z, t.x, t.z), kp.facing) * Math.min(1, dt * 6);
+      }
+      kp.torch = kp.facing;
+      if (!t || kp.t > (kp.fightUntil || 0)) { kp.state = 'look'; kp.wait = LOOK_TIME; } // (they left, or it never ended)
+      this.placeKeeper(dt);
+      return;
     } else if (kp.state === 'look') {
       kp.speed = 0;
       kp.torch = kp.facing + Math.sin(kp.t * 1.1) * 1.1;
@@ -1101,7 +1262,7 @@ export class DayNight {
   /** Not the host: draw him where the host's game says, easing between its updates. */
   followKeeper(dt) {
     const m = this.netK, kp = this.kp;
-    if (!m || performance.now() - m.at > 4000 || m.s === 0) {
+    if (!m || performance.now() - m.at > 4000 || m.s === 0 || this.keeperDown) {
       if (kp.state !== 'off') this.removeKeeper();
       this.suspicion = 0;
       if (m) this.heardSeq = m.l?.[0];
@@ -1170,11 +1331,12 @@ export class DayNight {
   takeOver() {
     const m = this.netK, kp = this.kp;
     this.sus = new Map();
+    if (this.keeperDown) { if (kp.state !== 'off') this.removeKeeper(); return; }
     const st = m && performance.now() - m.at < 4000 ? KEEPER_STATES[m.s] : 'off';
     this.setKeeper(keeperFor(this.week));
     if (st === 'off' || st === 'away') { // (gone, or going: nothing to carry on with)
       if (kp.state !== 'off') this.removeKeeper();
-      if (this.phase === 'night' && st === 'off') this.arrive();
+      if (this.phase === 'night' && st === 'off' && onShift(this.minutes)) this.arrive();
       return;
     }
     if (st === 'van') { this.arrive(); return; }
@@ -1266,14 +1428,57 @@ export class DayNight {
     if (kp.steps % (run ? 3 : 5) === 0) s.keys(run ? 0.5 : 0.25); // (a bunch on his belt)
   }
 
+  /** He's caught you: a showdown (or, with no fighting, he walks you out). */
   caught() {
-    const p = this.player.position;
+    if (this.showdown.active) return;
     this.caughtAt = performance.now();
     if (this.authority) this.say('caught');
     else this.hear(LINE_IDS.caught[0], true); // (said to us: the host's game sends it to everyone else)
+    this.caughtTonight = true;
+    this.suspicion = 0;
+    this.inBush = null;
+    if (this.brawl && !this.hold) { this.showdown.start(); return; }
     this.hud.toast('The park keeper walked you out of the park. It\'s open again in the morning.', 4500);
     sfx.pointLost();
-    this.caughtTonight = true;
+    this.walkOut();
+  }
+
+  /**
+   * He's beaten (a showdown: yours, mine = true, or, online, someone else's: by = their name): he's
+   * out for the night, and the gates open, for everyone, till he's back tomorrow night.
+   */
+  beatKeeper(mine = false, by = null) {
+    if (this.keeperDown) return;
+    this.keeperDown = true;
+    if (this.phase === 'night') this.shiftDone = true;
+    for (const g of this.gates) if (g.locked) { this.lockGate(g, false); this.at(g.x, g.z, 30).padlock(); }
+    if (this.kp.state !== 'off') this.removeKeeper(); // (the host's game tells the lobby he's gone)
+    this.suspicion = 0;
+    if (mine) this.profile?.add('keeperBeaten');
+    else if (by) this.hud.toast(`${by} knocked ${this.keeperName.split(' ')[0]} out! He's gone home: the park's open tonight.`, 5000);
+  }
+
+  /** Online, a showdown in someone's game (the server's sd: { a, id, won }). */
+  onShowdown(m) {
+    const kp = this.kp, name = this.online?.remotes.get(m.id)?.name || 'Someone';
+    if (m.a === 'start') {
+      // the host's game holds him there, squaring up to them, till it's over
+      if (this.authority && kp.state !== 'off' && !this.keeperDown) { kp.state = 'fight'; kp.target = m.id; kp.fightUntil = (kp.t || 0) + 150; }
+    } else if (m.a === 'end') {
+      if (m.won) this.beatKeeper(false, name);
+      else if (this.authority && kp.state === 'fight' && kp.target === m.id) {
+        kp.state = 'look';
+        kp.wait = LOOK_TIME * 2;
+        this.sus.set(m.id, 0);
+        this.spared = { id: m.id, until: (kp.t || 0) + 4 }; // (their game puts them outside the park)
+      }
+    }
+  }
+
+  /** Out through the nearest gate that leads out of the park (lost the showdown); he stays inside. */
+  walkOut(text = null) {
+    const p = this.player.position;
+    if (text) this.hud.toast(text, 5000);
     // out through the nearest gate that leads out of the park
     const exits = this.gates.filter((q) => q.exit);
     let g = exits[0] || this.gates[0];

@@ -11,6 +11,10 @@ import { makeHedgeTexture } from './vegetation.js';
  * (metal or otherwise: the garden fences, the park railings), on a path, or on a pitch or
  * playground; they line the open edges and the hedges and walls instead.
  *
+ * Along the back-garden fences where the houses' gardens back onto the park the keeper locks,
+ * a row of big bushes (placeFenceBushes): the gardens don't just look out over the park, and
+ * they're the best places to hide from him.
+ *
  * Placed from the map with a fixed seed, so every player (and everyone in a lobby) gets the same
  * bushes in the same places.
  */
@@ -26,6 +30,44 @@ export const BUSH = {
   HIDEOUT_CLEAR: 2.6, // m kept clear round a hide-and-seek spot (its opening too)
 };
 const FENCES = new Set(['railing', 'mesh', 'lap', 'concrete', 'picket', 'wallrail', 'fence', 'gate', null, undefined]);
+/** The back-garden fences (src/world/gardens.js): bushes grow right up against these along the park. */
+export const GARDEN_FENCES = new Set(['lap', 'concrete', 'picket']);
+export const FENCE_BUSH = { SPACING: [3.5, 7], R: [1.3, 1.85], GAP: 0.25 };
+
+/**
+ * Big bushes along the back-garden fences next to the park: for every garden fence (collision
+ * segment of a GARDEN_FENCES kind) with `inArea` on one side, bushes on that side, just off the
+ * fence. Most are big enough to hide in. ok(x, z, r) as for placeBushes; `taken`: bushes already
+ * placed (kept clear of). Returns the same shape as placeBushes.
+ */
+export function placeFenceBushes(collision, area, inArea, ok, { seed = 0xfe2ce, taken = [], o = FENCE_BUSH } = {}) {
+  const rnd = mulberry32(seed), out = [];
+  const between = (a, b) => a + (b - a) * rnd();
+  const all = () => [...taken, ...out];
+  const segs = [];
+  const cx = (area.minX + area.maxX) / 2, cz = (area.minZ + area.maxZ) / 2;
+  collision.eachSegment(cx, cz, Math.max(area.maxX - area.minX, area.maxZ - area.minZ) / 2 + 10, (s) => { if (GARDEN_FENCES.has(s.kind)) segs.push(s); });
+  // (a fixed order: the same bushes for everyone)
+  segs.sort((a, b) => a.ax - b.ax || a.az - b.az || a.bx - b.bx || a.bz - b.bz);
+  for (const s of segs) {
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    if (len < 1.5) continue;
+    const tx = (s.bx - s.ax) / len, tz = (s.bz - s.az) / len;
+    for (let t = between(...o.SPACING) / 2; t < len; t += between(...o.SPACING)) {
+      const px = s.ax + tx * t, pz = s.az + tz * t;
+      const r = between(...o.R);
+      for (const side of [1, -1]) {
+        const x = px + tz * side * (r + o.GAP), z = pz - tx * side * (r + o.GAP);
+        if (!inArea(x, z) || !inArea(px + tz * side * 0.5, pz - tx * side * 0.5)) continue;
+        if (!all().every((b) => Math.hypot(b.x - x, b.z - z) > (b.r + r) * 0.92) || !ok(x, z, r)) continue;
+        const h = between(1.5, 2.3);
+        out.push({ x, z, r, h, hide: rnd() < 0.85, variant: Math.floor(rnd() * 3), rot: rnd() * Math.PI * 2 });
+        break;
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * Bushes along each ring (the park's outline), set in from its edge. ok(x, z, r) says whether a
@@ -80,7 +122,7 @@ export function placeBushes(rings, ok, { seed = 0xb05e5, o = BUSH } = {}) {
  * of paths and roads, of pitches, courts and playgrounds, of gates, of hide and seek's spots, and of fences and railings
  * (it would hide them, or block a way over). Hedges and walls are fine to plant against.
  */
-export function bushSpotTest({ world, rings, gates = [] }) {
+export function bushSpotTest({ world, rings, gates = [], gardens = false }) {
   const col = world.collision;
   const keepOff = world.features.areas.filter((a) => ['pitch', 'playground', 'parking', 'water', 'plaza'].includes(a.kind));
   const gatePoints = [...gates.map((g) => [g.x, g.z]), ...(world.gates?.gates || []).map((g) => g.mid)];
@@ -107,7 +149,8 @@ export function bushSpotTest({ world, rings, gates = [] }) {
       const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1e-9;
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
       const d = Math.hypot(s.ax + dx * t - x, s.az + dz * t - z);
-      const clear = FENCES.has(s.kind) ? r + BUSH.FENCE_CLEAR : r + 0.2; // (a hedge or a wall: right up to it)
+      // (a hedge or a wall: right up to it; a garden fence too, for the bushes along the gardens)
+      const clear = gardens && GARDEN_FENCES.has(s.kind) ? r + 0.1 : FENCES.has(s.kind) ? r + BUSH.FENCE_CLEAR : r + 0.2;
       if (d < clear) fenced = true;
     });
     if (fenced) return false;

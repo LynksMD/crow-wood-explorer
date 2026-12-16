@@ -20,11 +20,15 @@
  *                                                     v [x,z,r] his van while it's out, c the id he's chasing, u [[id, suspicion 0…1]…],
  *                                                     l [n, line]: the last thing he said (KEEPER_LINES index; n counts up), w seconds into his prayers
  *   kc     { id }                                    host only: the keeper caught player id (they must be near him)
+ *   sd     { a:'start' } | { a:'end', won }          my showdown with the keeper (src/game/Showdown.js): just caught (kc), or the host's own
+ *   wait   { m }                                     anyone, at night: skip it, moving this lobby's park clock on m minutes to the morning (WAIT_LIMITS)
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
  * server → client
  *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null }
- *   kp { … } (the keeper, from the host) · kc {} (the keeper caught you)
+ *   kp { … } (the keeper, from the host) · kc {} (the keeper caught you) · sd { a, id, won? } (player id's showdown with him; won: he's out for the night)
+ *   (welcome.down: someone beat the keeper tonight, so the park's open)
+ *   clock { clock, id }   player id skipped the night: the lobby's park clock is now `clock` (minutes since Monday 00:00)
  *   full { max } · nolobby {} · bad { why }
  *   join { player } · leave { id } · away { id } · back { id } · host { id }
  *   pl { id, p, f, s, m, v?, tp?, in? } (in: the building they're inside) · fix { p } · car { i, p, r, u?, k? } · carx { i } (someone else is driving car i) · kick { id, v, p } | { id, reset:1 } · ball { p, v } · say { id, text } · ch { id, character } · gate { i, open } · play { id, s }
@@ -57,6 +61,12 @@ const EPOCH_DAY = 3; // 1 Jan 1970 was a Thursday (Monday = 0)
 export function parkClock(ms) {
   return ((((ms / 60000) * CLOCK_SPEED + EPOCH_DAY * 1440) % WEEK) + WEEK) % WEEK;
 }
+/**
+ * Skipping the night online (`wait`, for now anyone in a lobby can): it moves that lobby's clock on, at
+ * most `max` minutes, to land in the morning (between `from` and `to`, minutes into the day), and
+ * not more than once every `every` ms per lobby, so two people pressing Z don't skip two nights.
+ */
+export const WAIT_LIMITS = { max: 16 * 60, from: 3 * 60, to: 11 * 60, every: 10000 };
 /** Minutes since Monday 00:00 on a clock that read `m` at time `at` (ms), now (ms). */
 export function clockNow({ m, at }, now) {
   return ((m + ((now - at) / 1000) * CLOCK_SPEED / 60) % WEEK + WEEK) % WEEK;
@@ -65,7 +75,13 @@ export function clockNow({ m, at }, now) {
  * What the park keeper is doing (kp.s): van = driving in, pray = at his prayers on the pitch,
  * leave = walking back to his van in the morning, away = driving off.
  */
-export const KEEPER_STATES = ['off', 'van', 'walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave', 'away'];
+export const KEEPER_STATES = ['off', 'van', 'walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave', 'away', 'fight'];
+/** The park's hours on its clock (minutes after midnight): the gates are locked from SHUT till OPEN. */
+export const PARK_HOURS = { SHUT: 20 * 60, OPEN: 8 * 60 };
+/** Which night it is on the park clock (one number for each, 8 am to 8 am), and whether the gates are locked. */
+export const nightOf = (m) => Math.floor(((((m - PARK_HOURS.OPEN) % WEEK) + WEEK) % WEEK) / 1440);
+export const parkShutAt = (m) => { const d = ((m % 1440) + 1440) % 1440; return d >= PARK_HOURS.SHUT || d < PARK_HOURS.OPEN; };
+export const FIGHT_MIN_MS = 4000; // a showdown can't be won quicker than this (he takes a dozen hits)
 export const KEEPER_LINES_MAX = 64; // his lines (src/game/DayNight.js SAY) are sent by number
 export const KEEPER_REACH = 6; // metres: a catch counts this close to where the host last said he was (lag slack)
 export const ROOM_EXIT_RANGE = 30;

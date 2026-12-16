@@ -7,7 +7,7 @@
  * Math.atan2(-dx, -dz) is the facing that looks along (dx, dz).
  */
 
-import { CLOCK_SPEED, CLOCK_START, WEEK } from '../../shared/protocol.js';
+import { CLOCK_SPEED, CLOCK_START, WEEK, PARK_HOURS } from '../../shared/protocol.js';
 
 export { WEEK };
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -203,7 +203,18 @@ export const weekStart = (date, minutes) => ((date.getDay() + 6) % 7) * 1440 + m
  * week. Everyone in a lobby shares the clock, so everyone gets the same keeper.
  */
 export const KEEPER_FRIDAY = 4;
-export const keeperFor = (week) => (eveningOf(week) === KEEPER_FRIDAY ? 1 : 0);
+export const keeperFor = () => 1; // Yusuf, every night (KEEPER_FRIDAY: once just his shift)
+
+/**
+ * The park keeper's shift (minutes after midnight): he locks every gate at 8 pm, clears the park,
+ * and goes home at 9:15; the gates stay locked till 8 in the morning. (Not the light: the sky and
+ * the lamps follow the sun, but the park keeps its hours.)
+ */
+export const SHIFT = { LOCK: PARK_HOURS.SHUT, LEAVE: 21 * 60 + 15, OPEN: PARK_HOURS.OPEN };
+/** The park's gates are locked (8 pm till 8 am). */
+export const parkShut = (m) => m >= SHIFT.LOCK || m < SHIFT.OPEN;
+/** He's at the park (8 pm till 9:15). */
+export const onShift = (m) => m >= SHIFT.LOCK && m < SHIFT.LEAVE;
 
 /* ------------------------------------------------------------------ prayer */
 
@@ -351,3 +362,33 @@ export function route(a, b) {
   }
   return pts;
 }
+
+/**
+ * Caught by the park keeper: a showdown, the two of you, fists and feet (src/game/Showdown.js; your
+ * kicks and punches are src/game/Brawl.js). He's tougher than you and blocks some of what comes at
+ * him from in front, so stand and trade with him and you lose: step back out of his swings (he
+ * winds up first, TELL) and hit him while he's off balance.
+ */
+export const SHOWDOWN = {
+  ME: 100, // your health
+  HIM: 200, // his
+  HIT: { punch: 8, kick: 14 }, // what yours do to him
+  HURT: { punch: 15, kick: 22 }, // what his do to you
+  BLOCKED: 2, // a blocked hit still stings
+  BLOCK: 0.5, // chance he blocks a hit from in front, when he isn't swinging or rocked
+  TELL: 0.38, // s he winds up before a swing (on top of the strike's own windup)
+  GAP: [0.5, 1.1], // s between his swings
+  REACH: 1.45, // m: his swings land on you this close…
+  CONE: 0.8, // …and this far either side of where he's facing (radians)
+  STEP: 3.2, // m/s: he closes in on you
+  RING: 7, // m: you can't get further than this from where it started
+  STUN: 0.7, // s he's rocked after a hit that would floor someone
+  STEADY: 2.2, // s after that before he can be rocked again (so you can't just keep him reeling)
+  INTRO: 2.6, // s of cutscene before it starts (his close-up, then the camera round behind you, then FIGHT!)
+};
+
+/** Does his swing land on you: d metres away, `off` radians off where he's facing? */
+export const swingLands = (d, off, S = SHOWDOWN) => d <= S.REACH && Math.abs(off) <= S.CONE;
+
+/** What your hit does to him: blocked (a little) or the full hit. */
+export const hitOnHim = (kind, blocked, S = SHOWDOWN) => (blocked ? S.BLOCKED : S.HIT[kind] || 0);

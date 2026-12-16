@@ -1,11 +1,12 @@
 // Day and night online (src/game/DayNight.js, server/room.js welcome.clock / kp / kc): two separate headless
 // Chromes in one lobby against a real lobby server, with the park clock on.
-//   PARK_CLOCK_AT=22:20 npm run server   (the park clock is everyone's, from real time: this starts the
+//   PARK_CLOCK_AT=20:00 npm run server   (the park clock is everyone's, from real time: this starts the
 //   node onlinenight.mjs [url]            dev server's at night)   url e.g. http://localhost:5199/ (vite preview)
-// Covers: both get the server's park clock, whatever their own (?time) → nobody can wait (Z) online, not
-// even the host → it's dark, so the host's keeper comes and shows on B (van, then him on
+// Covers: both get the server's park clock, whatever their own (?time) → both get the Wait till morning
+// button → it's dark, so the host's keeper comes and shows on B (van, then him on
 // foot near where A's game has him, the gates as he locks them) → B in his torch: A's game chases B, the
-// server passes the catch on, and B is walked out of the park → in a game of cage football at night the keeper leaves them alone → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
+// server passes the catch on: a showdown in B's game (A's keeper squares up to B), B loses and comes round outside
+// the park → in a game of cage football at night the keeper leaves them alone → B beats him in a showdown: he's gone for everyone and the gates open on both → B (not the host) skips the night with Z, and it's morning on both screens → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] || 'http://localhost:5199/');
@@ -76,19 +77,12 @@ try {
 
   const clocks = async () => [await A.ev(() => window.game.night.week), await B.ev(() => window.game.night.week)];
   const [ca, cb] = await clocks();
-  const tod = ca % 1440; // (the server's night: 22:00 to 04:00, not A's 21:40 or B's 08:00)
-  check("one park clock: both get the server's time, not their own", Math.abs(ca - cb) < 1 && (tod >= 22 * 60 || tod < 4 * 60), `A ${ca.toFixed(1)} B ${cb.toFixed(1)} (run the server with PARK_CLOCK_AT=22:20)`);
+  const tod = ca % 1440; // (the server's: in Yusuf's shift, 20:00 to 21:15, not A's 21:40 or B's 08:00)
+  check("one park clock: both get the server's time, not their own", Math.abs(ca - cb) < 1 && (tod >= 20 * 60 && tod < 21 * 60 + 15), `A ${ca.toFixed(1)} B ${cb.toFixed(1)} (run the server with PARK_CLOCK_AT=20:00)`);
 
-  // nobody can make time pass online, not even the host
-  const waits = {};
-  for (const P of [B, A]) {
-    const before = await P.ev(() => window.game.night.week);
-    await P.ev(() => window.game.input.press('KeyZ'));
-    await sleep(400);
-    waits[P.tag] = { toast: await toast(P), moved: +((await P.ev(() => window.game.night.week)) - before).toFixed(2) };
-  }
-  waits.button = { A: await A.ev(() => !document.getElementById('btn-night').getClientRects().length), B: await B.ev(() => !document.getElementById('btn-night').getClientRects().length) };
-  check('Z is refused online, for the host too, and the wait button is hidden', [waits.A, waits.B].every((w) => /no skipping time/i.test(w.toast) && Math.abs(w.moved) < 2) && waits.button.A && waits.button.B, JSON.stringify(waits));
+  // at night online the wait button offers the morning (anyone can skip the night: tested at the end)
+  const waits = { A: await A.ev(() => document.getElementById('btn-night').textContent), B: await B.ev(() => document.getElementById('btn-night').textContent) };
+  check('online at night, everyone gets the Wait till 8 am button', /8 am|morning/i.test(waits.A) && /8 am|morning/i.test(waits.B), JSON.stringify(waits));
   const [ca3, cb3] = await clocks();
   check('the clocks still agree', Math.abs(ca3 - cb3) < 1, `A ${ca3.toFixed(1)} B ${cb3.toFixed(1)}`);
 
@@ -129,7 +123,7 @@ try {
   check('gates he locks are locked on B too', gatesB, JSON.stringify(gi));
 
   // B in his torch, in the park: A's game chases and catches B; the server passes it on; B is walked out
-  const spot = await A.ev(() => {
+  const torchSpot = () => A.ev(() => {
     const g = window.game, n = g.night, kp = n.kp;
     // (somewhere in the middle of the park, looking along a path)
     const mid = n.parkNodes[Math.floor(n.parkNodes.length / 2)], nb = mid.out[0]?.to || mid.out[0];
@@ -144,12 +138,22 @@ try {
     const f = g.world.collision.findFreeSpot(kp.x + fx * 4, kp.z + fz * 4, 0.4);
     return [f.x, f.z, n.inPark(f.x, f.z)];
   });
+  const spot = await torchSpot();
   await A.ev(() => { const o = window.game.online, send = o.send.bind(o); window.__kc = 0; o.send = (m) => { if (m?.t === 'kc') window.__kc++; return send(m); }; });
   await sleep(3500); // (the server allows one map travel per 3 s)
   await B.ev(([x, z]) => { const g = window.game; g.player.teleport(x, z); g.online.travelled(); }, spot);
   const caught = await waitFor(B, () => window.game.night.caughtTonight, null, 60000);
-  const out = await B.ev(() => { const n = window.game.night, p = window.game.player.position; return { outside: !n.inPark(p.x, p.z), told: /walked you out/.test(document.getElementById('toast').textContent) }; });
-  check('B, in his torch, is caught by the host\'s keeper and walked out of the park', spot[2] && caught && out.outside, JSON.stringify({ spotInPark: spot[2], caught, ...out }));
+  const sdB = await B.ev(() => ({ active: window.game.night.showdown.active, bars: !document.getElementById('showdown').hidden }));
+  const fightA = await waitFor(A, () => window.game.night.kp.state === 'fight', null, 10000);
+  const fightKp = await A.ev(() => ({ state: window.game.night.kp.state, target: window.game.night.kp.target }));
+  const idB0 = await B.ev(() => window.game.online.myId);
+  check('B, in his torch, is caught by the host\'s keeper: a showdown in B\'s game, and A\'s keeper squares up to B', spot[2] && caught && sdB.active && sdB.bars && fightA && fightKp.target === idB0, JSON.stringify({ spotInPark: spot[2], caught, sdB, fightKp }));
+  // B loses (knocked out): comes round outside the park; A's keeper gets back to his rounds
+  await B.ev(() => { window.game.night.showdown.me = 0; });
+  const over = await waitFor(B, () => !window.game.night.showdown.active, null, 15000);
+  const out = await B.ev(() => { const n = window.game.night, p = window.game.player.position; return { outside: !n.inPark(p.x, p.z), told: /outside the park/.test(document.getElementById('toast').textContent), down: n.keeperDown }; });
+  const backA = await waitFor(A, () => window.game.night.kp.state !== 'fight', null, 10000);
+  check('B loses the showdown: comes round outside the park, and A\'s keeper gets back to his rounds', over && out.outside && out.told && !out.down && backA, JSON.stringify({ over, ...out, backA }));
   await sleep(6000);
   const kc = await A.ev(() => ({ sent: window.__kc, state: window.game.night.kp.state }));
   check('the host\'s keeper catches B once, not over and over', kc.sent >= 1 && kc.sent <= 2 && kc.state !== 'chase', JSON.stringify(kc));
@@ -172,6 +176,32 @@ try {
   await A.ev(() => window.game.lobbyGames.send({ a: 'stop' }));
   await waitFor(A, () => !window.game.lobbyGames.playing, null, 15000);
   await waitFor(B, () => !window.game.lobbyGames.playing, null, 15000);
+
+  // B is caught again and wins the showdown: he's out for the night, for everyone, and the gates open on both
+  await sleep(4500); // (spared for a moment after the last catch; the server allows one map travel per 3 s)
+  const spot2 = await torchSpot();
+  await B.ev(([x, z]) => { const g = window.game; g.player.teleport(x, z); g.online.travelled(); }, spot2);
+  const again = await waitFor(B, () => window.game.night.showdown.active, null, 60000);
+  await B.ev(() => { window.__god = setInterval(() => { window.game.night.showdown.me = 100; }, 30); }); // (B can take it)
+  await sleep(5000); // (a showdown can't be won quicker than the server believes: FIGHT_MIN_MS)
+  await B.ev(() => { window.game.night.showdown.him = 0; });
+  const beat = await waitFor(A, () => window.game.night.keeperDown, null, 15000);
+  const doneB = await waitFor(B, () => !window.game.night.showdown.active, null, 15000);
+  await B.ev(() => clearInterval(window.__god));
+  await sleep(1500);
+  const after = {
+    a: await A.ev(() => { const n = window.game.night; return { down: n.keeperDown, state: n.kp.state, open: n.gates.every((g) => !g.locked), seen: n.keeper.object.visible, toast: document.getElementById('toast').textContent }; }),
+    b: await B.ev(() => { const n = window.game.night; return { down: n.keeperDown, state: n.kp.state, open: n.gates.every((g) => !g.locked), seen: n.keeper.object.visible, won: n.showdown.won }; }),
+  };
+  check('B wins the showdown: he\'s gone for everyone, the gates open on A and B, and A hears who did it', again && beat && doneB && after.b.won && after.a.down && after.b.down && after.a.state === 'off' && after.b.state === 'off' && after.a.open && after.b.open && !after.a.seen && !after.b.seen && /Bob knocked/.test(after.a.toast), JSON.stringify({ again, beat, doneB, ...after }));
+
+  // anyone can skip the night: B (not the host) presses Z, and the lobby's clock jumps to the morning for both
+  const dayOf = (P) => P.ev(() => window.game.night.minutes);
+  await B.ev(() => window.game.input.press('KeyZ'));
+  const skipped = await waitFor(A, () => window.game.night.minutes > 3 * 60 && window.game.night.minutes < 11 * 60, null, 15000);
+  await sleep(500);
+  const sk = { A: +(await dayOf(A)).toFixed(1), B: +(await dayOf(B)).toFixed(1), toastA: await toast(A), toastB: await toast(B) };
+  check('B skips the night online: morning on both screens', skipped && Math.abs(sk.A - sk.B) < 1 && sk.B > 3 * 60 && sk.B < 11 * 60, JSON.stringify(sk)); // (the toast is often the keeper's 'Morning…' by now)
 
   // B leaves: on its own again it carries on from the lobby's time (not back to its own ?time=08:00)
   await B.ev(() => window.game.online.leave());
