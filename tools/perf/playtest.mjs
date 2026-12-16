@@ -28,6 +28,8 @@ await page.click('#btn-freeroam');
 await page.waitForSelector('#btn-pick', { visible: true });
 await page.click('#btn-pick');
 await sleep(800);
+// John (the 20p mugger) and the park's background life would walk up mid-test and freeze you in a scene
+await ev(() => { const g = window.game; g.john.update = () => {}; g.onboarding?.skip?.(); g.life.enabled = false; });
 
 const inv = await ev(() => { const c = {}; for (const it of window.game.play.items) c[it.type] = (c[it.type] || 0) + 1; return c; });
 console.log('equipment:', JSON.stringify(inv));
@@ -39,6 +41,7 @@ const goTo = async (pick, si = 0, off = [0, 0]) => {
     const g = window.game, k = g.play;
     const it = k.items.find(new Function('it', `return ${pick}`));
     if (!it) return { error: 'no item' };
+    if (k.ride) k.leave(); // (a step that failed can't leave you stuck on the last thing for the rest)
     // si === 'local': stand at local (off[0], off[1]) in the item's own frame
     const s = si === 'local' ? (([x, z]) => (off = [0, 0], { x, z, y: 0 }))(it.w(off[0], off[1])) : it.spots[si] || { x: it.x, z: it.z, y: 0 };
     g.player.teleport(s.x + off[0], s.z + off[1]);
@@ -49,7 +52,16 @@ const goTo = async (pick, si = 0, off = [0, 0]) => {
   }, pick, si, off);
   return r;
 };
-const ride = () => ev(() => window.game.play.ride?.constructor.name || null);
+// Which kind of ride you're on. Class names are minified away in a production build, so tell them apart by
+// what they hold: a skateboard ride has the board, a seat ride an item and a slot, a perch its way down and out.
+const ride = () => ev(() => {
+  const r = window.game.play.ride;
+  if (!r) return null;
+  if (r.board) return 'SkateRide';
+  if (r.item && 'slot' in r) return 'SeatRide';
+  if (r.pos && 'down' in r && 'out' in r) return 'PerchRide';
+  return r.constructor.name;
+});
 const progress = () => ev(() => ({ ...window.game.profile.data.progress }));
 
 // --- swing: pump, then let go at the top
@@ -207,9 +219,14 @@ check('skating', u > 1, u?.toFixed(2));
 await shot('skate');
 await page.keyboard.press('Space'); await sleep(150);
 check('ollie', await ev(() => window.game.play.ride?.air === true));
-await sleep(2500);
+await sleep(1500);
+// you can't step off in mid-air (the ramp throws you up off the lip): brake, and wait to be rolling on the ground
+await page.keyboard.down('KeyS');
+await page.waitForFunction(() => { const r = window.game.play.ride; return !r || (!r.air && Math.abs(r.u) < 1.5); }, { timeout: 8000 }).catch(() => {});
+await page.keyboard.up('KeyS');
+const skDbg = await ev(() => { const r = window.game.play.ride; return r && { air: r.air, u: r.u?.toFixed(2) }; });
 await page.keyboard.press('KeyF'); await sleep(400);
-check('stepped off the board', !(await ride()));
+check('stepped off the board', !(await ride()), JSON.stringify(skDbg));
 
 console.log('records:', JSON.stringify(await progress()));
 console.log(`\n${ok.length} passed, ${fail.length} failed`);
