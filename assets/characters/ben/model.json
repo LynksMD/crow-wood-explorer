@@ -1,0 +1,74 @@
+{
+  "id": "ben",
+  "name": "Ben",
+  "height": 1.82,
+  "build": "slim",
+  "headScale": 1.0,
+  "look": {
+    "skin": "#f1cbb4",
+    "eyes": "#71806e",
+    "brows": "#a8643a",
+    "lips": "#c27a72",
+    "cheeks": "#e48a7c",
+    "freckles": 2.2,
+    "face": {
+      "jaw": 0.98,
+      "eyes": 0.88,
+      "lids": 0.32,
+      "brow": {
+        "arch": 0.12,
+        "weight": 0.95
+      },
+      "nose": 1.25,
+      "ears": 1.2,
+      "earsOut": 0.55,
+      "smile": "smirk"
+    },
+    "hair": {
+      "style": "short",
+      "color": "#b85c2a",
+      "volume": 0.9,
+      "fringe": "swept"
+    },
+    "beard": null,
+    "glasses": null,
+    "hat": {
+      "style": "cap",
+      "color": "#1c1c20",
+      "embroidery": [
+        "#e8e4d8",
+        "#2f8a4c",
+        "#e0a27a",
+        "#b4552c"
+      ]
+    },
+    "outfit": {
+      "top": "jacket",
+      "jacket": "#2d3247",
+      "shirt": "#d8303a",
+      "zip": "#d8262e",
+      "hood": "#767a86",
+      "openNeck": true,
+      "livery": {
+        "panel": "#1b1e2c",
+        "stripes": "#d8262e",
+        "logos": "#ecebe6",
+        "emblem": [
+          "#d8262e",
+          "#f0c02c"
+        ]
+      },
+      "legs": "shorts",
+      "trousers": "#7a797f",
+      "legStripe": "#d9dadc",
+      "socks": "#151518",
+      "footwear": "trainers",
+      "shoes": "#c9c8c6",
+      "soles": "#f2f1ee",
+      "accent": "#ec5a26",
+      "toe": "#2a2a2e",
+      "fit": "baggy"
+    }
+  },
+  "notes": "Bright copper-ginger hair, a heavy fringe swept across from the right; usually under a black cap with a colourful embroidered motorbike rider; heavy-lidded hazel eyes, a long nose, ears that stick out, a lopsided closed smirk, rosy cheeks, freckles all over the face, arms and legs. Oversized navy F1 team rain jacket, hood down: red zip, a darker diagonal panel, a column of red speed stripes down the right front, white sponsor lettering on the chest and sleeves, a red-and-yellow badge on the right shoulder, red tee under it. Grey shorts with a reflective strip, black socks, grey-gradient trainers with a black toe and orange lace stripes."
+}
