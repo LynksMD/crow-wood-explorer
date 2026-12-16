@@ -28,8 +28,9 @@ export function floorsFromRidge(ridge, flat) {
 }
 
 /**
- * Puts the measured heights on parsed OSM buildings (b.lidar = { ridge, median, flat }) and
- * corrects their storeys and roof type. Buildings with a height or levels in OSM, or levels set
+ * Puts the measured heights on parsed OSM buildings (b.lidar = { ridge, median, flat, gable }) and
+ * corrects their storeys and roof type. gable is true for houses whose roof the survey shows is
+ * clearly gabled (buildings.js then never hips it); for the rest the roof shape stays a guess. Buildings with a height or levels in OSM, or levels set
  * by hand in location.config.json, keep those.
  * @returns the number of buildings changed
  */
@@ -40,13 +41,13 @@ export function applyLidarHeights(buildings, data) {
   for (const b of buildings) {
     const row = table[b.id];
     if (!row) continue;
-    const [top, median, flat] = row;
+    const [top, median, flat, gable] = row;
     if (!(top > 1) || !(median > 1.5)) continue; // mostly open ground: demolished, or not really there
     // a tower, chimney or spire well above the rest: the main roof is the one to build
     const ridge = top - median > 6 ? median + 3 : top;
     const t = b.tags || {};
     const manual = b.override?.levels || t.height || t['building:levels'];
-    b.lidar = { ridge, median, flat: !!flat };
+    b.lidar = { ridge, median, flat: !!flat, gable: gable === 1 };
     n++;
     if (manual) continue;
     // a low hut/garage mapped as building=yes (but not a house the mapper said was a house)

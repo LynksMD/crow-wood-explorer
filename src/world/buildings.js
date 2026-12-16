@@ -256,7 +256,9 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
       const slate = style === 'church' || rnd() < 0.03;
       rc.set(slate ? SLATE_TINTS[Math.floor(rnd() * SLATE_TINTS.length)] : TILE_TINTS[Math.floor(rnd() * TILE_TINTS.length)]);
       const L = Math.max(rect.maxU - rect.minU, rect.maxV - rect.minV), W = Math.min(rect.maxU - rect.minU, rect.maxV - rect.minV);
-      const hip = ov.hip ?? (style === 'house' && L / W < 1.9 && rnd() < 0.55);
+      // a roof the LiDAR shows is gabled is never hipped (rnd() is still drawn so the rest of the
+      // town's random choices don't shift)
+      const hip = ov.hip ?? (style === 'house' && L / W < 1.9 && rnd() < 0.55 && !b.lidar?.gable);
       const pitch = lidPitch ?? (style === 'church' ? THREE.MathUtils.degToRad(48) : PITCH);
       addPitchedRoof({
         walls, roof: slate ? slates : tiles, trims, rect, H, wallColor: c, roofColor: rc, fasciaColor: fc,
