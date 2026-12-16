@@ -374,13 +374,15 @@ test('the park keeper comes from the host, is passed on, and catches only someon
   await room.message(a, JSON.stringify({ ...kp, s: 99 })); // junk state: ignored
   // what he says (by number) and how far into his prayers he is are passed on; junk is dropped
   clock.advance(100);
-  await room.message(a, JSON.stringify({ ...kp, s: 8, l: [3, 12], w: 41.25 }));
+  await room.message(a, JSON.stringify({ ...kp, s: 8, l: [3, 12], w: 41.25, y: 1.1 }));
   assert.deepEqual(b.last('kp').l, [3, 12]);
   assert.equal(b.last('kp').w, 41.25);
+  assert.equal(b.last('kp').y, 1.1, 'how high he is, climbing a fence');
   clock.advance(100);
-  await room.message(a, JSON.stringify({ ...kp, l: [4, 500], w: 'x' }));
+  await room.message(a, JSON.stringify({ ...kp, l: [4, 500], w: 'x', y: 40 }));
   assert.equal(b.last('kp').l, undefined);
   assert.equal(b.last('kp').w, undefined);
+  assert.equal(b.last('kp').y, undefined);
   // late joiners see him straight away
   clock.advance(200);
   const c = await join('Cat');
