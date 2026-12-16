@@ -3,6 +3,7 @@ import { MeshBuilder, mulberry32 } from './geometryUtils.js';
 import { createWallMaterial, STYLE, MAT } from './buildingShader.js';
 import { pointInRing } from './osm.js';
 import { collectEntrances } from './shopfronts.js';
+import { fitPitchedRoof } from './lidar.js';
 
 /**
  * Turns OpenStreetMap building footprints into British suburban buildings:
@@ -158,11 +159,24 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
     let floors = Math.max(1, Math.round(b.levels || 2));
     if (style === 'garage' || style === 'shed' || style === 'derelict') floors = 1;
     if (style === 'industrial' || style === 'church') floors = 1;
-    const H = style === 'garage' ? 2.5 : style === 'shed' ? 2.1
+    let H = style === 'garage' ? 2.5 : style === 'shed' ? 2.1
       : style === 'industrial' ? Math.max(5.5, b.height) : style === 'church' ? Math.max(6.5, b.height)
       : style === 'shop' ? 3.3 + (floors - 1) * 2.7 + 0.25
       : style === 'civic' ? 3.4 + (floors - 1) * 3.3 + 0.3
       : floors * 2.7 + 0.25;
+    // measured LiDAR roof height (src/world/lidar.js): flat roofs take it as the wall top; pitched
+    // roofs keep their storey-height walls and get the pitch that puts the ridge at the real height
+    const lid = b.lidar && !ov.levels ? b.lidar : null;
+    if (lid && (style === 'garage' || style === 'shed')) H = THREE.MathUtils.clamp(lid.ridge, 2, 3.8);
+    else if (lid && (lid.flat || b.flat) && style !== 'derelict') H = THREE.MathUtils.clamp(lid.ridge, 2.4, 40);
+    let lidPitch = null;
+    if (lid && !lid.flat && !b.flat && ['house', 'church', 'shop'].includes(style) && b.rings.length === 1) {
+      const r0 = fitRect(outer); // (the same rectangle the roof below is fitted to)
+      if (r0 && b.area / r0.area > 0.76 && r0.area < 1000) {
+        const fit = fitPitchedRoof(lid.ridge, H, Math.min(r0.maxU - r0.minU, r0.maxV - r0.minV), floors * 2.45 + 0.2);
+        if (fit) { H = fit.H; lidPitch = fit.pitch; }
+      }
+    }
 
     // front: the wall that faces the nearest street
     const near = roadIndex.nearest(cx, cz, 70, (r) => ['major', 'minor', 'service'].includes(r.kind))
@@ -241,9 +255,10 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
       rc.set(slate ? SLATE_TINTS[Math.floor(rnd() * SLATE_TINTS.length)] : TILE_TINTS[Math.floor(rnd() * TILE_TINTS.length)]);
       const L = Math.max(rect.maxU - rect.minU, rect.maxV - rect.minV), W = Math.min(rect.maxU - rect.minU, rect.maxV - rect.minV);
       const hip = ov.hip ?? (style === 'house' && L / W < 1.9 && rnd() < 0.55);
+      const pitch = lidPitch ?? (style === 'church' ? THREE.MathUtils.degToRad(48) : PITCH);
       addPitchedRoof({
         walls, roof: slate ? slates : tiles, trims, rect, H, wallColor: c, roofColor: rc, fasciaColor: fc,
-        hip, pitch: style === 'church' ? THREE.MathUtils.degToRad(48) : PITCH, rnd, plainA, plainB,
+        hip, pitch, rnd, plainA, plainB,
         chimney: style === 'house' && b.area > 28 && rnd() < 0.85, potCol, coping, gutter: fc.r > 0.5 ? white : gutterBlack,
       });
     } else {

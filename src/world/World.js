@@ -21,6 +21,7 @@ import { buildLandmarks } from './landmarks.js';
 import { planHideouts, buildHideouts, hideAreas } from './hideouts.js';
 import { models } from './models.js';
 import { chunkWorld, DistanceCuller } from './chunking.js';
+import { lidarReady, applyLidarHeights, lidarTree } from './lidar.js';
 
 const LANDMARK_TYPES = new Set(['pavilion', 'surface', 'flower_island', 'park_gate', 'fence', 'field_gate', 'sign_board', 'store', 'hedge', 'glass_pavilion', 'road_sign', 'bollards', 'timber_swing', 'timber_climber', 'skate_ramp', 'shelter', 'kick_wall', 'swing_gate']);
 
@@ -190,6 +191,9 @@ export class World {
     // don't use them, so those are built meanwhile and the models are waited for at the landmarks.
     const modelsReady = models.load();
     this.models = models;
+    // measured roof and tree heights (public/data/lidar.json, downloading since page load)
+    this.lidar = await lidarReady;
+    this.lidarBuildings = applyLidarHeights(this.features.buildings, this.lidar);
     const steps = [
       ['Shaping the ground', () => this.buildGround()],
       ['Laying roads, kerbs and pavements', () => this.buildRoads()],
@@ -381,6 +385,45 @@ export class World {
     this.features.barriers.push(...lm.hedges);
   }
 
+  /**
+   * Trees the LiDAR survey found (public/data/lidar.json → trees: [lat, lon, height, crown
+   * radius]), outside the mapped woods and scrub (those keep their dense scatter). Skips any
+   * that would stand on a road, in a building, on a pitch or court, or on top of a tree placed
+   * by hand or mapped in OSM (those are newer: the 2025 aerial shows saplings the survey missed).
+   */
+  plantLidarTrees(list, trees, { rnd, inBounds, blocked, inAvoid }) {
+    const wild = this.features.areas.filter((a) => a.kind === 'wood' || a.kind === 'scrub');
+    const inWild = (x, z) => wild.some((a) => pointInPolygon(x, z, a.rings));
+    const placed = [...this.features.trees, ...trees].filter((t) => t.species !== 'bush');
+    const grid = new Map(); // 8 m cells of explicit trees, for the duplicate check
+    const key = (x, z) => `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+    for (const t of placed) { const k = key(t.x, t.z); (grid.get(k) || grid.set(k, []).get(k)).push(t); }
+    const nearPlaced = (x, z, r) => {
+      const cx = Math.floor(x / 8), cz = Math.floor(z / 8);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        for (const t of grid.get(`${cx + i},${cz + j}`) || []) if (Math.hypot(t.x - x, t.z - z) < r) return true;
+      }
+      return false;
+    };
+    const residential = this.features.areas.filter((a) => a.kind === 'residential');
+    let n = 0;
+    for (const [lat, lon, height, crown] of list) {
+      const { x, z } = this.projection.toLocal(lat, lon);
+      if (!inBounds(x, z) || inWild(x, z) || inAvoid(x, z)) continue;
+      // trunks stay off the carriageway and out of buildings; the crown may overhang either
+      if (blocked(x, z, height < 6 ? 0.6 : 0.9) || nearPlaced(x, z, Math.max(3, crown * 0.8))) continue;
+      const setting = this.roadIndex.isNear(x, z, 4) ? 'street'
+        : residential.some((a) => pointInPolygon(x, z, a.rings)) ? 'garden' : 'park';
+      // garden shrubs and small conifers under 6 m are left out (hedges and the garden planting
+      // stand in for them): about a third of the garden canopy, and most of the cost
+      if (height < 4 || (setting === 'garden' && height < 6)) continue;
+      const { species, scale } = lidarTree(setting, height, rnd(), pickSpecies);
+      trees.push({ x, z, species, scale, lidar: true });
+      n++;
+    }
+    this.lidarTreeCount = n;
+  }
+
   buildVegetation() {
     const rnd = mulberry32(42);
     const trees = [];
@@ -405,13 +448,17 @@ export class World {
       }
     };
 
-    const decorative = this.config.decorativeTrees !== false;
+    // With the LiDAR tree list, the trees outside the mapped woods are the real ones it found;
+    // without it, a random scatter fills parks, greens and gardens.
+    const lidarTrees = this.lidar?.trees?.length ? this.lidar.trees : null;
+    const decorative = this.config.decorativeTrees !== false && !lidarTrees;
     for (const a of this.features.areas) {
       if (a.kind === 'wood') scatter(a, 6.5, 1, 'wood', { bush: 0.18 });
       else if (a.kind === 'scrub') scatter(a, 4.5, 0.75, 'wood', { bush: 0.75 });
       else if (decorative && (a.kind === 'park' || a.kind === 'grass' || a.kind === 'cemetery')) scatter(a, 22, 0.35, 'park', { bush: 0.2 });
       else if (decorative && a.kind === 'residential') scatter(a, 16, 0.3, 'garden', { bush: 0.55, margin: 2.6 });
     }
+    if (lidarTrees) this.plantLidarTrees(lidarTrees, trees, { rnd, inBounds, blocked, inAvoid });
     // Individually mapped trees: street trees if they stand by a road
     for (const t of this.features.trees) {
       if (!inBounds(t.x, t.z)) continue;
