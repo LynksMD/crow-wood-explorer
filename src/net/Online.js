@@ -273,6 +273,17 @@ export class Online {
     this.lastSent = { x: p.x, y: p.y, z: p.z, f: this.player.facing, at: performance.now() };
   }
 
+  /**
+   * R: my car (id, I'm driving it) is back on the road at (x, z), facing f. A short jump the server would otherwise
+   * correct, so it's announced: the server checks it (shared/protocol.js CAR_RESET) and shows everyone the car there.
+   */
+  carReset(id, x, z, f) {
+    if (!this.net?.open) return;
+    const y = this.player.position.y;
+    this.net.send({ t: 'rs', v: id, p: [r2(x), r2(y), r2(z)], f: Math.round(f * 1000) / 1000 });
+    this.lastSent = { x, y, z, f, car: id, seat: 0, at: performance.now() };
+  }
+
   /** Put on / took off a cosmetic: the save carries it, and the server tells the others. */
   equipChanged() {
     this.saveProfile();

@@ -8,6 +8,8 @@
  *   st     { p:[x,y,z], f, s, m?, v? }               my position, facing, speed, mode ('car' + v: the car's id while driving)
  *   car    { i, p:[x,y,z], r, u?:[vx,vz], k? }       I left car i here, facing r (u: still rolling; sent again when it stops; k:1 still locked: a parked car I shunted)
  *   tp     { p:[x,y,z] }                             I travelled (map click); rate-limited
+ *   rs     { v, p:[x,y,z], f }                       R: I put car v (I'm driving it) back on the road, at p facing f: a short jump
+ *                                                     the speed check wouldn't believe, so it's announced (CAR_RESET has its limits)
  *   kick   { v:[vx,vy,vz], p:[x,y,z] } | { reset:1 } I kicked the ball / asked for it back
  *   ball   { p:[x,y,z], v:[vx,vy,vz] }               ball state (only from the ball host)
  *   say    { text }                                  chat line
@@ -51,6 +53,13 @@ export const MAX_MSG_BYTES = 4096;
 export const NAME_MAX = 16;
 // Fastest legitimate movement per mode (m/s), with slack for frame hitches; travel uses `tp`.
 export const MODE_SPEED = { walk: 13, car: 40 };
+/**
+ * R in a car (src/game/Vehicles.js backOnRoad), online: the car jumps onto the nearest road. The server takes that
+ * jump (`rs`) only from the driver, with the car (nearly) stopped (its last reported speed at most `maxSpeed` m/s),
+ * at most `reach` metres from where it last saw them, and not more than once every `every` ms. It allows it during
+ * lobby games too (it's not map travel), as long as the game allows the spot (the race grid, no cars in tag).
+ */
+export const CAR_RESET = { reach: 20, maxSpeed: 4, every: 3000 };
 // Shop and pub interiors are built past the map's east edge (src/game/interiors/rooms.js, x ≈ 600):
 // positions inside one are east of this line, and you leave one close to where you went in.
 export const ROOM_MIN_X = 575;
