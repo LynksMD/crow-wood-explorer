@@ -17,6 +17,7 @@
  *   Fall   knocked over by a car: tipping back by `pitch` (about π/2 = flat out), arms flung wide
  *   Flip   tucked up in the air, turning right over by `pitch` (a backflip off the mega swing)
  *   Jiggle rattling a car door handle (breaking in)
+ *   Rummage  bent over at the hips, both hands going (20p John looking for change)
  *   Skate  side-on on a board, knees bent, arms out
  *   Pray   the positions of Muslim prayer (standing, bowing, prostrating, sitting), given as
  *          `prayer` (src/game/dayNightRules.js PRAYER_POSES, eased by prayerAt): the body bends at
@@ -132,6 +133,14 @@ export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t 
       const k = Math.min(1, pitch / 1.4); // how far over they are
       armL.rotation.set(0.3 + k * 0.5, 0, 0.25 + k * 1.05); armR.rotation.set(0.3 + k * 0.5, 0, -0.25 - k * 1.05);
       legL.rotation.x = k * 0.55; legR.rotation.x = k * 0.15;
+      break;
+    }
+    case 'Rummage': {
+      const a = 0.85 + Math.sin(t * 1.7) * 0.1; // bent at the hips: they stay where they are, and so do the feet
+      body.rotation.x = -a;
+      body.position.set(0, hip - hip * Math.cos(a), hip * Math.sin(a));
+      legL.rotation.x = legR.rotation.x = a;
+      armL.rotation.set(a + 0.35 + w * 0.4, 0, 0.1); armR.rotation.set(a + 0.35 - w * 0.4, 0, -0.1);
       break;
     }
     case 'Skate':

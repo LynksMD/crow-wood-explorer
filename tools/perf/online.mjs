@@ -37,9 +37,27 @@ async function launch(tag) {
   return { browser, page, tag, ev: (f, ...a) => page.evaluate(f, ...a) };
 }
 
+/**
+ * With no graphics card (CI) one frame can take seconds to draw, and the game only moves on 0.05 s a frame: a
+ * car with its foot down for 30 s went 0.2 m. So drawing gets a twentieth of the time, however slow it is (it
+ * still has to work); every frame's played. With a graphics card that's nearly all of them.
+ */
+const drawLess = () => {
+  const G = window.game.graphics, gl = window.game.renderer.getContext(), draw = G.render.bind(G), px = new Uint8Array(4);
+  let next = 0;
+  G.render = (dt) => {
+    const t = performance.now();
+    if (t < next) return;
+    draw(dt);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // (waits till it's really drawn)
+    next = performance.now() + (performance.now() - t) * 19;
+  };
+};
+
 async function ready(p, href) {
   await p.page.goto(href, { waitUntil: 'load' });
   await p.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
+  await p.ev(drawLess);
   log(p.tag, 'menu ready');
 }
 
@@ -69,6 +87,7 @@ try {
   const invite = new URL(url.href); invite.searchParams.set('room', code);
   await B.page.goto(invite.href, { waitUntil: 'load' });
   await B.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
+  await B.ev(drawLess); // (a new page)
   const note = await B.ev(() => document.getElementById('chars-note').textContent);
   check('invite link shows the invite', note.includes(code), JSON.stringify(note));
   await B.page.click('#btn-pick');
@@ -216,8 +235,15 @@ try {
   // --- a passenger: A drives a car, B walks up and gets in with them (F), rides along, and gets out
   const carId = await A.ev(() => {
     const g = window.game, p = g.player.position, col = g.world.collision;
-    const slot = g.vehicles.slots.filter((s) => !s.van && !g.vehicles.live.has(s.id)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
-    const v = g.vehicles.vehicle(slot.id);
+    // the nearest one with a clear road ahead of it once it's lined up (R): it's got to go 8 m
+    let slot = null, v = null;
+    for (slot of g.vehicles.slots.filter((s) => !s.van && !g.vehicles.live.has(s.id)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, 30)) {
+      v = g.vehicles.vehicle(slot.id);
+      g.vehicles.backOnRoad(v);
+      const s = v.state, fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+      if ([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].every((d) => col.isFree(s.x + fx * d, s.z + fz * d, 0.95))) break;
+      g.vehicles.respawn(v);
+    }
     const spot = col.findFreeSpot(slot.x + Math.cos(slot.rot) * 1.6, slot.z - Math.sin(slot.rot) * 1.6, 0.42);
     g.player.teleport(spot.x, spot.z); g.online.travelled();
     v.locked = false;

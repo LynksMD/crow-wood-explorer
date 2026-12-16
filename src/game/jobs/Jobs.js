@@ -3,6 +3,7 @@ import { sfx } from '../sfx.js';
 import { Marker } from './Marker.js';
 import { PaperRound } from './PaperRound.js';
 import { Leaflets } from './Leaflets.js';
+import { CarWash } from './CarWash.js';
 
 /**
  * Jobs that pay (src/game/money.js). You ask the person behind a counter for one (Interiors.js
@@ -27,7 +28,7 @@ import { Leaflets } from './Leaflets.js';
 export class Jobs {
   constructor({ world, scene, player, hud, money, minimap, vehicles, bikes }) {
     Object.assign(this, { world, scene, player, hud, money, vehicles, bikes });
-    this.at = { shop: [new PaperRound(this)], takeaway: [new Leaflets(this)] };
+    this.at = { shop: [new PaperRound(this), new CarWash(this)], takeaway: [new Leaflets(this)] };
     this.marker = new Marker(scene, world); // (on the job's `goal`)
     this.active = null;
     this.el = document.getElementById('job');

@@ -12,6 +12,25 @@ export const NEWS = [
     ],
   },
   {
+  },
+  {
+    id: '2026-12-16-car-washing',
+    date: '16 Dec 2026',
+    items: [
+      'Another job from Raj: washing cars. Four of them, all four sides, on foot with a bucket. Don\'t drive one off or you won\'t get paid for it',
+    ],
+  },
+  {
+    id: '2026-12-16-john-searching',
+    date: '16 Dec 2026',
+    items: ['20p John has a rummage behind the bins, benches, trees and bushes when he\'s on his own, in case someone\'s dropped any change'],
+  },
+  {
+    id: '2026-12-16-indicators',
+    date: '16 Dec 2026',
+    items: ['Other drivers use their indicators now, so you can see which way they\'re about to turn'],
+  },
+  {
     id: '2026-12-16-paper-round',
     date: '16 Dec 2026',
     items: [

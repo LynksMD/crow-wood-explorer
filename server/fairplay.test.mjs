@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Room } from './room.js';
 import { fairProgress, fairEquipped, maxStars, maxEarned, MONEY_BANK_MIN, MONEY_EARN_PER_MIN, OPENED_MS, RECORD_CEILING } from './fairplay.js';
 import { START_POUNDS } from '../src/game/money.js';
+import { popCount } from '../shared/records.js';
 import { PAPER, roundPay } from '../src/game/jobs/paperRules.js';
 import { bonusTime } from '../src/game/jobs/doors.js';
 
@@ -103,7 +104,7 @@ test('a hand-made save message can\'t give you money, records or a crown', async
   const p = [...room.players.values()].find((x) => x.name === 'Ben');
   assert.equal(p.profile.progress.moneyEarned, 0);
   assert.equal(p.profile.progress.swingJump, undefined);
-  assert.equal(p.profile.progress.stars, maxStars(NOW));
+  assert.equal(p.profile.progress.stars, 0, 'online, stars only come as fast as anyone earns them');
   assert.deepEqual(p.profile.equipped, []);
   // and Ann's leaderboard never sees it
   const rec = a.last('rec');
@@ -133,4 +134,30 @@ test('saying you\'re in a car without one doesn\'t give car speed', async () => 
   tick(1000);
   await room.message(a, JSON.stringify({ t: 'st', p: [35, 0, 0], f: 0, s: 35, m: 'car', v: 7 })); // really driving
   assert.equal([...room.players.values()][0].p[0], 35);
+});
+
+test('online, progress only grows by what the server saw earned', async () => {
+  const { witnessed, evidenceOf } = await import('./fairplay.js');
+  const claim = { swingJump: 80, slideSpeed: 20, stars: 500, crowBits: 2 ** 24 - 1, onceBounceWins: 50, keeperBeaten: 9 };
+  // just joined, never on anything: nothing new counts (what was kept before stays)
+  const out = witnessed(claim, { now: NOW, base: { stars: 2, crowBits: 1 }, before: { slideSpeed: 9 }, minutes: 0 });
+  assert.equal(out.swingJump, undefined);
+  assert.equal(out.slideSpeed, 9);
+  assert.equal(out.stars, 2);
+  assert.equal(out.crowBits, 1);
+  assert.equal(out.onceBounceWins, 0);
+  assert.equal(out.keeperBeaten, 0);
+  // ten minutes in, just off a swing, one showdown won: the swing jump, 40 stars, 20 crows, 10 wins, 1 keeper
+  const later = witnessed(claim, { now: NOW, base: { crowBits: 1 }, seen: { swing: NOW - 5000 }, minutes: 10, wins: 1 });
+  assert.equal(later.swingJump, 80);
+  assert.equal(later.slideSpeed, undefined, 'never seen on the slide');
+  assert.equal(later.stars, 40);
+  assert.equal(popCount(later.crowBits), 21);
+  assert.equal(later.onceBounceWins, 10);
+  assert.equal(later.keeperBeaten, 1);
+  assert.equal(evidenceOf('swing:2/1'), 'swing');
+  assert.equal(evidenceOf('p:Slide'), 'slide');
+  assert.equal(evidenceOf('roundabout:0/3'), 'roundabout');
+  assert.equal(evidenceOf(null, true), 'drive');
+  assert.equal(evidenceOf('p:Hang'), null);
 });

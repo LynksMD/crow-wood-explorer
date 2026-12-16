@@ -190,6 +190,7 @@ The Bongs and Crow Wood Park have hiding spots: **The Den** (a big stick den wit
 
 John wanders Crow Wood Park in a mustard bobble hat and a purple trackie, after your change. He starts somewhere different each time you load the game, and he's in every mode (online, everyone has their own).
 
+- When he's on his own he has a rummage behind the bins, benches, trees and bushes, in case anyone's dropped any change.
 - Get within about 18 m and he shouts and hurries after you. You can outrun him; he gives up once you're about 35 m away.
 - If he reaches you (about 4.5 m) there's a short cutscene. He wants 20p, 50p or £1, and you pick one of three answers with `1`, `2`, `3` or a tap: pay up, make an excuse or be cheeky.
 - The meter over his head runs from green to red. Fill it and out comes a rusty knife: he knocks you flying and runs off (there's no health to lose). Pay him, or keep him calm to the end, and he leaves you alone.
@@ -222,6 +223,10 @@ Everything on sale, with its price, is in `src/game/interiors/stock.js`.
 The catch: it's **pedal bikes only**. You can't throw papers on foot, in a car, or on anything with a motor. There's a pedal bike outside the shops that have a round, and the orange light shows you to it. Then it's eight papers for eight houses on the estate: the light moves to the nearest one, they're all on the map, and any order will do. Press `V` (or **Throw**) within about 11 m of the front door as you ride past.
 
 It pays 20p a paper as each one lands, plus 90p if you finish before the bonus clock runs out. The clock starts when you get on the bike, and map travel loses you the bonus. ✕ on the panel (or telling Raj) packs it in, and you keep what you've earned. Online, everyone has their own round.
+
+### Washing cars
+
+Raj has this one as well. Four parked cars near the shop, and the catch is the elbow grease: you're **on foot**, and all four sides want doing, front and back too. Stand by the side with the orange light and press `V` (or **Scrub**); you can't move while you scrub. 60p a car, plus 80p if you finish before the bonus clock runs out: £3.20 at most. Drive one off and there's no pay for it. The numbers are in `src/game/jobs/carWashRules.js`.
 
 ### Leaflets for the chippy
 

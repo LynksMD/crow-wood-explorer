@@ -35,6 +35,8 @@ import { Weather } from './world/weather.js';
 import { Soundscape } from './audio/Soundscape.js';
 import { mountSoundSettings } from './ui/SoundSettings.js';
 import { Online, Profile } from './net/Online.js';
+import { Account } from './account/Account.js';
+import { getSaveStore } from './account/SaveStore.js';
 import { LobbyGames } from './game/lobby/LobbyGames.js';
 import { DayNight } from './game/DayNight.js';
 import { Pavilion } from './game/story/Pavilion.js';
@@ -96,11 +98,24 @@ async function main() {
   // The menu works straight away (it only needs characters.json): pick a mode and a character
   // while the park is built behind it. "Play" pressed early starts the moment it's ready.
   const library = await libraryReady;
-  const CHAR_KEY = 'explorer.character';
-  let savedChar = null;
-  try { savedChar = localStorage.getItem(CHAR_KEY); } catch { /* private mode */ }
+  // Your progress (src/account/SaveStore.js) and your account, if you have one (src/account/Account.js):
+  // play starts as a guest straight away, and the account's save is merged in when the server answers.
+  const saveStore = getSaveStore();
+  // (VITE_FAKE_ACCOUNT=1: a dev-only stand-in with no server, for tools/perf/accounttest.mjs; never in a normal build)
+  const account = import.meta.env.VITE_FAKE_ACCOUNT
+    ? new (await import('./account/Account.fake.js')).FakeAccount()
+    : new Account({ store: saveStore });
+  account.init()?.catch?.(() => {});
+  window.__crow = Object.assign(window.__crow || {}, { account, saveStore });
+  let accountUser = account.user?.id ?? null;
+  account.addEventListener('change', () => {
+    if ((account.user?.id ?? null) === accountUser) return;
+    accountUser = account.user?.id ?? null;
+    online?.rejoin(); // (in a lobby: connect again as who you are now)
+  });
+  const savedChar = saveStore.get('character');
   let playerCharId = library.playable.some((d) => d.id === savedChar) ? savedChar : library.playerId;
-  const menu = new Menu({ library, getCharacterId: () => playerCharId });
+  const menu = new Menu({ library, getCharacterId: () => playerCharId, account });
   let pendingPick = null; // a pick made before the park was ready
   menu.onPick = (pick) => { pendingPick = pick; menu.setWaiting(true); };
   menu.setBuilding(true);
@@ -190,8 +205,15 @@ async function main() {
     shepVan?.setCharacter(id); // (playing as Shep: his van turns up nearby)
     online?.characterChanged();
     hud.setCharacterName(library.get(id).name);
-    try { localStorage.setItem(CHAR_KEY, id); } catch { /* ignore */ }
+    saveStore.set('character', id);
   };
+  // signed in or out: play as the character that save had
+  const savedCharacter = () => {
+    const id = saveStore.get('character');
+    if (id && id !== playerCharId && library.get(id) && library.playable.some((d) => d.id === id)) useCharacter(id);
+  };
+  saveStore.addEventListener('replace', savedCharacter);
+  savedCharacter(); // (the account may have answered while the park was being built)
 
   // Drag a photo onto the page to preview it on your character (not saved).
   window.addEventListener('dragover', (e) => e.preventDefault());
@@ -271,7 +293,8 @@ async function main() {
   play.onRecord = (key, value) => board.note(key, value);
   vehicles.onDrift = (pts) => board.note('drift', pts);
   const onResult = football.onResult;
-  football.onResult = (won) => { onResult?.(won); board.note('onceBounceGame'); if (won) board.note('onceBounceWin'); };
+  football.onResult = (won) => { onResult?.(won); board.note('onceBounceGame'); if (won) { board.note('onceBounceWin'); menu.accountUi?.nudge('win'); } };
+  board.onStars = () => menu.accountUi?.nudge('stars'); // (a guest's first stars: suggest saving them, once)
   document.getElementById('btn-guide-replay')?.addEventListener('click', (e) => { e.currentTarget.blur(); hud.toggleHelp(false); onboarding.replay(); });
   const weather = new Weather({ scene, world, graphics, hud, input }); // showers, wet roads, puddles (src/world/weather.js)
   // Shops, takeaways and pubs you can walk into: F at the door (src/game/interiors)
@@ -408,6 +431,7 @@ async function main() {
   };
   document.getElementById('char-switch').addEventListener('click', (e) => { e.currentTarget.blur(); openCharacterPicker(); });
   menu.onResume = () => { if (started) startPlaying(); };
+  if (menu.accountUi) menu.accountUi.onOpenMenu = (step) => setMenu(true, step); // (the "save your progress" nudge)
   const handlePick = async ({ mode: m, characterId }) => {
     await useCharacter(characterId);
     if (m === 'online') return showOnlinePanel(true); // the lobby form (or, already in one: back / leave)

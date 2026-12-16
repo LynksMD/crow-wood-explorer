@@ -2,6 +2,7 @@ import { STATS, STAT_MAX, STAT_AVERAGE } from '../characters/stats.js';
 import { CharacterPreview } from './CharacterPreview.js';
 import { mountWhatsNew } from './whatsNew.js';
 import { STORY_ON } from '../game/story/enabled.js';
+import { AccountUi } from './AccountUi.js';
 
 /** Game modes on the first menu screen. A mode that isn't `available` shows its badge instead. */
 export const MODES = {
@@ -16,15 +17,19 @@ export const MODES = {
  *   modes       Free Roam / Story Mode / Online (+ Resume once you're playing)
  *   characters  pick who to play as: grid, 3D preview, bio and stats
  *   online      name + create / join a lobby (main.js fills this in)
+ *   account-*   sign up, log in, forgot password, recovery code, account panel (AccountUi.js;
+ *               only when an Account is passed in)
  *
  * Callbacks (set by main.js):
  *   onPick({ mode, characterId })  "Play as …" pressed. mode is 'freeroam', 'story', 'online' or 'switch'
  *                                   (changing character from in the game).
  *   onResume()                      back to the game.
  *   onOnlineBack()                  Esc / Back on the online step.
+ *
+ * account: an Account (src/account/Account.js, accounts contract) or null for no account UI.
  */
 export class Menu {
-  constructor({ library, getCharacterId }) {
+  constructor({ library, getCharacterId, account = null }) {
     this.library = library;
     this.getCharacterId = getCharacterId;
     this.$ = (id) => document.getElementById(id);
@@ -48,6 +53,8 @@ export class Menu {
     this.$('chars-back').addEventListener('click', () => this.back());
     this.$('btn-pick').addEventListener('click', () => this.pick());
     window.addEventListener('keydown', (e) => this.onKey(e));
+    // (characters' ids are reserved usernames too)
+    this.accountUi = account ? new AccountUi({ menu: this, account, reserved: (library.defs || library.playable).map((d) => d.id) }) : null;
   }
 
   get isOpen() {
@@ -123,6 +130,7 @@ export class Menu {
     if (step === 'characters') this.preview?.start();
     else this.preview?.stop();
     if (step === 'modes') this.focusFirst();
+    if (AccountUi.isStep(step)) this.accountUi?.onShow(step);
   }
 
   focusFirst() {
@@ -239,8 +247,9 @@ export class Menu {
 
   onKey(e) {
     if (!this.isOpen || !this.el.classList.contains('ready')) return;
-    if (e.target instanceof HTMLInputElement) return;
     const step = this.step;
+    if (AccountUi.isStep(step)) return this.accountUi?.onKey(e); // (Esc goes back even from a text field)
+    if (e.target instanceof HTMLInputElement) return;
     if (step === 'modes') {
       if (e.code === 'Escape' && this.playing) { e.preventDefault(); this.onResume(); }
       // Enter on nothing in particular: same as before, straight to Free Roam's character screen
