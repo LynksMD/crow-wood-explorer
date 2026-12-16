@@ -7,7 +7,8 @@ import { N8AOPostPass } from 'n8ao';
 import { ShadowCache } from './ShadowCache.js';
 import { patchN8AO, tagMaterials } from './aoIndirect.js';
 import { patchAOUpsample } from './aoUpsample.js';
-import { CinematicGradeEffect } from './CinematicGrade.js';
+import { CinematicGradeEffect, FilmEffect } from './CinematicGrade.js';
+import './specularIBL.js'; // stronger sky reflections on smooth surfaces (patches a three.js chunk)
 import { FrameGovernor } from './frameGovernor.js';
 import { SharpenEffect, sharpenFor } from './Sharpen.js';
 import { configureAlphaCoverage } from './alphaCoverage.js';
@@ -51,6 +52,8 @@ export const QUALITY = {
 };
 const ORDER = ['low', 'medium', 'high'];
 const BLOOM_QUARTER = typeof location === 'undefined' || new URLSearchParams(location.search).get('bloomq') !== '0'; // ?bloomq=0: the old half-size bloom (A/B)
+// ?tonemap=agx | aces | neutral (default): the tone curve, for A/B comparisons
+const TONEMAP = { agx: ToneMappingMode.AGX, aces: ToneMappingMode.ACES_FILMIC }[typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('tonemap')] ?? ToneMappingMode.NEUTRAL;
 const STORAGE_KEY = 'explorer.quality';
 const FPS_KEY = 'explorer.fps';
 /** Frame rate dynamic resolution aims for by default: the display's refresh, up to this. */
@@ -162,11 +165,13 @@ export class Graphics {
         new CinematicGradeEffect(),
         // Khronos PBR Neutral: keeps the sky blue and sunlit colours true where ACES bleached
         // the bright sky to white and shifted hues; contrast comes from the grade before it.
-        new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }),
-        new VignetteEffect({ darkness: 0.4, offset: 0.3 }),
+        new ToneMappingEffect({ mode: TONEMAP }),
+        // film grain and a printed-film toe/shoulder, after the tone curve (CinematicGrade.js)
+        new FilmEffect(),
+        new VignetteEffect({ darkness: 0.45, offset: 0.28 }),
       ];
       // a soft glow on sunlit glass, white paint and the sky near the sun
-      this.bloom = new BloomEffect({ intensity: 0.11, luminanceThreshold: 0.88, luminanceSmoothing: 0.28, mipmapBlur: true, radius: 0.7, levels: 6 });
+      this.bloom = new BloomEffect({ intensity: 0.12, luminanceThreshold: 0.88, luminanceSmoothing: 0.28, mipmapBlur: true, radius: 0.7, levels: 6 });
       // The bright-pass runs at full size by default, then the blur's first step halves it
       // anyway; at half size the glow looks the same and skips a full-size HDR write + read.
       this.bloom.luminancePass.resolution.scale = 0.5;
@@ -178,7 +183,7 @@ export class Graphics {
         const mb = this.bloom.mipmapBlurPass, setSize = mb.setSize.bind(mb);
         mb.setSize = (w, h) => setSize(w / 2, h / 2);
         this.bloom.luminancePass.resolution.scale = 0.25;
-        this.bloom.intensity = 0.1; // the shorter chain keeps a touch more glow; at 0.1 frames match the old ones within a level of 255
+        this.bloom.intensity = 0.11; // the shorter chain keeps a touch more glow; at 0.1 frames match the old ones within a level of 255
       }
       this.bloomPass = new EffectPass(camera, sharpen(), this.bloom, ...grading());
       this.plainPass = new EffectPass(camera, sharpen(), ...grading());

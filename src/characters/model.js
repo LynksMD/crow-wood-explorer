@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadGlb } from '../core/loadGlb.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { realCharacterModel, HEAD_SCALE } from './realism.js';
 
 /**
  * Rigged character models (public/characters/<id>/model.glb, made by
@@ -51,6 +52,7 @@ class CharacterModel {
     let meta = null;
     gltf.scene.traverse((o) => { if (!meta && o.userData?.crow) meta = o.userData.crow; });
     this.meta = meta || {};
+    realCharacterModel(gltf.scene); // skin, cloth and hair shading (realism.js); copies share it
     const size = new THREE.Box3().setFromObject(gltf.scene).getSize(new THREE.Vector3());
     this.height = this.meta.height || size.y || 1.75;
     this.clips = new Map(gltf.animations.map((c) => [c.name, c]));
@@ -209,6 +211,7 @@ class Rig {
 
     this.blend(dt, speed);
     this.mixer.update(dt);
+    if (this.head && HEAD_SCALE !== 1) this.head.scale.setScalar(HEAD_SCALE); // (after the clips, in case they key scale)
     this.lean(dt, speed);
     if (this.jab) this.jabPose(dt);
   }
