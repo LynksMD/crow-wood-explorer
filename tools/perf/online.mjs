@@ -1,7 +1,7 @@
 // Two-browser online test: two separate Chrome instances play in one lobby against a real lobby server.
 //   node online.mjs [url]       e.g. http://127.0.0.1:8791/ (npx wrangler dev) or the deployed address
 // Covers: create a lobby → join by invite link → each sees the other → movement arrives →
-// ball kick shared → a punch knocks the other back → chat → gate shared → sat on a bench → character change → drop + reconnect → leave.
+// ball kick shared → a punch knocks the other back → chat → gate shared → sat on a bench → riding as a passenger → character change → drop + reconnect → leave.
 // Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high.
 import puppeteer from 'puppeteer-core';
 
@@ -212,6 +212,62 @@ try {
     const g = window.game, r = [...g.online.remotes.values()][0], v = g.vehicles.live.get(id);
     return r.carId === null && v.driver === null && Math.abs(v.chassis.rotation.x) < 0.01;
   }, ron, 30000));
+
+  // --- a passenger: A drives a car, B walks up and gets in with them (F), rides along, and gets out
+  const carId = await A.ev(() => {
+    const g = window.game, p = g.player.position, col = g.world.collision;
+    const slot = g.vehicles.slots.filter((s) => !s.van && !g.vehicles.live.has(s.id)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    const v = g.vehicles.vehicle(slot.id);
+    const spot = col.findFreeSpot(slot.x + Math.cos(slot.rot) * 1.6, slot.z - Math.sin(slot.rot) * 1.6, 0.42);
+    g.player.teleport(spot.x, spot.z); g.online.travelled();
+    v.locked = false;
+    g.vehicles.enter(v);
+    g.vehicles.backOnRoad(v); // (R: lined up along the road, not nose-in to a kerb)
+    const h = g.vehicles.hud, t = h.toast.bind(h); window.__toasts = []; h.toast = (m, ...a) => { window.__toasts.push(m); return t(m, ...a); };
+    return g.vehicles.driving?.slot.id ?? null;
+  });
+  check('A is driving a car', carId !== null, `car ${carId}`);
+  check('B sees A driving it', await waitFor(B, (id) => [...window.game.online.remotes.values()].some((r) => r.carId === id && !r.seat), carId, 30000));
+  await sleep(3500); // (past the 3 s map-travel limit since B got on the Sur-Ron)
+  await B.ev((id) => {
+    const g = window.game, v = g.vehicles.live.get(id), s = v.state;
+    const spot = g.world.collision.findFreeSpot(s.x - Math.cos(s.yaw) * 1.6, s.z + Math.sin(s.yaw) * 1.6, 0.42);
+    g.player.teleport(spot.x, spot.z); g.online.travelled();
+  }, carId);
+  const offer = await waitFor(B, () => /^F get in with Alice/.test(window.game.vehicles.interact(false)), null, 20000);
+  check('B is offered the passenger seat', offer, await B.ev(() => window.game.vehicles.interact(false)));
+  await B.page.keyboard.press('KeyF');
+  check('B gets in as a passenger', await waitFor(B, (id) => window.game.vehicles.riding?.v.slot.id === id && window.game.vehicles.riding.seat === 1 && !window.game.player.object.visible, carId, 20000));
+  check('A sees B get in (seat 1, hidden in the car)', await waitFor(A, (id) => {
+    const r = [...window.game.online.remotes.values()][0];
+    return r.carId === id && r.seat === 1 && !r.character.object.visible && window.__toasts.includes('Bob got in');
+  }, carId, 30000));
+  // A drives off: B's game carries B along with the car, and the server doesn't pull B back
+  const car0 = await A.ev(() => { const s = window.game.vehicles.driving.state; return [s.x, s.z]; });
+  await B.ev(() => { const o = window.game.online, f = o.vehicles.correct.bind(o.vehicles); window.__fixes = 0; o.vehicles.correct = (p) => { window.__fixes++; return f(p); }; });
+  await A.page.keyboard.down('KeyW');
+  await waitFor(A, (c) => { const s = window.game.vehicles.driving.state; return Math.hypot(s.x - c[0], s.z - c[1]) > 8; }, car0, 30000);
+  await A.page.keyboard.up('KeyW');
+  await A.page.keyboard.down('KeyS');
+  await waitFor(A, () => { const s = window.game.vehicles.driving.state; return Math.hypot(s.vx, s.vz) < 1; }, null, 20000);
+  await A.page.keyboard.up('KeyS');
+  await sleep(1500);
+  const ride = await B.ev((c) => {
+    const g = window.game, v = g.vehicles.riding?.v, p = g.player.position;
+    if (!v) return { onCar: Infinity, went: 0, fixes: window.__fixes };
+    return { onCar: Math.hypot(p.x - v.state.x, p.z - v.state.z), went: Math.hypot(p.x - c[0], p.z - c[1]), fixes: window.__fixes };
+  }, car0);
+  const aCar = await A.ev(() => { const s = window.game.vehicles.driving.state; return [s.x, s.z]; });
+  const bSeen = await A.ev(() => { const r = [...window.game.online.remotes.values()][0]; return [r.object.position.x, r.object.position.z]; });
+  check('B rides along with the car', ride.onCar < 0.05 && ride.went > 6 && ride.fixes === 0, `${ride.went.toFixed(1)} m, ${ride.onCar.toFixed(2)} m off the car, ${ride.fixes} corrections`);
+  check('A sees B in the car', Math.hypot(bSeen[0] - aCar[0], bSeen[1] - aCar[1]) < 1.5, `${Math.hypot(bSeen[0] - aCar[0], bSeen[1] - aCar[1]).toFixed(2)} m from A's car`);
+  await B.page.keyboard.press('KeyF');
+  check('B gets out', await waitFor(B, () => !window.game.vehicles.riding && window.game.player.object.visible, null, 20000));
+  check('A sees B get out, on foot by the car', await waitFor(A, () => {
+    const g = window.game, r = [...g.online.remotes.values()][0], s = g.vehicles.driving.state;
+    return r.carId === null && r.character.object.visible && window.__toasts.includes('Bob got out') && Math.hypot(r.object.position.x - s.x, r.object.position.z - s.z) < 4;
+  }, null, 30000));
+  await A.ev(() => window.game.vehicles.exit(true));
 
   // --- character change shows for the other player
   const chB0 = await A.ev(() => [...window.game.online.remotes.values()][0].characterId);

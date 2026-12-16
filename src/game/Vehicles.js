@@ -43,6 +43,7 @@ import { cadence, leanFor, tooSteep, stepWheelie, LOOP_OUT, WHEELIE_MIN } from '
  */
 
 const EXIT_SPEED = 7; // m/s: you can get out below this (about 15 mph)
+const SEATS = { car: 4, van: 3 }; // with the driver: a car takes the whole lobby (4), a van's front bench 3; bikes are one-up
 const BREAK_IN_TIME = 1.3;
 const ALARM_CHANCE = 0.35;
 const ALARM_TIME = 7;
@@ -79,6 +80,7 @@ export class Vehicles {
     // id → slot { id, x, z, rot, van, color, colliders: [], custom: { label, build(), owned(), keep() } }
     this.extraSlots = new Map();
     this.driving = null; // the Vehicle I'm in
+    this.riding = null; // online, in someone else's car: { v, seat } (seat 1–3; they drive)
     this.breakIn = null; // { v, t, alarm }
     this.jack = null; // pulling a driver out of a traffic car: { car, phase, t, … }
     this.ambient = null; // set by main: the traffic (Life) to carjack from
@@ -248,7 +250,7 @@ export class Vehicles {
   /* ------------------------------------------------------------ queries */
 
   get active() {
-    return !!(this.driving || this.breakIn || this.jack);
+    return !!(this.driving || this.riding || this.breakIn || this.jack);
   }
 
   /** Something to show in the HUD: { mph, gear } while driving. */
@@ -301,6 +303,7 @@ export class Vehicles {
     if (this.breakIn) this.updateBreakIn(dt);
     else if (this.jack) this.updateJack(dt);
     else if (this.driving) this.updateDriving(dt, input);
+    else if (this.riding) this.updateRiding(input);
     // everybody else's cars: parked, rolling, or driven by someone in the lobby
     const now = performance.now() / 1000;
     for (const v of [...this.live.values()]) {
@@ -347,6 +350,14 @@ export class Vehicles {
     const held = !taken && custom?.held?.();
     if (held) { if (fPressed) custom.take(); return held; }
     const what = custom?.label || `the ${(near.v?.type || VEHICLE_TYPES[near.slot.van ? 'van' : 'car']).label}`;
+    if (taken && near.v && !near.v.bike) {
+      // a friend's driving it: ride along (once they've slowed down enough to open a door)
+      const seat = this.freeSeat(near.v);
+      if (!seat) return `${taken}'s ${near.v.type.label} is full`;
+      if (Math.hypot(near.v.state.vx, near.v.state.vz) > EXIT_SPEED) return `${taken} is driving ${custom ? what : what.replace('the ', 'this ')}`;
+      if (fPressed) this.takeSeat(near.v, seat);
+      return `F get in with ${taken}`;
+    }
     if (taken) return `${taken} is ${near.v?.bike ? 'riding' : 'driving'} ${custom ? what : what.replace('the ', 'this ')}`;
     if (fPressed) this.startBreakIn(near);
     if (custom?.owned?.()) return 'F get in your van'; // (your own: no breaking in)
@@ -545,6 +556,7 @@ export class Vehicles {
 
   /** Gets out on the driver's side (right, in the UK), or wherever there's room. */
   exit(force = false) {
+    if (this.riding) return this.leaveSeat(force);
     const v = this.driving;
     if (!v) return false;
     const vF = forwardSpeed(v.state);
@@ -553,16 +565,8 @@ export class Vehicles {
       return false;
     }
     v.setSolid(true);
-    const T = v.type, s = v.state;
-    const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
-    const col = this.world.collision;
-    const spots = [[T.width / 2 + 0.6, -0.3], [-(T.width / 2 + 0.6), -0.3], [0, T.length / 2 + 0.7], [0, -(T.length / 2 + 0.7)], [T.width / 2 + 0.6, 1], [-(T.width / 2 + 0.6), 1]];
-    let spot = null;
-    for (const [a, b] of spots) {
-      const x = s.x + rx * a + fx * b, z = s.z + rz * a + fz * b;
-      if (col.isFree(x, z, 0.42) && !col.crossesWall(s.x, s.z, x, z)) { spot = { x, z }; break; }
-    }
-    if (!spot) spot = col.findFreeSpot(s.x + rx * 2, s.z + rz * 2, 0.42);
+    const s = v.state;
+    const spot = this.exitSpot(v, 1);
     this.bankDrift();
     for (let i = 0; i < 4; i++) this.fx.endSkid(`${v.slot.id}:${i}`);
     v.lights.visible = false;
@@ -579,6 +583,82 @@ export class Vehicles {
     this.follow.setVehicle(null);
     v.reported = false;
     this.report(v, true); // the others see it roll on, then where it stops
+    return true;
+  }
+
+  /** Somewhere to stand beside the car: the `side` door first (1 the driver's, -1 the passenger's), else wherever there's room. */
+  exitSpot(v, side) {
+    const T = v.type, s = v.state;
+    const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
+    const col = this.world.collision;
+    const w = side * (T.width / 2 + 0.6);
+    const spots = [[w, -0.3], [-w, -0.3], [0, T.length / 2 + 0.7], [0, -(T.length / 2 + 0.7)], [w, 1], [-w, 1]];
+    for (const [a, b] of spots) {
+      const x = s.x + rx * a + fx * b, z = s.z + rz * a + fz * b;
+      if (col.isFree(x, z, 0.42) && !col.crossesWall(s.x, s.z, x, z)) return { x, z };
+    }
+    return col.findFreeSpot(s.x + rx * side * 2, s.z + rz * side * 2, 0.42);
+  }
+
+  /* ------------------------------------------------------------ passengers */
+
+  /** The first empty passenger seat in v (1–3), or 0 when it's full (or a bike). */
+  freeSeat(v) {
+    if (v.bike) return 0;
+    const n = (v.type.seats || SEATS[v.slot.van ? 'van' : 'car']) - 1;
+    const taken = this.online?.seatsTaken?.(v.slot.id) || new Set();
+    for (let seat = 1; seat <= n; seat++) if (!taken.has(seat)) return seat;
+    return 0;
+  }
+
+  /** Online: into a friend's car as a passenger. They drive; my position rides along with the car. */
+  takeSeat(v, seat) {
+    this.riding = { v, seat };
+    this.player.velocity.set(0, 0, 0);
+    this.player.vault = null;
+    this.player.object.visible = false;
+    sfx.door();
+    this.follow.setVehicle(v);
+    this.placeRider();
+    const who = this.online?.driverOf(v.slot.id);
+    this.hud.toast(who ? `You're riding with ${who}. F get out when it slows down.` : 'F get out.', 3500);
+  }
+
+  /** Sat in the car: wherever it goes (they drive it, or it's left rolling), I go. */
+  placeRider() {
+    const v = this.riding?.v;
+    if (!v) return;
+    const s = v.state;
+    this.player.position.set(s.x, v.group.position.y, s.z);
+    this.player.velocity.set(s.vx, 0, s.vz);
+    this.player.facing = s.yaw;
+    this.player.speed = Math.hypot(s.vx, s.vz);
+  }
+
+  updateRiding(input) {
+    const v = this.riding.v;
+    if (this.live.get(v.slot.id) !== v) { this.leaveSeat(true); return; } // (gone)
+    this.placeRider();
+    const who = v.driver !== null && v.driver !== 'me' ? this.online?.driverOf(v.slot.id) : null;
+    this.prompt = who ? `Riding with ${who} · F get out` : 'F get out';
+    if (input.fPressed) this.leaveSeat();
+  }
+
+  /** Out of the passenger seat, on the passenger's side (left, in the UK). */
+  leaveSeat(force = false) {
+    const r = this.riding;
+    if (!r) return false;
+    const v = r.v;
+    if (!force && Math.hypot(v.state.vx, v.state.vz) > EXIT_SPEED) {
+      this.hud.toast('Not while it\'s going this fast!', 1500);
+      return false;
+    }
+    const spot = this.exitSpot(v, -1);
+    this.riding = null;
+    sfx.door();
+    this.player.object.visible = true;
+    this.player.teleport(spot.x, spot.z, v.state.yaw);
+    this.follow.setVehicle(null);
     return true;
   }
 
@@ -1144,6 +1224,7 @@ export class Vehicles {
 
   /** Map travel while driving: the car comes too. */
   travel(x, z) {
+    if (this.riding) { this.leaveSeat(true); return false; } // (a passenger travels on foot)
     const v = this.driving;
     if (!v) return false;
     const spot = this.world.collision.findFreeSpot(x, z, 2.3);
@@ -1196,7 +1277,12 @@ export class Vehicles {
 
   /** My car, for my position updates: its id, or null when I'm on foot. */
   get myCarId() {
-    return this.driving ? this.driving.slot.id : null;
+    return this.driving ? this.driving.slot.id : this.riding ? this.riding.v.slot.id : null;
+  }
+
+  /** My seat in that car: 0 driving, 1–3 a passenger. */
+  get mySeat() {
+    return this.riding ? this.riding.seat : 0;
   }
 
   /** Tells the lobby where a car I left has come to rest. */
@@ -1244,6 +1330,7 @@ export class Vehicles {
     s.wheelSpin += (speed / v.type.wheelRadius) * dt * Math.sign(forwardSpeed(s) || 1);
     v.touched = performance.now() / 1000;
     v.placeSolid();
+    if (this.riding?.v === v) this.placeRider(); // (I'm in it: straight away, so the camera doesn't trail a frame behind)
   }
 
   /** They got out (or left the lobby): the car stays where it is. */
@@ -1270,8 +1357,13 @@ export class Vehicles {
     v.placeSolid();
   }
 
-  /** The server says someone else is already driving my car: out you get. */
+  /** The server says someone else is already driving my car (or sat in my seat): out you get. */
   refused(id) {
+    if (this.riding?.v.slot.id === id) {
+      this.leaveSeat(true);
+      this.hud.toast('Someone else just sat there.', 3000);
+      return;
+    }
     if (this.driving?.slot.id !== id) return;
     this.exit(true);
     this.hud.toast('Someone else is already driving that one.', 3000);

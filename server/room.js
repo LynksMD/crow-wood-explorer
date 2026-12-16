@@ -22,6 +22,7 @@ import { Games } from './games.js';
  */
 const MAX_CARS = 4096; // car ids are indexes into the estate's parked cars
 const MAX_CARS_KEPT = 256; // moved cars remembered per lobby
+const MAX_SEAT = 3; // passenger seats: 1–3 (0 is the driver's); the game says how many a car has
 const ACT_REACH = 3.5; // m: a kick or punch only reaches a player this close (as the server last saw you both)
 
 export class Room {
@@ -176,7 +177,7 @@ export class Room {
     }
     const p = {
       id: this.nextId++, token, name, character, conn, away: false,
-      p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
+      p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
     };
     if (this.players.size === 0) { this.keeper = null; this.keeperDown = null; } // (a new lobby)
@@ -204,7 +205,7 @@ export class Room {
 
   summary(p) {
     return {
-      id: p.id, name: p.name, character: p.character, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, away: p.away, in: p.space || null,
+      id: p.id, name: p.name, character: p.character, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, ...(p.seat ? { ps: p.seat } : {}), away: p.away, in: p.space || null,
       rec: recordsOf(p.profile?.progress), eq: p.profile?.equipped || [],
     };
   }
@@ -260,14 +261,18 @@ export class Room {
     p.s = Number.isFinite(+msg.s) ? Math.max(0, Math.min(60, Math.round(+msg.s * 10) / 10)) : 0;
     p.m = mode;
     p.at = t;
-    // which car they're driving: one driver per car, first come first served
+    // which car they're in, and which seat (0 drives, 1–3 ride along): one person per seat, first come first served
     let car = mode === 'car' && Number.isInteger(msg.v) && msg.v >= 0 && msg.v < MAX_CARS ? msg.v : null;
-    if (car !== null && car !== p.v && this.driverOf(car, p.id)) {
-      this.send(p.conn, { t: 'carx', i: car });
+    let seat = car !== null && Number.isInteger(msg.ps) && msg.ps >= 1 && msg.ps <= MAX_SEAT ? msg.ps : 0;
+    if (car !== null && (car !== p.v || seat !== p.seat) && this.inSeat(car, seat, p.id)) {
+      this.send(p.conn, seat ? { t: 'carx', i: car, ps: seat } : { t: 'carx', i: car });
       car = null;
+      seat = 0;
     }
     p.v = car;
+    p.seat = seat;
     const pl = { t: 'pl', id: p.id, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v };
+    if (seat) pl.ps = seat;
     if (p.space) pl.in = p.space;
     // on play equipment (a swing seat, a pose, the skateboard) and its angles
     // (in a car, only 'bike': a wheelie on a motor bike, its angle in ra)
@@ -278,7 +283,12 @@ export class Room {
 
   /** The player (other than `exceptId`) currently driving car `i`, if any. */
   driverOf(i, exceptId = null) {
-    for (const o of this.players.values()) if (o.id !== exceptId && !o.away && o.m === 'car' && o.v === i) return o;
+    return this.inSeat(i, 0, exceptId);
+  }
+
+  /** The player (other than `exceptId`) sat in seat `seat` of car `i` (0: driving it), if any. */
+  inSeat(i, seat, exceptId = null) {
+    for (const o of this.players.values()) if (o.id !== exceptId && !o.away && o.m === 'car' && o.v === i && (o.seat || 0) === seat) return o;
     return null;
   }
 
@@ -355,6 +365,7 @@ export class Room {
     p.at = t;
     p.s = 0;
     p.v = null;
+    p.seat = 0;
     p.m = 'walk';
     this.broadcast({ t: 'pl', id: p.id, p: p.p, f: p.f, s: 0, m: 'walk', tp: 1, ...(s ? { in: s } : {}) }, p.id);
   }

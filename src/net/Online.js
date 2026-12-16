@@ -277,8 +277,15 @@ export class Online {
 
   /** The name of whoever else is driving car `id` right now, or null. */
   driverOf(id) {
-    for (const r of this.remotes.values()) if (r.carId === id && !r.away) return r.name;
+    for (const r of this.remotes.values()) if (r.carId === id && !r.seat && !r.away) return r.name;
     return null;
+  }
+
+  /** The passenger seats (1–3) other people are sat in, in car `id`. */
+  seatsTaken(id) {
+    const out = new Set();
+    for (const r of this.remotes.values()) if (r.carId === id && r.seat && !r.away) out.add(r.seat);
+    return out;
   }
 
   /** Other players on foot here, for a kick or punch to reach (src/game/Brawl.js): [{ x, z, r, remote: id }]. */
@@ -319,15 +326,16 @@ export class Online {
     if (!this.net?.open) return;
     const p = this.player.position, f = this.player.facing, s = this.player.speed;
     const car = this.vehicles?.myCarId ?? null;
+    const seat = car !== null ? this.vehicles?.mySeat || 0 : 0; // (1–3: riding along in someone's car)
     const ride = this.playKit?.netRide() || this.vehicles?.netRide?.() || null; // on a swing, the see-saw, a skateboard… (or a wheelie)
     const l = this.lastSent, now = performance.now();
-    const moved = !l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 0.02 || Math.abs(f - l.f) > 0.02 || car !== l.car || ride?.r !== l.ride;
+    const moved = !l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 0.02 || Math.abs(f - l.f) > 0.02 || car !== l.car || seat !== l.seat || ride?.r !== l.ride;
     if (!force && !moved && now - l.at < 1000) return; // standing still: a heartbeat a second
     const msg = { t: 'st', p: [r2(p.x), r2(p.y), r2(p.z)], f: Math.round(f * 1000) / 1000, s: Math.round(s * 10) / 10 };
-    if (car !== null) { msg.m = 'car'; msg.v = car; }
+    if (car !== null) { msg.m = 'car'; msg.v = car; if (seat) msg.ps = seat; }
     if (ride) { msg.r = ride.r; if (ride.ra) msg.ra = ride.ra; }
     this.net.send(msg);
-    this.lastSent = { x: p.x, y: p.y, z: p.z, f, car, ride: ride?.r, at: now };
+    this.lastSent = { x: p.x, y: p.y, z: p.z, f, car, seat, ride: ride?.r, at: now };
   }
 
   /** Shared play-equipment state (see-saw tilt, roundabout spin): { id: 'seesaw:0', s: [numbers] }. */
@@ -452,11 +460,12 @@ class RemotePlayer {
     this.collider.disabled = true;
     this.label = { id: `remote-${p.id}`, text: p.name, kind: 'npc', position: new THREE.Vector3(), maxDist: 120 };
     this.ready = false;
-    this.carId = null; // the car they're driving (Vehicles draws it), or null on foot
+    this.carId = null; // the car they're in (Vehicles draws it), or null on foot
+    this.seat = 0; // in it: 0 driving, 1–3 a passenger
     this.space = p.in || null; // the shop or pub they're inside (src/game/interiors), or null
     this.here = true; // in the same place as us (both on the street, or in the same building)
     this.setCharacter(p.character);
-    if (p.p) this.push({ p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, tp: 1, in: p.in });
+    if (p.p) this.push({ p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, ps: p.ps, tp: 1, in: p.in });
   }
 
   async setCharacter(id) {
@@ -478,7 +487,8 @@ class RemotePlayer {
   push(m) {
     const now = performance.now();
     if (m.tp) this.buffer.length = 0; // travelled: jump there, don't slide across the map
-    this.buffer.push({ at: now, x: m.p[0], y: m.p[1], z: m.p[2], f: m.f, s: m.s, car: m.m === 'car' && Number.isInteger(m.v) ? m.v : null });
+    const car = m.m === 'car' && Number.isInteger(m.v) ? m.v : null;
+    this.buffer.push({ at: now, x: m.p[0], y: m.p[1], z: m.p[2], f: m.f, s: m.s, car, seat: car !== null && Number.isInteger(m.ps) ? m.ps : 0 });
     if (this.buffer.length > 30) this.buffer.splice(0, this.buffer.length - 30);
     // what they're on (see PlayKit.afterNet, which seats and poses them)
     this.ride = typeof m.r === 'string' ? m.r : null;
@@ -515,12 +525,20 @@ class RemotePlayer {
     this.object.visible = true;
     this.ready = !!this.character;
     // in a car: the car is drawn (and is solid) instead of them
-    const car = c.car ?? null, vehicles = this.online.vehicles;
-    if (car !== this.carId) {
+    const car = c.car ?? null, seat = car !== null ? c.seat || 0 : 0, vehicles = this.online.vehicles;
+    if (car !== this.carId || seat !== this.seat) {
       if (this.carId !== null) vehicles?.remoteRelease(this.id);
+      // riding along with me, or in the car I'm sat in: say who got in and out
+      const mine = vehicles?.myCarId ?? null;
+      if (this.seat && this.carId === mine && mine !== null && !(car === mine && seat)) this.online.hud.toast(`${this.name} got out`);
+      if (seat && car === mine && mine !== null && this.carId !== car) this.online.hud.toast(`${this.name} got in`);
       this.carId = car;
+      this.seat = seat;
     }
-    if (car !== null && vehicles) vehicles.remoteDrive(this.id, car, pos, this.facing, this.speed, dt);
+    if (car !== null && !seat && vehicles) vehicles.remoteDrive(this.id, car, pos, this.facing, this.speed, dt);
+    // a passenger: sat in the car wherever it's drawn (its driver's position), not trailing behind it
+    const ridingIn = seat ? vehicles?.live.get(car) : null;
+    if (ridingIn) pos.set(ridingIn.state.x, ridingIn.group.position.y, ridingIn.state.z);
     // inside a shop or pub we're not in: not drawn; seen from the street, their name hangs by its door
     const interiors = this.online.interiors, mine = interiors?.spaceId ?? null;
     this.here = this.space === mine;
@@ -539,7 +557,7 @@ class RemotePlayer {
       this.label.position.set(door.x, door.y + 2.6, door.z);
       this.character?.update(dt, { speed: 0, camera, facing: this.facing, pose: this.pose });
     } else if (this.character) {
-      this.label.position.set(pos.x, pos.y + (car !== null ? 2.4 : this.character.def.height + 0.5), pos.z);
+      this.label.position.set(pos.x, pos.y + (car !== null ? 2.4 + seat * 0.4 : this.character.def.height + 0.5), pos.z); // (passengers' names stack above the driver's)
       const wheelie = this.ride === 'bike' ? Number(this.rideA?.[0]) || 0 : 0;
       if (!bike || !vehicles.seatRemote(this.character, car, dt, wheelie)) this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
     }

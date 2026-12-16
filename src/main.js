@@ -707,6 +707,9 @@ async function main() {
         touchBtn('touch-l', ''); // (L does nothing while driving)
         touchBtn('touch-punch', '');
         touchBtn('touch-kick', '');
+      } else if (vehicles.riding) {
+        touchBtn('touch-f', 'Get out'); // (a passenger: nothing else to do but enjoy the ride)
+        for (const b of ['touch-jump', 'touch-b', 'touch-r', 'touch-l', 'touch-punch', 'touch-kick']) touchBtn(b, '');
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';

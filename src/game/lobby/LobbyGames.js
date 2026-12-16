@@ -151,6 +151,7 @@ export class LobbyGames {
     this.online.interiors?.leaveNow?.(); // out of the shop
     if (this.football.inMatch && !this.football.link) this.football.endMatch();
     if (kind !== 'race' && this.vehicles?.driving) this.vehicles.exit(true);
+    if (this.vehicles?.riding) this.vehicles.exit(true); // (a passenger plays on foot, or races their own car)
   }
 
   bounceState(g) {
