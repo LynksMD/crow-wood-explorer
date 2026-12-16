@@ -277,7 +277,8 @@ export class SeeSaw extends Item {
     this.rest = [0, 0];
     this.pivot.rotation.z = this.a;
     for (const i of [0, 1]) this.addSpot(i ? 1.85 : -1.85, 0, 'sit on the see-saw', () => kit.startSeat(this, i), { slot: i, r: 0.95 });
-    kit.world.collision.addSegment(...this.w(-1.45, 0), ...this.w(1.45, 0), { h: 0.5, vault: true });
+    // solid, but not a fence to climb over: walk round it or sit on an end (issue #84)
+    kit.world.collision.addSegment(...this.w(-1.45, 0), ...this.w(1.45, 0), { h: 0.5, vault: false, kind: 'seesaw' });
   }
 
   /** Is this seat's end on the ground? (seat 0 is the -x end, down when the beam tilts +) */
