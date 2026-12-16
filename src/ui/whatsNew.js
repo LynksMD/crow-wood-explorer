@@ -5,6 +5,11 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-indicators',
+    date: '16 Dec 2026',
+    items: ['Other drivers use their indicators now, so you can see which way they\'re about to turn'],
+  },
+  {
     id: '2026-12-16-paper-round',
     date: '16 Dec 2026',
     items: [
