@@ -17,7 +17,7 @@ page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(`[console.error] ${m.text()}`); });
 await page.evaluateOnNewDocument((q) => {
   localStorage.setItem('explorer.quality', q); localStorage.setItem('explorer.drs', '0');
-  localStorage.removeItem('explorer.story');
+  localStorage.removeItem('explorer.save'); // (the story's progress is in the save now: src/account/SaveStore.js)
 }, quality);
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => window.game && !document.getElementById('btn-freeroam')?.disabled, { timeout: 900000 });
@@ -156,7 +156,7 @@ await frames(6);
 s = await state();
 check('mission complete', s.step === 'done', JSON.stringify(s));
 check('banner says so', /Mission complete/.test(await ev(() => document.getElementById('ob-banner').textContent)));
-const saved = await ev(() => JSON.parse(localStorage.getItem('explorer.story')));
+const saved = await ev(() => JSON.parse(localStorage.getItem('explorer.save'))?.story);
 check('progress saved, done unseen', saved?.missions?.['roof-ball']?.done === 1 && saved.missions['roof-ball'].clean === true, JSON.stringify(saved));
 await shot('06-complete');
 

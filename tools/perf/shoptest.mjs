@@ -79,7 +79,7 @@ for (const kind of ['shop', 'takeaway', 'pub']) {
   await frames(6);
   p = await prompt();
   check(`${kind}: counter prompt`, /^F (buy|talk to) /.test(p), JSON.stringify(p));
-  const cash = () => ev(() => ({ b: window.game.money.balance, shown: document.getElementById('money').textContent, saved: JSON.parse(localStorage.getItem('explorer.profile') || '{}').progress?.moneySpent || 0 }));
+  const cash = () => ev(() => ({ b: window.game.money.balance, shown: document.getElementById('money').textContent, saved: JSON.parse(localStorage.getItem('explorer.save') || '{}').profile?.progress?.moneySpent || 0 }));
   const buyFirst = async (what) => {
     const c0 = await cash();
     await tap('KeyF');

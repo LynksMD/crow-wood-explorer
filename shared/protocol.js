@@ -27,7 +27,11 @@
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
  * server → client
- *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null }
+ *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null, account }
+ *   (welcome.account: { username } when this connection is signed in to an account, else null. The server alone decides
+ *    that, from the session cookie on the WebSocket handshake (server/worker.js, docs/accounts.md); nothing in hello can
+ *    claim it. A signed-in player's profile is the account's lobby-verified progress, and their saves go back there;
+ *    a guest's profile is keyed by token as before)
  *   kp { … } (the keeper, from the host) · kc {} (the keeper caught you) · sd { a, id, won? } (player id's showdown with him; won: he's out for the night)
  *   (welcome.down: someone beat the keeper tonight, so the park's open)
  *   clock { clock, id }   player id skipped the night or the day: the lobby's park clock is now `clock` (minutes since Monday 00:00)

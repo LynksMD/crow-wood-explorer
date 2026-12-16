@@ -104,4 +104,4 @@ If a limit is hit, Cloudflare refuses new work until the next day (UTC). Nothing
 ## Not done yet
 
 - Phones and tablets: online works in a mobile browser, but the touch controls haven't been tested on a real device.
-- Accounts: a profile lives in one browser. Clearing site data loses the token and starts a new profile.
+- Guests: a guest's profile lives in one browser, so clearing site data loses the token and starts a new profile. Player accounts (username + password, progress saved on the server, `/api/*` in the same Worker) fix that; see [accounts.md](accounts.md).
