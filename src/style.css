@@ -452,6 +452,10 @@ body.touch #touch-actions { display: flex; }
 #touch-actions button:active { background: rgba(124, 195, 106, 0.6); }
 #touch-actions button[hidden] { display: none; }
 #touch-jump { min-width: 84px !important; min-height: 84px !important; border-radius: 50% !important; }
+/* Punch / Kick sit in a row to the left of Jump (not stacked above it: short landscape phones) */
+#touch-strikes { display: flex; gap: 8px; position: absolute; right: 96px; bottom: 14px; }
+#touch-strikes:not(:has(button:not([hidden]))) { display: none; }
+#touch-strikes button { min-width: 68px; }
 
 /* Character select (menu step "characters") */
 .chars-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-bottom: 12px; }

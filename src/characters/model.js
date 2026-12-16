@@ -8,6 +8,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
  *
  *  - +Y up, feet at y = 0, facing -Z, real height in metres;
  *  - one skeleton; clips named Idle, Walk, Run (loops), Jump, Climb, Kick, Wave, Use (one-shots),
+ *    optionally Punch (without one, the rig throws the right arm forward itself: Rig.jabPose);
  *    optional held poses Sit, Hang, Slide, Skate, Push, Crouch, Pull, Jiggle and the moving ones
  *    Ladder, Bars, Crawl (loops; character.update({ pose, rate }), see poseClip());
  *  - root node extras: { crow: { kind: 'character', height, clips: { Walk: { speed }, Run: { speed } } } }
@@ -72,6 +73,9 @@ const LAND_TIME = 0.36; // a landing's knee-dip, down and back up
 const MAX_BANK = 0.26; // lean into a turn
 const MAX_PITCH = 0.14; // lean forwards speeding up, back when pulling up
 const MAX_LOOK = 0.4; // the head turns into a turn ahead of the body
+// A punch for models without a Punch clip (src/game/Brawl.js): the right arm thrown straight out in
+// front, the chest turning into it, then pulled back. Seconds: out, held, back.
+const JAB = { out: 0.09, hold: 0.06, back: 0.2, twist: 0.38 };
 
 const { clamp, damp, lerp } = THREE.MathUtils;
 const smooth = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -108,6 +112,10 @@ class Rig {
     this.object.add(scene);
     this.neck = scene.getObjectByName('neck');
     this.head = scene.getObjectByName('head');
+    this.chest = scene.getObjectByName('chest');
+    this.arm = scene.getObjectByName('upper_arm_R');
+    this.forearm = scene.getObjectByName('forearm_R');
+    this.jab = null; // { t } a punch thrown by hand (no Punch clip)
 
     this.mixer = new THREE.AnimationMixer(scene);
     this.actions = {};
@@ -163,6 +171,7 @@ class Rig {
 
   trigger(name) {
     const a = this.actions[name];
+    if (!a && name === 'Punch' && this.arm) { this.jab = { t: 0 }; return; }
     if (!a) return;
     if (this.oneShot && this.oneShot !== a) this.oneShot.stop();
     a.reset();
@@ -202,6 +211,52 @@ class Rig {
     this.blend(dt, speed);
     this.mixer.update(dt);
     this.lean(dt, speed);
+    if (this.jab) this.jabPose(dt);
+  }
+
+  /** How far through a hand-thrown punch we are: 0 (arm where the clips put it) … 1 (fully out). */
+  jabWeight() {
+    const t = this.jab.t;
+    if (t < JAB.out) return smooth(t, 0, JAB.out);
+    if (t < JAB.out + JAB.hold) return 1;
+    return 1 - smooth(t, JAB.out + JAB.hold, JAB.out + JAB.hold + JAB.back);
+  }
+
+  /**
+   * A punch on top of whatever the clips are doing: the chest turns the right shoulder forwards, the
+   * upper arm swings to point straight ahead at shoulder height and the elbow straightens.
+   */
+  jabPose(dt) {
+    this.jab.t += dt;
+    if (this.jab.t >= JAB.out + JAB.hold + JAB.back) { this.jab = null; return; }
+    const w = this.jabWeight();
+    if (w <= 0) return;
+    this.object.getWorldQuaternion(_body);
+    const fwd = _fwd.set(0, 0, -1).applyQuaternion(_body);
+    const up = _up.set(0, 1, 0).applyQuaternion(_body);
+    const right = _right.crossVectors(fwd, up);
+    // which side the arm really is on (it's named for the model's own right; the rig is turned round)
+    this.arm.getWorldPosition(_a);
+    (this.chest || this.arm.parent).getWorldPosition(_b);
+    const side = _a.sub(_b).dot(right) >= 0 ? 1 : -1;
+    if (this.chest?.parent) {
+      // turn the chest so that shoulder comes forwards
+      this.chest.parent.getWorldQuaternion(_parent).invert();
+      _axis.copy(up).applyQuaternion(_parent);
+      this.chest.quaternion.premultiply(_q.setFromAxisAngle(_axis, JAB.twist * w * side));
+    }
+    // the upper arm: from wherever it hangs to straight out in front (a touch up, in towards the middle)
+    const arm = this.arm;
+    arm.updateWorldMatrix(true, false);
+    arm.getWorldQuaternion(_bone);
+    const dir = _a.set(0, 1, 0).applyQuaternion(_bone);
+    const aim = _b.copy(fwd).addScaledVector(up, 0.1).addScaledVector(right, -0.18 * side).normalize();
+    const to = _c.copy(dir).lerp(aim, w).normalize();
+    _q.setFromUnitVectors(dir, to);
+    arm.parent.getWorldQuaternion(_parent).invert();
+    arm.quaternion.copy(_parent.multiply(_q.multiply(_bone)));
+    // a straight arm: the forearm lines up with the upper arm
+    this.forearm?.quaternion.slerp(_ident, w * 0.9);
   }
 
   /** How fast we're turning and speeding up, smoothed (they come from speed and facing alone). */
@@ -344,6 +399,14 @@ class Rig {
 }
 
 const _body = new THREE.Quaternion();
+const _bone = new THREE.Quaternion();
+const _ident = new THREE.Quaternion();
+const _fwd = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
 const _parent = new THREE.Quaternion();
 const _q = new THREE.Quaternion();
 const _axis = new THREE.Vector3();

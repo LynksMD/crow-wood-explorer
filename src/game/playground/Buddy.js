@@ -93,7 +93,7 @@ export class Buddy {
     const npc = this.npc;
     if (!npc) return;
     this.lineCool -= dt;
-    if (npc.down) return; // knocked over by a car: picks up where they were once they're back up
+    if (npc.down || npc.reel) return; // knocked over (a car, a kick) or staggering: picks up where they were once they're back up
     if (this.kit.football?.inMatch) { if (this.state !== 'free') this.release(); return; }
     if (this.state === 'free') return;
     npc.controlled = true;

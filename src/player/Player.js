@@ -14,6 +14,7 @@ const RADIUS = 0.4;
 const VAULT_TIME = 0.62; // seconds to climb over a waist-high fence (taller ones take longer)
 const VAULT_REACH = 1.15; // how close (centre to fence) you need to be
 const STEP_UP = 0.45; // highest ledge you can walk up onto (a play deck or a ramp's side is a wall)
+const KNOCK_TIME = 0.5; // s rocking back from a kick or punch (online)
 
 /** Third-person walker: camera-relative movement, collisions, jumping. */
 export class Player {
@@ -38,6 +39,7 @@ export class Player {
     this.attached = null; // { pose, pitch, roll, hands, speed } while on play equipment: the PlayKit moves us
     this.launched = null; // { onLand } flung off a swing or roundabout: keep the momentum until we land
     this.surface = null; // { heightAt(x, z), clamp(x, z) → [x, z] } walking on a roof (story/Pavilion.js): no walls, its own floor
+    this.knock = null; // { vx, vz, t } shoved by someone's kick or punch (online, src/game/Brawl.js): pushed back, rocking on your heels
     this.setCharacter(character);
   }
 
@@ -133,6 +135,13 @@ export class Player {
     }
   }
 
+  /** Hit by a kick or punch going (vx, vz) m/s: knocked back a step or two. Not on equipment or mid-climb. */
+  shove(vx, vz) {
+    if (this.attached || this.vault || this.frozen || this.surface) return false;
+    this.knock = { vx, vz, t: 0 };
+    return true;
+  }
+
   teleport(x, z, facing = this.facing) {
     this.surface = null;
     const free = this.world.collision.findFreeSpot(x, z, RADIUS);
@@ -182,8 +191,11 @@ export class Player {
     }
     this.velocity.y -= GRAVITY * dt;
 
+    // knocked back by a kick or punch: on top of walking, dying away fast
+    const kn = this.knock;
+    const kx = kn ? kn.vx : 0, kz = kn ? kn.vz : 0;
     // Move in small sub-steps so fast movement / low frame rates can't tunnel through walls.
-    const stepX = this.velocity.x * dt, stepZ = this.velocity.z * dt;
+    const stepX = (this.velocity.x + kx) * dt, stepZ = (this.velocity.z + kz) * dt;
     const steps = Math.max(1, Math.ceil(Math.hypot(stepX, stepZ) / (RADIUS * 0.5)));
     const startX = this.position.x, startZ = this.position.z;
     let x = startX, z = startZ;
@@ -198,9 +210,13 @@ export class Player {
     }
     if (this.bounds) [x, z] = this.bounds(x, z);
     // Remove velocity lost to collisions so we slide along walls instead of sticking.
+    // (the knock isn't yours to keep: what's left after it is; up against a wall it's spent)
     if (dt > 0) {
-      this.velocity.x = (x - startX) / dt;
-      this.velocity.z = (z - startZ) / dt;
+      const ks = Math.hypot(kx, kz);
+      const spent = ks > 0 && Math.hypot(x - startX - stepX, z - startZ - stepZ) > ks * dt * 0.5; // (stopped short)
+      this.velocity.x = (x - startX) / dt - (spent ? 0 : kx);
+      this.velocity.z = (z - startZ) / dt - (spent ? 0 : kz);
+      if (spent) kn.vx = kn.vz = 0;
     }
     this.position.x = x;
     this.position.z = z;
@@ -227,6 +243,17 @@ export class Player {
     }
 
     this.character.update(dt, { speed: this.speed, camera, facing: this.facing, screenDirX: this.screenDirX, airborne: !this.grounded, vy: this.velocity.y });
+    if (kn) this.updateKnock(dt);
+  }
+
+  /** The knock dies away; you rock back on your heels (the 'Fall' pose, a little way) and come back up. */
+  updateKnock(dt) {
+    const kn = this.knock;
+    kn.t += dt;
+    const k = Math.exp(-6 * dt);
+    kn.vx *= k; kn.vz *= k;
+    if (kn.t >= KNOCK_TIME) { this.knock = null; resetPose(this.character); return; }
+    applyPose(this.character, 'Fall', { pitch: 0.3 * Math.sin(Math.PI * kn.t / KNOCK_TIME), facing: this.facing, t: kn.t });
   }
 
   /** Sitting on a swing, hanging from the bars…: the PlayKit has put us in place, we just strike the pose. */

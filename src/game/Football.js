@@ -187,13 +187,17 @@ export class Football {
     return !!this.frame && this.frame.inside(pos.x, pos.z, -margin);
   }
 
-  /** Free-roam kick in the direction the camera looks, lofted a little. */
-  freeKick(yaw) {
+  /**
+   * Free-roam kick in the direction `yaw` (F: where the camera looks; the kick key, src/game/Brawl.js:
+   * the way you kick it), lofted a little. power scales it (a punch at the ball is a soft 0.45);
+   * clip: the move your character makes.
+   */
+  freeKick(yaw, { power = 1, clip = 'Kick' } = {}) {
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    const k = this.player.mods?.kick ?? 1; // the Power stat (the server accepts up to 30 m/s)
+    const k = (this.player.mods?.kick ?? 1) * power; // the Power stat (the server accepts up to 30 m/s)
     const v = [fx * 10.5 * k, 4.2 * Math.sqrt(k), fz * 10.5 * k];
     this.ball.kick(v[0], v[1], v[2]);
-    this.player.character.trigger?.('Kick');
+    this.player.character.trigger?.(clip);
     this.strikeFeedback(Math.hypot(...v), 0);
     if (this.net?.role === 'guest') {
       // show it straight away; the host applies the same kick a moment later

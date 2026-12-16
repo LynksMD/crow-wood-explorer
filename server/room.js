@@ -22,6 +22,7 @@ import { Games } from './games.js';
  */
 const MAX_CARS = 4096; // car ids are indexes into the estate's parked cars
 const MAX_CARS_KEPT = 256; // moved cars remembered per lobby
+const ACT_REACH = 3.5; // m: a kick or punch only reaches a player this close (as the server last saw you both)
 
 export class Room {
   /**
@@ -112,6 +113,7 @@ export class Room {
       case 'kick': return this.onKick(p, msg);
       case 'ball': return this.onBall(p, msg);
       case 'say': return this.onSay(p, msg);
+      case 'act': return this.onAct(p, msg);
       case 'save': return this.onSave(p, msg);
       case 'ch': return this.onCharacter(p, msg);
       case 'gate': return this.onGate(p, msg);
@@ -172,7 +174,7 @@ export class Room {
     }
     const p = {
       id: this.nextId++, token, name, character, conn, away: false,
-      p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], ballAt: 0, sayAt: 0,
+      p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
     };
     if (this.players.size === 0) this.keeper = null; // (a new lobby)
@@ -425,6 +427,23 @@ export class Room {
     target.caughtAt = t;
     target.warpUntil = t + 5000; // (their game walks them out of the park: that move is allowed, like a game's)
     this.send(target.conn, { t: 'kc' });
+  }
+
+  /**
+   * A kick or punch on foot (src/game/Brawl.js): { a: 'k' | 'p', to?: player id it hit }. Passed on
+   * to everyone else so they see it; `to` only when that player is really next to the one striking.
+   * At most 4 a second each.
+   */
+  onAct(p, msg) {
+    if (msg.a !== 'k' && msg.a !== 'p') return;
+    const t = this.now();
+    p.actAt = p.actAt.filter((k) => t - k < 1000);
+    if (p.actAt.length >= 4) return;
+    p.actAt.push(t);
+    const out = { t: 'act', id: p.id, a: msg.a };
+    const to = this.players.get(Number(msg.to));
+    if (to && to !== p && !to.away && to.p && p.p && Math.hypot(to.p[0] - p.p[0], to.p[2] - p.p[2]) <= ACT_REACH) out.to = to.id;
+    this.broadcast(out, p.id);
   }
 
   onSay(p, msg) {

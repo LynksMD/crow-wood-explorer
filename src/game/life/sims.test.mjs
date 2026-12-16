@@ -308,6 +308,52 @@ test('walkers: hit by a car they go down, get up, and run off', () => {
   assert.ok(sim.events.some((e) => e.type === 'hit') && sim.events.some((e) => e.type === 'shout'));
 });
 
+test('walkers: punched they stagger back and run off shouting; kicked they go down on their back', () => {
+  const net = plus();
+  const sim = new WalkerSim(net, { rand: seeded(14), sidewalkOf: pavement });
+  const a = sim.spawn(laneOf(net, 1, 5), 50, { dog: true });
+  for (let i = 0; i < 10; i++) sim.step(DT, {});
+  const x0 = a.x;
+  // punched from the west, going east (+x)
+  assert.equal(sim.strike(a, 2.4, 0, false), true);
+  assert.equal(a.mode, 'reel');
+  assert.ok(sim.events.some((e) => e.type === 'shout' && e.walker === a), 'says something');
+  assert.ok(sim.events.some((e) => e.type === 'bark'), 'the dog barks');
+  sim.events.length = 0;
+  for (let i = 0; i < 6; i++) sim.step(DT, {});
+  assert.ok(a.x > x0 + 0.15, `knocked back east (${(a.x - x0).toFixed(2)} m)`);
+  assert.ok(a.fall > 0.05 && a.fall < 0.4 && a.fallBack, 'rocked back on their heels, not over');
+  for (let i = 0; i < 30; i++) sim.step(DT, {});
+  assert.equal(a.mode, 'flee');
+  for (let i = 0; i < 30; i++) sim.step(DT, {});
+  assert.ok(a.speed > 3, 'running');
+  assert.ok(a.fall < 0.05, 'upright');
+  // heading east along the road: they ran away from the punch, not back past it
+  assert.ok(-Math.sin(a.yaw) > 0.5, `running away (heading ${a.yaw.toFixed(2)})`);
+
+  const b = sim.spawn(laneOf(net, 3, 5), 40);
+  for (let i = 0; i < 10; i++) sim.step(DT, {});
+  assert.equal(sim.strike(b, 0, -4.2, true), true);
+  assert.equal(b.mode, 'down');
+  assert.equal(sim.strike(b, 0, -4.2, true), false, 'not again while they\'re down');
+  for (let i = 0; i < 30; i++) sim.step(DT, {});
+  assert.ok(b.fall > 0.9 && b.fallBack, 'flat on their back');
+  sim.events.length = 0;
+  for (let i = 0; i < 30 * 4; i++) sim.step(DT, {});
+  assert.ok(b.mode === 'flee' || b.mode === 'walk');
+  assert.ok(sim.events.some((e) => e.type === 'shout' && e.walker === b), 'complains once they\'re up');
+});
+
+test('walkers: a fight nearby sends people running', () => {
+  const net = plus();
+  const sim = new WalkerSim(net, { rand: seeded(15), sidewalkOf: pavement });
+  const a = sim.spawn(laneOf(net, 1, 5), 50);
+  for (let i = 0; i < 10; i++) sim.step(DT, {});
+  sim.step(DT, { alarm: { x: a.x + 6, z: a.z, r: 16, kind: 'fight' } });
+  assert.equal(a.mode, 'flee');
+  assert.ok(sim.events.some((e) => e.type === 'shout' && e.walker === a));
+});
+
 /* -------------------------------------------------------------------- crows */
 
 test('crows: running at a flock puts it up as a ripple; it circles, then lands again', () => {

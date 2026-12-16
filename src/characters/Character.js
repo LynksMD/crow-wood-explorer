@@ -22,7 +22,7 @@ import { loadCharacterModel } from './model.js';
  *   character.object      THREE.Object3D to add to the scene
  *   character.update(dt, { speed, camera, facing, airborne?, vaulting?, pose?, vy? })   pose: 'Sit' | 'Hang' | … (models only)
  *   character.setPhoto(src)   swap the photo at runtime (used by drag-and-drop)
- *   character.trigger(name)   one-off action ('Kick', 'Wave', 'Use')
+ *   character.trigger(name)   one-off action ('Kick', 'Punch', 'Wave', 'Use')
  */
 export class Character {
   constructor(def) {
@@ -261,9 +261,16 @@ export class Character {
     if (sh.name === 'Wave') { arm.rotation.z = 2.5 * e; arm.rotation.x = Math.sin(sh.t * 12) * 0.25 * e; }
     else if (sh.name === 'Use') arm.rotation.x = 1.35 * e;
     else if (sh.name === 'Kick') this.legs[1].rotation.x = 1.1 * e; // forwards
+    else if (sh.name === 'Punch') {
+      // straight out fast, back slower; the body turns into it
+      const j = sh.t < sh.dur * 0.3 ? Math.sin((Math.PI / 2) * (sh.t / (sh.dur * 0.3))) : 1 - (sh.t - sh.dur * 0.3) / (sh.dur * 0.7);
+      arm.rotation.x = 1.55 * j;
+      arm.rotation.z = -0.15 * j;
+      this.body.rotation.y += 0.35 * j;
+    }
   }
 }
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
-const SHOT_TIME = { Wave: 1.2, Use: 0.7, Kick: 0.5 };
+const SHOT_TIME = { Wave: 1.2, Use: 0.7, Kick: 0.5, Punch: 0.36 };
