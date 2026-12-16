@@ -10,16 +10,18 @@ import { FIT, pedalAt } from './types.js';
  * clip isn't changing. Call after character.update(dt, { pose: 'Sit' }) with the bike already placed.
  */
 export function poseRider(character, v) {
-  const kind = v.type.electric ? 'electric' : 'pedal', fit = FIT[kind], g = v.group, root = character.object;
+  const kind = v.type.kind || (v.type.electric ? 'surron' : 'pedal'), fit = FIT[kind], root = character.object;
+  // (the chassis: the bike less its wheelie, which tips it up about the back tyre)
+  const g = v.chassis || v.group, up = v.chassis ? v.chassis.rotation.x : 0;
   const crank = v.crank;
-  applyPose(character, 'Sit', { pitch: g.rotation.x, facing: g.rotation.y, roll: g.rotation.z, hands: 'handles' });
-  g.updateWorldMatrix(true, true);
+  applyPose(character, 'Sit', { pitch: v.group.rotation.x + up, facing: v.group.rotation.y, roll: v.group.rotation.z, hands: 'handles' });
+  v.group.updateWorldMatrix(true, true);
   // the character hangs off its own parent (the player, or someone online): put its root on the saddle
   root.parent.updateWorldMatrix(true, false);
   root.position.copy(root.parent.worldToLocal(g.localToWorld(_t.set(...fit.seat))));
   const rig = character.rig;
   if (!rig) {
-    const swing = kind === 'pedal' ? Math.sin(crank) * 0.3 : 0;
+    const swing = fit.crankLength ? Math.sin(crank) * 0.3 : 0;
     if (character.legs) { character.legs[0].rotation.x = 0.95 - swing; character.legs[1].rotation.x = 0.95 + swing; }
     return;
   }

@@ -146,7 +146,9 @@ async function main() {
   // touch screens: on-screen buttons press the same keys
   if (window.matchMedia?.('(pointer: coarse)').matches) document.body.classList.add('touch');
   for (const btn of document.querySelectorAll('#touch-actions button')) {
-    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); input.press(btn.dataset.key); });
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); input.press(btn.dataset.key); if (input.enabled) input.keys.add(btn.dataset.key); });
+    // (held down, it's held: the car's handbrake, a wheelie)
+    for (const up of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(up, () => input.keys.delete(btn.dataset.key));
   }
   const touchBtn = (id, label) => {
     const el = document.getElementById(id);
@@ -637,7 +639,7 @@ async function main() {
         touchBtn('touch-punch', '');
         touchBtn('touch-kick', '');
       } else if (vehicles.driving) {
-        touchBtn('touch-jump', vehicles.driving.bike ? 'Hop' : 'Drift'); // (it sends Space: the handbrake)
+        touchBtn('touch-jump', vehicles.driving.bike ? (vehicles.driving.type.wheelie ? 'Wheelie' : 'Hop') : 'Drift'); // (it sends Space: the handbrake, a hop, a wheelie)
         touchBtn('touch-f', vehicles.driving.bike ? 'Get off' : 'Get out');
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
@@ -647,7 +649,7 @@ async function main() {
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
-        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F get on the .*bike/.test(prompt) ? 'Ride' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
+        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F (get on|hot-wire) the /.test(prompt) ? 'Ride' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
         touchBtn('touch-l', lano && !hideSeek.active && !night.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');

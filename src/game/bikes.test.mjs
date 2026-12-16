@@ -5,8 +5,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createVehicleState, stepVehicle, forwardSpeed, VEHICLE_TYPES } from './vehicleSim.js';
-import { BIKE_TYPES, FIT, cadence, leanFor, pedalAt, tooSteep } from './bikes/types.js';
+import { BIKE_TYPES, FIT, cadence, leanFor, pedalAt, tooSteep, stepWheelie, LOOP_OUT, WHEELIE_MIN } from './bikes/types.js';
 import { buildBike } from './bikes/model.js';
+import { byDoor } from './bikes/Bikes.js';
+import { CollisionWorld } from '../world/collision.js';
 import { elbow, poseRider } from './bikes/rider.js';
 
 const DT = 1 / 60;
@@ -15,14 +17,61 @@ const ride = (T, secs, controls, s = createVehicleState(0, 0, 0), surface = () =
   return s;
 };
 
-test('a pedal bike beats sprinting, the electric one beats that, and neither catches a car', () => {
-  const v = (T) => forwardSpeed(ride(T, 20, { throttle: 1 }));
-  const pedal = v(BIKE_TYPES.pedal), electric = v(BIKE_TYPES.electric);
-  assert.ok(pedal > 9 && pedal < 11.5, `pedal ${pedal}`);
-  assert.ok(electric > 14 && electric < 18, `electric ${electric}`);
-  assert.ok(electric < VEHICLE_TYPES.car.top * 0.6);
+const KINDS = ['pedal', 'surron', 'talaria', 'moped', 'motorbike'];
+
+test('a pedal bike beats sprinting, a Sur-Ron does about 47 mph and a Talaria a bit more; mopeds and motorbikes are quicker still, and none catches a car', () => {
+  const v = (T) => forwardSpeed(ride(T, 30, { throttle: 1 }));
+  const sp = Object.fromEntries(KINDS.map((k) => [k, v(BIKE_TYPES[k])]));
+  const mph = (k) => sp[k] * 2.23694;
+  assert.ok(sp.pedal > 9 && sp.pedal < 11.5, `pedal ${sp.pedal}`);
+  assert.ok(mph('surron') > 42 && mph('surron') < 47.5, `Sur-Ron ${mph('surron')} mph`);
+  assert.ok(sp.talaria > sp.surron && mph('talaria') < 52.5, `Talaria ${mph('talaria')} mph`);
+  assert.ok(mph('moped') > 48 && mph('moped') < 56, `moped ${mph('moped')} mph`);
+  assert.ok(sp.motorbike > sp.moped && sp.motorbike < VEHICLE_TYPES.car.top * 0.85, `motorbike ${mph('motorbike')} mph`);
+  // and an electric one gets going much quicker than a moped
+  const t3 = (k) => forwardSpeed(ride(BIKE_TYPES[k], 2, { throttle: 1 }));
+  assert.ok(t3('surron') > t3('moped') * 1.4, `off the line: Sur-Ron ${t3('surron')}, moped ${t3('moped')}`);
   const grass = forwardSpeed(ride(BIKE_TYPES.pedal, 20, { throttle: 1 }, undefined, () => 'trail'));
-  assert.ok(grass < pedal && grass > 8.5, `still good on grass: ${grass}`);
+  assert.ok(grass < sp.pedal && grass > 8.5, `still good on grass: ${grass}`);
+  assert.equal(BIKE_TYPES.electric, BIKE_TYPES.surron, '(an old "electric" is a Sur-Ron)');
+});
+
+test('petrol bikes have to be hot-wired; the electric ones and push bikes do not', () => {
+  for (const k of ['moped', 'motorbike']) assert.ok(BIKE_TYPES[k].ignition && BIKE_TYPES[k].petrol, k);
+  for (const k of ['pedal', 'surron', 'talaria']) assert.ok(!BIKE_TYPES[k].ignition, k);
+  for (const k of ['surron', 'talaria', 'moped', 'motorbike']) assert.ok(BIKE_TYPES[k].wheelie > 0, `${k} wheelies`);
+  assert.ok(!BIKE_TYPES.pedal.wheelie && BIKE_TYPES.pedal.hop > 0, 'a push bike hops');
+});
+
+test('wheelies: Space and W lift the front, letting off brings it down, keep it pinned and you loop it', () => {
+  const run = (k, secs, c, w = { a: 0, av: 0 }) => {
+    let peak = 0;
+    for (let t = 0; t < secs; t += DT) { stepWheelie(w, BIKE_TYPES[k], { speed: 8, ...c }, DT); peak = Math.max(peak, w.a); }
+    return { w, peak };
+  };
+  // up within a second
+  const up = run('surron', 0.9, { space: true, throttle: 1 }), upA = up.w.a;
+  assert.ok(upA > WHEELIE_MIN && upA < LOOP_OUT, `up ${upA}`);
+  // let off the throttle: it comes back down, without looping on the way
+  const down = run('surron', 2.5, { space: true, throttle: 0 }, up.w);
+  assert.ok(down.w.a === 0 && down.peak < LOOP_OUT, `down ${down.w.a}, peaked ${down.peak}`);
+  // feathering W (on half the time) holds it up for seconds
+  const w = { a: 0, av: 0 };
+  let held = 0;
+  for (let t = 0; t < 6; t += DT) {
+    stepWheelie(w, BIKE_TYPES.surron, { space: true, speed: 8, throttle: w.a < 0.6 ? 1 : 0 }, DT);
+    if (w.a > WHEELIE_MIN) held += DT;
+    assert.ok(w.a < LOOP_OUT, 'feathered, it never loops');
+  }
+  assert.ok(held > 5, `held ${held} s`);
+  // pinned: over it goes
+  assert.ok(run('surron', 4, { space: true, throttle: 1 }).peak > LOOP_OUT);
+  // a moped barely lifts; nothing lifts standing still, without Space, or in the air; S drops it fast
+  assert.ok(run('moped', 0.9, { space: true, throttle: 1 }).w.a < upA * 0.6);
+  for (const c of [{ space: true, throttle: 1, speed: 0.5 }, { space: false, throttle: 1 }, { space: true, throttle: 1, air: true }]) assert.equal(run('surron', 2, c).w.a, 0);
+  const brake = run('surron', 0.4, { space: true, throttle: -1 }, { a: 0.7, av: 0 });
+  assert.equal(brake.w.a, 0);
+  assert.equal(run('pedal', 2, { space: true, throttle: 1 }).w.a, 0);
 });
 
 test('it brakes to a stop, and steers right and left without spinning out', () => {
@@ -88,7 +137,7 @@ test('every character holds the grips and keeps their feet on the pedals', async
     rigObject.add(scene); object.add(rigObject); parent.add(object);
     parent.position.set(12, 0.5, -7);
     const character = { object, def: { height: meta.height }, rig: { object: rigObject, actions: { Sit: sit }, model: { meta, height: meta.height }, mixer } };
-    for (const kind of ['pedal', 'electric']) for (const crank of [0, 1.6, 3.1, 4.7]) {
+    for (const kind of KINDS) for (const crank of kind === 'pedal' ? [0, 1.6, 3.1, 4.7] : [0]) {
       const model = buildBike(kind, '#336699'), group = new THREE.Group();
       group.add(model.object);
       group.position.set(12, 0.5, -7);
@@ -109,11 +158,46 @@ test('every character holds the grips and keeps their feet on the pedals', async
   }
 });
 
-test('the bikes in location.config.json are all real ones, inside the map', () => {
+test('the bikes in location.config.json are real ones, only where you would find them: by a shop, chippy or pub door, or at the skate pad', () => {
   const c = JSON.parse(fs.readFileSync(new URL('../../location.config.json', import.meta.url)));
-  assert.ok(c.bikes.length >= 5 && c.bikes.length <= 60);
+  assert.ok(c.bikes.length >= 10 && c.bikes.length <= 60);
+  const toLocal = (lat, lon) => ({ x: (lon - c.center.lon) * 66700, z: -(lat - c.center.lat) * 111320 });
+  const pad = c.extras.find((e) => e.type === 'shelter'), padAt = toLocal(pad.lat, pad.lon);
   for (const b of c.bikes) {
-    assert.ok(BIKE_TYPES[b.kind], b.note);
-    assert.ok(Math.abs(b.lat - c.center.lat) < 0.005 && Math.abs(b.lon - c.center.lon) < 0.0085, b.note);
+    assert.ok(BIKE_TYPES[b.kind] && b.kind !== 'electric', b.note);
+    if (b.door) {
+      assert.match(b.door, /^(shop|takeaway|pub):w\d+(-\d+)?$/, b.note);
+      if (b.kind === 'moped') assert.ok(b.door.startsWith('takeaway:'), `a delivery moped waits at a takeaway: ${b.note}`);
+    } else {
+      const p = toLocal(b.lat, b.lon);
+      assert.ok(Math.hypot(p.x - padAt.x, p.z - padAt.z) < 25, `not by a door, so at the skate pad: ${b.note}`);
+    }
   }
+  for (const k of KINDS) assert.ok(c.bikes.some((b) => b.kind === k), `there's a ${k} somewhere`);
+});
+
+test('parked by a door: against the front, beside the door not in it, out of the road, not on another bike', () => {
+  // a shop 10 m wide, its front along z = 0 (the street to the south, +z), its door in the middle
+  const col = new CollisionWorld(16);
+  col.addPolygon([[[-5, -8], [5, -8], [5, 0], [-5, 0]]]);
+  const road = { kind: 'minor', width: 6 };
+  const roadIndex = { nearest: (x, z, max, f) => (f(road) && z > 4 - max ? { road, distance: 0 } : null) }; // (the road's edge at z = 4)
+  // (the map's ring left its normal pointing into the shop)
+  const world = { collision: col, roadIndex, entrances: [{ id: 'shop:w1', x: 0, z: 0, dx: 1, dz: 0, nx: 0, nz: -1, t: 5, wallLen: 10 }] };
+  const placed = [];
+  for (const kind of ['pedal', 'surron', 'pedal']) {
+    const T = BIKE_TYPES[kind], s = byDoor(world, { door: 'shop:w1', kind }, T, placed);
+    assert.ok(s, kind);
+    assert.ok(s.z > 0.5 && s.z < 1.3, `against the front: ${s.z}`);
+    assert.ok(Math.abs(s.x) > 1.2, `beside the door: ${s.x}`);
+    assert.ok(Math.abs(Math.abs(s.yaw) - Math.PI / 2) < 1e-6, 'side-on to the wall');
+    placed.push({ ...s, type: T });
+  }
+  // (end to end along the front, none overlapping, and both sides of the door used once one side's full)
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+    const p = placed[i], q = placed[j];
+    assert.ok(Math.abs(p.x - q.x) > (p.type.length + q.type.length) / 2, `not on each other: ${p.x} ${q.x}`);
+  }
+  assert.ok(placed.some((p) => p.x < 0) && placed.some((p) => p.x > 0), 'both sides of the door');
+  assert.equal(byDoor(world, { door: 'shop:w404', kind: 'pedal' }, BIKE_TYPES.pedal), null, 'no such door: nowhere');
 });

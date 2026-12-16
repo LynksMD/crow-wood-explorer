@@ -319,7 +319,7 @@ export class Online {
     if (!this.net?.open) return;
     const p = this.player.position, f = this.player.facing, s = this.player.speed;
     const car = this.vehicles?.myCarId ?? null;
-    const ride = this.playKit?.netRide() || null; // on a swing, the see-saw, a skateboard…
+    const ride = this.playKit?.netRide() || this.vehicles?.netRide?.() || null; // on a swing, the see-saw, a skateboard… (or a wheelie)
     const l = this.lastSent, now = performance.now();
     const moved = !l || Math.hypot(p.x - l.x, p.y - l.y, p.z - l.z) > 0.02 || Math.abs(f - l.f) > 0.02 || car !== l.car || ride?.r !== l.ride;
     if (!force && !moved && now - l.at < 1000) return; // standing still: a heartbeat a second
@@ -540,7 +540,8 @@ class RemotePlayer {
       this.character?.update(dt, { speed: 0, camera, facing: this.facing, pose: this.pose });
     } else if (this.character) {
       this.label.position.set(pos.x, pos.y + (car !== null ? 2.4 : this.character.def.height + 0.5), pos.z);
-      if (!bike || !vehicles.seatRemote(this.character, car, dt)) this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
+      const wheelie = this.ride === 'bike' ? Number(this.rideA?.[0]) || 0 : 0;
+      if (!bike || !vehicles.seatRemote(this.character, car, dt, wheelie)) this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
     }
   }
 

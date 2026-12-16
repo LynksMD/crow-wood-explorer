@@ -229,14 +229,14 @@ export class Soundscape {
       for (const r of this.online.remotes.values()) {
         if (r.carId === null || r.away) continue;
         const v = this.vehicles.live?.get(r.carId); // (read only: vehicle(id) would create it)
-        if (!v || v.driver !== r.id || v.bike) continue; // (no engine on a bike)
+        if (!v || v.driver !== r.id || (v.bike && !v.type.electric && !v.type.petrol)) continue; // (no engine on a push bike)
         live.add(r.id);
         const pos = { x: v.state.x, y: (v.group?.position.y ?? 0) + 0.6, z: v.state.z };
         let e = this.remoteEngines.get(r.id);
         if (!e) {
           const me = this.player.position;
           if ((me.x - pos.x) ** 2 + (me.y - pos.y) ** 2 + (me.z - pos.z) ** 2 > 140 * 140) continue;
-          e = { engine: sfx.engine({ pos }), speed: 0 };
+          e = { engine: v.type.electric ? sfx.motor({ pos }) : v.type.petrol ? sfx.moto({ pos }) : sfx.engine({ pos }), speed: 0, bike: v.bike };
           this.remoteEngines.set(r.id, e);
         }
         const speed = Math.abs(r.speed || 0);
@@ -245,7 +245,9 @@ export class Soundscape {
         // no gearbox data over the network: revs from speed, load from speeding up
         const gear = Math.min(3, Math.floor(speed / 7));
         const squeal = clamp01(((v.state.sliding || 0) - 3) / 5.5) * clamp01(speed / 5);
-        e.engine.set(clamp01(0.15 + (speed - gear * 7) / 9 + gear * 0.08), clamp01(0.25 + accel * 4), squeal || 0);
+        if (e.bike && v.type.electric) e.engine.set(speed / v.type.top, clamp01(0.25 + accel * 4));
+        else if (e.bike) e.engine.set(clamp01(0.15 + ((speed / v.type.top) * 4.4 % 1) * 0.8), clamp01(0.25 + accel * 4)); // (five gears, roughly)
+        else e.engine.set(clamp01(0.15 + (speed - gear * 7) / 9 + gear * 0.08), clamp01(0.25 + accel * 4), squeal || 0);
         e.engine.setPosition(pos);
       }
     }

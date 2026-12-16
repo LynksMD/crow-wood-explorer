@@ -8,7 +8,7 @@ import { sfx } from './sfx.js';
 import { applyPose, resetPose } from '../characters/poses.js';
 import { TRAFFIC_COLOURS } from './life/traffic.js';
 import { poseRider, clearRider } from './bikes/rider.js';
-import { cadence, leanFor, tooSteep } from './bikes/types.js';
+import { cadence, leanFor, tooSteep, stepWheelie, LOOP_OUT, WHEELIE_MIN } from './bikes/types.js';
 
 /**
  * Taking and driving the parked cars and vans on the estate (roadmap Phase 5b).
@@ -35,8 +35,10 @@ import { cadence, leanFor, tooSteep } from './bikes/types.js';
  *  - Online: the driver simulates their own car and sends it as their position (mode 'car',
  *    with the car's id); everyone else draws that car there. A car can only have one driver
  *    (the server refuses a second one), and where a car was left is shared with the lobby.
- *  - Bikes (src/game/bikes) are one-off vehicles too, with `bike` set: no breaking in, the rider
- *    shows, Space hops, X is a bell, they go up ramps, and a hard knock throws you off.
+ *  - Bikes (src/game/bikes) are one-off vehicles too, with `bike` set: the rider shows, they go up
+ *    ramps, and a hard knock throws you off. A push bike or an electric one you just get on (Space
+ *    hops, X is a bell); a petrol one (a moped, a motorbike) you hot-wire first, like breaking into a
+ *    car. On a motor bike, hold Space and W to wheelie (S drops it; too far and you loop it).
  */
 
 const EXIT_SPEED = 7; // m/s: you can get out below this (about 15 mph)
@@ -48,6 +50,8 @@ const REACH = 1.1; // how far outside the bodywork you can be and still reach th
 const MPH = 2.23694;
 const MASS = { car: 1, van: 1.6, bike: 0.08 };
 const THROWN_OFF = 6.5; // m/s: hitting something harder than this on a bike, you come off it
+const BIKE_ALARM_CHANCE = 0.2; // (a moped or a motorbike being hot-wired)
+const WHEELIE_KEY = 'crowy-best-wheelie';
 // carjacking traffic (src/game/life): you can grab the door of a car doing up to this (m/s, ≈ 20 mph)
 const JACK_SPEED = 9;
 const JACK_RUN = 6; // m/s to the driver's door
@@ -250,7 +254,8 @@ export class Vehicles {
   get dash() {
     if (!this.driving) return null;
     const vF = forwardSpeed(this.driving.state);
-    return { mph: Math.round(Math.abs(vF) * MPH), reverse: vF < -0.5, drift: Math.round(this.combo.pts), best: this.best };
+    const wheelie = this.driving.bike && this.wheelieT > 0.5 ? Math.round(this.wheelieT * 10) / 10 : 0;
+    return { mph: Math.round(Math.abs(vF) * MPH), reverse: vF < -0.5, drift: Math.round(this.combo.pts), best: this.best, wheelie };
   }
 
   /** The car (live or parked) whose door you can reach from (x, z), nearest first. */
@@ -338,10 +343,10 @@ export class Vehicles {
     const taken = near.v && near.v.driver !== null ? this.online?.driverOf(id) || 'Someone' : this.online?.driverOf(id);
     const custom = near.v?.slot.custom;
     const what = custom?.label || `the ${(near.v?.type || VEHICLE_TYPES[near.slot.van ? 'van' : 'car']).label}`;
-    if (taken) return `${taken} is driving ${custom ? what : what.replace('the ', 'this ')}`;
+    if (taken) return `${taken} is ${near.v?.bike ? 'riding' : 'driving'} ${custom ? what : what.replace('the ', 'this ')}`;
     if (fPressed) this.startBreakIn(near);
     if (custom?.owned?.()) return 'F get in your van'; // (your own: no breaking in)
-    if (near.v?.bike) return `F get on ${what}`;
+    if (near.v?.bike) return near.v.locked ? `F hot-wire ${what}` : `F get on ${what}`;
     return near.v && !near.v.locked ? `F get in ${what}` : `F break into ${what}`;
   }
 
@@ -355,7 +360,7 @@ export class Vehicles {
     const v = near.v || this.vehicle(near.slot.id);
     if (!v) return;
     v.touched = performance.now() / 1000;
-    if (v.bike) { this.enter(v); return; }
+    if (v.bike && !v.locked) { this.enter(v); return; }
     const p = this.player.position;
     this.player.velocity.set(0, 0, 0);
     this.player.facing = Math.atan2(-(v.state.x - p.x), -(v.state.z - p.z));
@@ -363,8 +368,8 @@ export class Vehicles {
       this.breakIn = { v, t: BREAK_IN_TIME - 0.3, alarm: false };
       return;
     }
-    this.breakIn = { v, t: 0, alarm: Math.random() < ALARM_CHANCE, clicks: 0 };
-    this.hud.toast(`Jiggling the door of the ${v.type.label}…`, 1400);
+    this.breakIn = { v, t: 0, alarm: Math.random() < (v.bike ? BIKE_ALARM_CHANCE : ALARM_CHANCE), clicks: 0 };
+    this.hud.toast(v.bike ? `Hot-wiring the ${v.type.name}…` : `Jiggling the door of the ${v.type.label}…`, 1400);
   }
 
   updateBreakIn(dt) {
@@ -378,15 +383,15 @@ export class Vehicles {
     const P = this.player;
     P.character.update(dt, { speed: 0, camera: this.follow.camera, facing: P.facing, screenDirX: 0, pose: 'Jiggle' });
     applyPose(P.character, 'Jiggle', { facing: P.facing, t: v.locked ? b.t : 0 });
-    this.prompt = v.locked ? 'Breaking in…' : '';
+    this.prompt = v.locked ? (v.bike ? 'Hot-wiring…' : 'Breaking in…') : '';
     if (b.t < BREAK_IN_TIME) return;
     this.breakIn = null;
     resetPose(P.character);
     v.jiggle = 0;
     if (v.locked && b.alarm) {
       this.alarm = { v, t: ALARM_TIME, beep: 0 };
-      this.hud.toast('The alarm\'s going off! Drive!', 3000);
-    } else if (v.locked) {
+      this.hud.toast(v.bike ? 'The alarm\'s going off! Ride!' : 'The alarm\'s going off! Drive!', 3000);
+    } else if (v.locked && !v.bike) { // (a bike says its own controls as you get on)
       this.hud.toast(`You're in. W/S drive, A/D steer, Space handbrake, F get out.`, 4000);
     }
     v.locked = false;
@@ -514,10 +519,16 @@ export class Vehicles {
     v.setSolid(false);
     this.engine?.stop();
     if (v.bike) {
+      const T = v.type;
       v.fallen = false;
+      v.wheelie.a = v.wheelie.av = 0;
+      this.wheelieT = 0;
       sfx.land();
-      this.engine = v.type.electric ? sfx.motor() : null;
-      this.hud.toast(`W ${v.type.electric ? 'go' : 'pedal'}, S brake, A/D steer, Space hop, X bell, F get off.`, 3500);
+      if (T.petrol) sfx.bikeStart();
+      this.engine = T.electric ? sfx.motor() : T.petrol ? sfx.moto() : null;
+      this.hud.toast(T.wheelie
+        ? `W go, S brake, A/D steer, hold Space and W to wheelie, X horn, F get off.`
+        : `W pedal, S brake, A/D steer, Space hop, X bell, F get off.`, 3500);
     } else {
       sfx.door();
       sfx.crank();
@@ -558,7 +569,7 @@ export class Vehicles {
     v.touched = performance.now() / 1000;
     this.engine?.stop();
     this.engine = null;
-    if (v.bike) { v.pedalling = false; clearRider(this.player.character); } else sfx.door();
+    if (v.bike) { v.pedalling = false; this.bankWheelie(); v.wheelie.a = v.wheelie.av = 0; clearRider(this.player.character); } else sfx.door();
     this.player.object.visible = true;
     this.player.teleport(spot.x, spot.z, s.yaw);
     this.follow.setVehicle(null);
@@ -577,9 +588,13 @@ export class Vehicles {
     };
     if (v.bike) {
       v.pedalling = controls.throttle > 0;
-      if (input.wasPressed('Space') && !this.hold) v.hop();
+      if (v.type.wheelie) this.updateWheelie(v, dt, controls, input.held('Space') && !this.hold);
+      else if (input.wasPressed('Space') && !this.hold) v.hop();
     }
-    if (input.wasPressed('KeyX') && performance.now() - this.hornAt > 300) { this.hornAt = performance.now(); if (v.bike) sfx.bell(); else sfx.horn(); }
+    if (input.wasPressed('KeyX') && performance.now() - this.hornAt > 300) {
+      this.hornAt = performance.now();
+      if (!v.bike) sfx.horn(); else if (v.type.wheelie) sfx.bikeHorn(); else sfx.bell();
+    }
     if (input.wasPressed('KeyR')) this.backOnRoad(v);
     // parked cars, loose cars and bins around me are handled here (shoved / knocked flying), not as walls
     this.gatherNear(v);
@@ -615,11 +630,21 @@ export class Vehicles {
     this.player.speed = Math.hypot(s.vx, s.vz);
     if (v.bike) {
       this.prompt = '';
-      this.engine?.set(this.player.speed / v.type.top, Math.abs(controls.throttle));
+      const T = v.type, speed = this.player.speed;
+      if (T.petrol) {
+        // a five-speed: the revs climb through each gear (and race with the back wheel up or in the air)
+        const top = T.top, gears = [0, 0.2, 0.38, 0.56, 0.75, 0.9, 1.4].map((k) => k * top);
+        let gi = 0;
+        while (gi < gears.length - 2 && speed > gears[gi + 1]) gi++;
+        let rpm = Math.min(1, 0.15 + (speed - gears[gi]) / (gears[gi + 1] - gears[gi]) * 0.8);
+        if ((v.air || v.wheelie.a > 0.6) && controls.throttle > 0) rpm = Math.min(1, rpm + 0.25);
+        this.engine?.set(rpm, Math.abs(controls.throttle));
+      } else this.engine?.set(speed / T.top, Math.abs(controls.throttle));
       this.seat(v, this.player.character, dt);
       const hit = Math.max(impact, this.bikeHit || 0); // (bikeHit: traffic ran into me, Life.ramTraffic)
       this.bikeHit = 0;
       if (hit > THROWN_OFF) this.throwOff();
+      else if (v.wheelie.a > LOOP_OUT) this.throwOff('Looped it!');
       else if (input.fPressed) this.exit();
       return;
     }
@@ -642,30 +667,72 @@ export class Vehicles {
     character.phase = 0; // (no footsteps)
   }
 
-  /** Someone online is on a bike: it's drawn where they are right now, then they're sat on it. */
-  seatRemote(character, id, dt) {
+  /**
+   * Someone online is on a bike: it's drawn where they are right now (front wheel up as far as
+   * their game says it is), then they're sat on it.
+   */
+  seatRemote(character, id, dt, wheelie = 0) {
     const v = this.live.get(id);
     if (!v?.bike) return false;
     v.group.position.x = v.state.x; v.group.position.z = v.state.z;
     v.group.rotation.y = v.state.yaw;
+    v.wheelie.a += (clamp(wheelie, 0, LOOP_OUT) - v.wheelie.a) * Math.min(1, dt * 12);
+    v.tip();
     this.seat(v, character, dt);
     return true;
+  }
+
+  /**
+   * Hold Space on a motor bike: W lifts the front, letting off brings it down, S drops it. A
+   * wheelie of over a second scores (its length pops up; the best is kept), and too far over loops it.
+   */
+  updateWheelie(v, dt, controls, space) {
+    const w = v.wheelie, was = w.a;
+    stepWheelie(w, v.type, { space, throttle: controls.throttle, speed: Math.hypot(v.state.vx, v.state.vz), air: v.air }, dt);
+    if (w.a > WHEELIE_MIN) controls.steer *= 0.35; // (the front's off the ground: it barely steers)
+    if (was > 0.08 && w.a === 0) sfx.land(); // the front comes back down
+    if (w.a > WHEELIE_MIN && !v.air) { this.wheelieT = (this.wheelieT || 0) + dt; this.wheelieGap = 0; }
+    else if (this.wheelieT) {
+      this.wheelieGap = (this.wheelieGap || 0) + dt;
+      if (this.wheelieGap > 0.25) this.bankWheelie();
+    }
+  }
+
+  bankWheelie(lost = false) {
+    const t = this.wheelieT || 0;
+    this.wheelieT = 0;
+    if (t < 1 || lost) return;
+    const best = this.bestWheelie ??= loadNumber(WHEELIE_KEY);
+    if (t > best) {
+      this.bestWheelie = t;
+      try { localStorage.setItem(WHEELIE_KEY, t.toFixed(1)); } catch { /* private mode */ }
+    }
+    this.hud.pop(`Wheelie ${t.toFixed(1)} s${t > best && best ? ' · new best!' : ''}`, t > 4 ? 'bonus' : t > 2 ? 'perfect' : 'good');
+  }
+
+  /** For my position updates online: how far my front wheel's up, if I'm pulling a wheelie. */
+  netRide() {
+    const v = this.driving;
+    if (!v?.bike || v.wheelie.a < 0.03) return null;
+    return { r: 'bike', ra: [Math.round(v.wheelie.a * 100) / 100] };
   }
 
   offBike(character) {
     clearRider(character);
   }
 
-  /** Hit something hard on a bike (or a car hit you): it goes down and you go flying. */
-  throwOff() {
+  /** Hit something hard on a bike (or a car hit you, or you looped a wheelie): it goes down and you go flying. */
+  throwOff(why = null) {
     const v = this.driving;
     if (!v?.bike) return;
     const { vx, vz } = v.state, P = this.player;
+    this.bankWheelie(true);
     this.exit(true);
+    v.wheelie.a = v.wheelie.av = 0;
     v.fallen = true;
     v.state.vx *= 0.3; v.state.vz *= 0.3;
     P.launch(vx * 0.5, 3.2, vz * 0.5, () => { sfx.thump(); P.shove(0, 0); });
-    this.hud.toast(['Over the handlebars!', 'Ow. You came off.', 'That\'ll leave a mark.'][Math.floor(Math.random() * 3)], 1800);
+    this.hud.toast(why || ['Over the handlebars!', 'Ow. You came off.', 'That\'ll leave a mark.'][Math.floor(Math.random() * 3)], 1800);
   }
 
   /* ------------------------------------------------- what's around my car */
@@ -1176,6 +1243,7 @@ export class Vehicles {
       if (v.driver !== who) continue;
       v.driver = null;
       v.state.vx = v.state.vz = 0;
+      if (v.bike) { v.wheelie.a = v.wheelie.av = 0; v.tip(); }
       v.touched = performance.now() / 1000;
     }
   }
@@ -1210,7 +1278,8 @@ class Vehicle {
     this.state = createVehicleState(slot.x, slot.z, slot.rot);
     this.driver = null; // 'me', a remote player's id, or null
     this.bike = !!this.type.bike;
-    this.locked = !this.bike;
+    this.locked = !this.bike || !!this.type.ignition; // (a petrol bike has to be hot-wired)
+    this.wheelie = { a: 0, av: 0 }; // a motor bike's front wheel up (rad), and how fast it's going up
     this.crank = 0.9; // a bike's cranks (rad), and whether they're being turned
     this.pedalling = this.fallen = false;
     this.left = false;
@@ -1327,6 +1396,13 @@ class Vehicle {
     return impact;
   }
 
+  /** A wheelie: the bike (the chassis, the rider's frame of reference) tipped up about the back tyre. */
+  tip() {
+    const a = this.wheelie.a, zr = this.type.wheelbase / 2;
+    this.chassis.rotation.set(a, 0, 0);
+    this.chassis.position.set(0, Math.sin(a) * zr, zr - Math.cos(a) * zr);
+  }
+
   /** A bunny hop. */
   hop() {
     if (this.air) return;
@@ -1409,8 +1485,9 @@ class Vehicle {
       const riding = this.driver !== null, still = Math.abs(s.vx) + Math.abs(s.vz) < 0.5;
       const want = riding ? leanFor(s.accelR) : this.fallen ? 1.32 : still ? 0.13 : 0;
       this.bikeLean = dt > 0 && this.bikeLean !== undefined ? this.bikeLean + (want - this.bikeLean) * (1 - Math.exp(-7 * dt)) : want;
-      if (this.pedalling && !T.electric) this.crank = (this.crank + cadence(Math.hypot(s.vx, s.vz)) * dt) % (Math.PI * 2);
+      if (this.pedalling && !T.electric && !T.petrol) this.crank = (this.crank + cadence(Math.hypot(s.vx, s.vz)) * dt) % (Math.PI * 2);
       g.rotation.set(slopePitch, s.yaw, this.bikeLean, 'YXZ');
+      this.tip();
       this.model.set(s.steer, s.wheelSpin, this.crank);
       if (this.driver !== 'me') this.placeSolid();
       return;
@@ -1491,6 +1568,10 @@ function lightsGeometry(van) {
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;
+}
+
+function loadNumber(key) {
+  try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
 }
 
 function loadBest() {
