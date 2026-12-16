@@ -72,14 +72,14 @@ await sleep(400);
 check('twelve doors, and the light on one of them', await ev(() => { const j = window.game.jobs.active; return j.stops.length === 12 && j.stops.includes(j.goal) && window.game.jobs.marker.beam.visible; }), await ev(() => document.getElementById('job').textContent));
 await shot('leaflet-start');
 
-// every door near a chippy can be stood at
+// every door she'd send you to can be walked up to: a clear way in from the street
 const doors = await ev(() => {
-  const g = window.game, c = g.world.collision, all = g.world.jobDoors, bad = [];
+  const g = window.game, c = g.world.collision, all = g.jobs.at.takeaway[0].doors, bad = [];
   const chippies = g.interiors.entrances.filter((e) => e.kind === 'takeaway'), near = all.filter((d) => chippies.some((e) => Math.hypot(d.x - e.x, d.z - e.z) < 200));
-  for (const d of near) { const f = c.findFreeSpot(d.x + d.nx * 0.6, d.z + d.nz * 0.6, 0.35); if (Math.hypot(f.x - d.x, f.z - d.z) > 1.9) bad.push([Math.round(d.x), Math.round(d.z)]); }
+  for (const d of near) { const f = c.findFreeSpot(d.x + d.nx * 0.6, d.z + d.nz * 0.6, 0.3); if (Math.hypot(f.x - d.x, f.z - d.z) > 1.9 || c.crossesWall(d.x + d.nx * 0.5, d.z + d.nz * 0.5, d.x + d.nx * 6, d.z + d.nz * 6)) bad.push([Math.round(d.x), Math.round(d.z)]); }
   return { n: near.length, bad };
 });
-check('every front door near a chippy can be stood at', doors.n > 50 && doors.bad.length === 0, JSON.stringify(doors));
+check('every front door near a chippy can be walked up to', doors.n > 50 && doors.bad.length === 0, JSON.stringify(doors));
 
 // walk up the path from the pavement and post one
 const pathTo = (back) => ev((back) => {
@@ -87,8 +87,8 @@ const pathTo = (back) => ev((back) => {
   g.follow.yaw = g.follow.goalYaw = Math.atan2(d.nx, d.nz); return [d.x, d.z];
 }, back);
 let walked = 0;
-for (let i = 0; i < 3; i++) {
-  await pathTo(6);
+for (let i = 0; i < 6; i++) {
+  await pathTo(5.5);
   await sleep(200);
   if (i === 0) check('not from the pavement', !/V post/.test(await prompt()), await prompt());
   await page.keyboard.down('KeyW');
@@ -99,7 +99,7 @@ for (let i = 0; i < 3; i++) {
   await tap('KeyV');
   check(`door ${i + 1}: posted, and paid`, await until((n) => window.game.jobs.active.stops.length === n - 1, 5000, n) && await pocket() === was + 20);
 }
-check('walked up the path to all three', walked === 3, `${walked}`);
+check('walked up the path to all six', walked === 6, `${walked}`);
 
 // on a bike: told why not
 await ev(() => { const g = window.game, v = g.vehicles.live.get(g.bikes.ids[0]), d = g.jobs.active.goal, f = g.world.collision.findFreeSpot(d.x + d.nx * 6, d.z + d.nz * 6, 0.9); g.vehicles.enter(v); Object.assign(v.state, { x: f.x, z: f.z, vx: 0, vz: 0 }); v.ground = null; v.sync(0); });

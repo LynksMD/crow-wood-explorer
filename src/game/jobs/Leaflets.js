@@ -13,6 +13,7 @@ export class Leaflets {
     this.hint = 'Walk up to the door with the orange light, then V posts a menu through it';
     this.unable = 'Leaflets: on foot only';
     this.act = 'post a menu';
+    this.doors = null; // (worked out the first time)
     this.button = 'Post';
     this.end();
   }
@@ -26,7 +27,15 @@ export class Leaflets {
   }
 
   round(from) {
-    return pickRound(streetDoors(this.jobs.world), from, LEAFLETS);
+    this.doors ||= streetDoors(this.jobs.world).filter((d) => this.clearPath(d));
+    return pickRound(this.doors, from, LEAFLETS);
+  }
+
+  /** Can you walk straight up to it from the street? (A few are fenced in.) */
+  clearPath(d) {
+    const col = this.jobs.world.collision;
+    for (let m = 0.6; m < LEAFLETS.path; m += 0.5) if (!col.isFree(d.x + d.nx * m, d.z + d.nz * m, 0.32)) return false;
+    return !col.crossesWall(d.x + d.nx * 0.5, d.z + d.nz * 0.5, d.x + d.nx * LEAFLETS.path, d.z + d.nz * LEAFLETS.path);
   }
 
   /** from: the chippy's door. Returns what Bev says, or null if there are no houses to go to. */
