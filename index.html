@@ -49,7 +49,7 @@
           <div class="menu-keys">
             <span><kbd>W A S D</kbd> walk</span><span>drag to look</span><span><kbd>F</kbd> use / talk</span><span><kbd>H</kbd> all controls</span><span>the rest comes up as you need it</span>
           </div>
-          <p class="menu-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>
+          <p class="menu-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Heights: Environment Agency LiDAR (<a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener">OGL</a>)</p>
         </section>
 
         <section id="step-characters" class="menu-step" aria-labelledby="chars-title">
@@ -192,10 +192,8 @@
       <button type="button" class="shop-close"><span class="on-keys"><kbd>F</kbd> </span>Done</button>
     </div>
 
-    <!-- Top-left: where am I -->
+    <!-- Top-left: where am I (a small pill that fades out, and back in when you move somewhere new) -->
     <div id="place" class="panel">
-      <div id="place-name"></div>
-      <div id="place-sub"></div>
       <div id="where">Exploring</div>
     </div>
 
@@ -204,7 +202,7 @@
     <!-- Left of the minimap: what's in your pocket (src/game/money.js) -->
     <div id="money" class="panel" title="Your money" aria-live="polite"></div>
 
-    <!-- Bottom-right: real-world position + Google Maps reference -->
+    <!-- Real-world position + Google Maps reference: shown with the full map (M) -->
     <div id="position" class="panel">
       <div id="coords">–</div>
       <div class="buttons">
@@ -214,17 +212,20 @@
       </div>
     </div>
 
-    <!-- Bottom-left: character + help -->
+    <!-- Bottom-left: character, health, stamina; everything else is behind the ☰ button (src/ui/Hud.js) -->
     <div id="character" class="panel">
       <span id="char-name"></span>
       <div id="health" title="Health: hard crashes, long drops and fights take it; food and a rest bring it back" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span aria-hidden="true">♥</span><i><s id="health-fill"></s></i></div>
       <div id="stamina" title="Stamina: sprinting uses it up"><i id="stamina-fill"></i><i id="stamina-extra"></i></div>
-      <button id="char-switch" title="Change character (C)">Change (C)</button>
-      <button id="btn-quality" title="Graphics quality (G)">Graphics: <span id="quality-label">High</span></button>
-      <button id="btn-board" title="Challenges, crows, wardrobe and friends' records (J)">★ Challenges</button>
-      <button id="btn-night" title="Wait till 8 pm, when the park keeper locks up (Z)">☾ Wait till 8 pm</button>
-      <button id="btn-help" title="Controls (H)">?</button>
-      <button id="btn-menu" title="Main menu (Esc)">Menu</button>
+      <button id="btn-more" type="button" title="Options" aria-label="Options" aria-haspopup="true" aria-expanded="false" aria-controls="hud-menu">☰</button>
+      <div id="hud-menu" class="panel" hidden>
+        <button id="btn-board" data-hint="J" title="Challenges, crows, wardrobe and friends' records (J)">★ Challenges</button>
+        <button id="char-switch" data-hint="C" title="Change character (C)">Change character</button>
+        <button id="btn-night" data-hint="Z" title="Wait till 8 pm, when the park keeper locks up (Z)">☾ Wait till 8 pm</button>
+        <button id="btn-quality" data-hint="G" title="Graphics quality (G)"><span>Graphics: <span id="quality-label">High</span></span></button>
+        <button id="btn-help" data-hint="H" title="Controls (H)">Controls</button>
+        <button id="btn-menu" data-hint="Esc" title="Main menu (Esc)">Main menu</button>
+      </div>
     </div>
 
     <!-- Top-right under the minimap: today's challenges; J opens the board (src/game/ChallengeBoard.js) -->

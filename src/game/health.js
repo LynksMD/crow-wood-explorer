@@ -8,6 +8,7 @@
  *    "You" bar is this health)
  *  - crashing a car hard, or landing a big jump in one (src/game/Vehicles.js)
  *  - a flying wheelie bin (Vehicles.binHits)
+ *  - a Sur-Ron owner's knife (src/game/bikes/Owners.js: OWNER.STAB a stab, in bikes/ownerRules.js)
  *  - a long drop on foot (src/player/Player.js; not being flung off the swings: that's a game)
  *
  * What heals: food (Player.eat; how much is in interiors/stock.js), and resting: a while after the last
@@ -45,7 +46,7 @@ export const HEALTH = {
   REPEAT: 0.4,
 };
 
-const ONE_HIT = new Set(['punch', 'kick', 'keeper']); // (sources that are always a fresh hit)
+const ONE_HIT = new Set(['punch', 'kick', 'keeper', 'knife']); // (sources that are always a fresh hit)
 
 /** Damage from a car crash at `impact` m/s (0 for a bump). */
 export const crashDamage = (impact, H = HEALTH) => (impact > H.CRASH_SAFE ? Math.min(H.CRASH_MAX, Math.round((impact - H.CRASH_SAFE) * H.CRASH_PER)) : 0);

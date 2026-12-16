@@ -12,6 +12,13 @@ export const NEWS = [
     ],
   },
   {
+    id: '2026-12-16-surron-owners',
+    date: '16 Dec 2026',
+    items: [
+      'Nobody leaves a £4,000 Sur-Ron on its own: every one has its owner sat on it. Take it off him (F) or hit him and he pulls a knife, and he won\'t stop till one of you is down. Punch and kick him out of it, or get on and ride off flat out',
+    ],
+  },
+  {
     id: '2026-12-16-shop',
     date: '16 Dec 2026',
     items: [
