@@ -17,6 +17,10 @@ import { CAR_IGNORES_CARS } from '../../world/collision.js';
  * Junctions: where 3+ ways meet, a node has a box (node.radius). One car at a time "holds" a
  * box; a car on a lesser road also waits for traffic on the main road that's about to arrive
  * (UK give way). A car that has waited far too long goes anyway (no gridlock).
+ *
+ * Parked cars: if getting past them means using the other side of the road, the car whose side
+ * they're on waits for anything coming the other way, and whoever's already coming through is let
+ * through (giveWay). With parked cars on both sides, the first to set off goes first.
  */
 
 const CRUISE = { 3: 12.5, 2: 8.5, 1: 5 }; // m/s by road rank (≈ 28 mph, 19 mph, 11 mph)
@@ -29,6 +33,13 @@ const KNOCK_MIN = 1.2; // m/s closing speed that knocks a car off its line
 const MASS = { car: 1, van: 1.6 };
 const TOUCH = 0.03; // m: bodies closer than this to touching may still move (no sticking on contact)
 const SEPARATE = 1.5; // m/s: how fast cars found inside each other are eased apart
+const PINCH_LOOK = 50; // m: how far ahead a car looks at parked cars it'll have to pull out round
+const PINCH_GAP = 16; // m: parked cars closer together than this are passed in one go (no room to tuck in)
+const TUCK_IN = 13; // m needed past the last parked car to get back on your own side
+const PULL_OUT = 7; // m back from the first one you wait, so there's room to steer out
+const BACK_UP = 3.5, BACK_SPEED = 1.3; // m, m/s: reversing for another go when it can't get round without touching
+const CREEP = 1.2, SIDES = [0, 1, -1]; // m/s: easing through a gap with no room to spare
+const SQUEEZE = 5.5; // m/s while on the wrong side of the road
 const CIRCLE_SLACK = 0.08; // m: parked cars' circles stick out past the real bodywork by about this
 // pulling out round a parked car in our way: no faster than our body can get across in the room
 // left, and at a crawl (CRAWL, steering tighter) up to EDGE_GAP from its bumper. A car still angled
@@ -76,6 +87,12 @@ export class TrafficSim {
       blockedBy: null, // what it's stopped for: 'player' | 'car' | 'junction' | 'person' | 'remote' | null
       blocker: null, // the car it's stopped for
       ghost: 0, // seconds left of ignoring other cars (gridlock breaker)
+      out: false, outTo: 0, // out on the other side of the road passing parked cars, and m to the last of them
+      pinch: { t: 0, on: false, cross: false, from: 0, to: 0, line: 0 }, // the parked cars ahead it has to steer round (pinchAhead)
+      edge: null, // where across the road they mean it should be (null: none about)
+      touch: 0, // seconds stopped because moving would touch something
+      back: 0, backs: 0, // m of reversing left, and how many goes it's had since it last got anywhere
+      still: 0, stillX: p.x, stillZ: p.z, // seconds since it last got 6 m further on (backing up and nudging about don't count)
       route: new Float32Array(ROUTE_MAX * 4), // the road ahead, sampled each frame: x, z, dx, dz
       honkCd: 0,
     };
@@ -201,6 +218,9 @@ export class TrafficSim {
   /* ------------------------------------------------------------------ driving */
 
   drive(car, dt, obstacles) {
+    car.still += dt;
+    if ((car.state.x - car.stillX) ** 2 + (car.state.z - car.stillZ) ** 2 > 36) { car.still = 0; car.stillX = car.state.x; car.stillZ = car.state.z; }
+    if (car.back > 0) { this.reverse(car, dt, obstacles); return; }
     const s0 = car.s, lane0 = car.lane;
     const st = car.state;
     // --- path: move along the lane; pick the next one when entering a new lane
@@ -245,6 +265,7 @@ export class TrafficSim {
     let squeeze = false; // a parked car still in our body's way: steer round it tighter
     const base = baseLat(car.lane);
     const shifted = Math.abs(car.lat - base) > 0.5;
+    const passing = car.edge !== null && car.edge !== base; // (decided last frame, in giveWay)
     const consider = (ox, oz, or, kind, ovx, ovz, ohx = 0, ohz = 0) => {
       if ((ox - st.x) ** 2 + (oz - st.z) ** 2 > reachMax * reachMax) return;
       let k = 0, best = Infinity;
@@ -269,6 +290,8 @@ export class TrafficSim {
       if (edgeable) {
         if (gap > -halfL && (!staticAhead || gap < staticAhead.gap)) { staticAhead = _sa; _sa.gap = gap; _sa.side = side; _sa.r = or + (kind === 'static' ? 0 : 0.5); _sa.kind = kind; _sa.lat = oLat; }
         if (along < 0) return; // alongside: we're already edging past it
+        // passing a row: one parked on the other side isn't in our way (if it's tight, slowly)
+        if (kind === 'static' && (passing || car.out) && -side > halfW + or - 0.7) { if (-side < halfW + or - CIRCLE_SLACK * 2 && gap < 6) limit = Math.min(limit, 2.5); return; }
         if (kind !== 'static' && gap < 12) limit = Math.min(limit, 4); // slow past people
         else if (kind === 'static') {
           // a parked car out in the lane (a car stopped square in it): how far our body, once straight,
@@ -324,8 +347,13 @@ export class TrafficSim {
     other = null;
     for (let i = 0; i < obstacles.length; i++) { const o = obstacles[i]; consider(o.x, o.z, o.r, o.kind || 'static', o.vx || 0, o.vz || 0); }
 
-    // --- decide: edge round a parked car (towards the centre line) if there's room
-    if (staticAhead && staticAhead.gap < 14) {
+    // --- decide: past the cars parked along our side, or wait for someone coming the other way
+    const meeting = this.giveWay(car, dt, obstacles, base);
+    // edge round anything else in the way (towards the centre line) if there's room
+    if (car.edge !== null && !(staticAhead && staticAhead.kind !== 'static' && staticAhead.gap < 14)) {
+      car.latTarget = car.edge;
+      car.latHold = 0;
+    } else if (staticAhead && staticAhead.gap < 14) {
       // (from where it is across the road: car.lat + side fed back on itself once side came from myLat)
       const want = staticAhead.lat - (halfW + staticAhead.r + (staticAhead.kind === 'static' ? EDGE_ROOM : 0.25)) * Math.sign(staticAhead.side || 1);
       if (Math.abs(want - base) < base * 1.6 + 0.6) {
@@ -337,7 +365,8 @@ export class TrafficSim {
         if (v < limit) { limit = v; blockedBy = staticAhead.kind; }
       }
     } else if ((car.latHold -= dt) <= 0) car.latTarget = base;
-    car.lat += clamp(car.latTarget - car.lat, -1.4 * dt, 1.4 * dt);
+    const sideways = (car.edge !== null ? 2.2 : 1.4) * dt;
+    car.lat += clamp(car.latTarget - car.lat, -sideways, sideways);
 
     // bends: slow for the turn coming up
     const here = laneAt(car.lane, car.s, 0, _p0);
@@ -350,7 +379,13 @@ export class TrafficSim {
     // still can't go into a junction with a car in it (below), or into another car (the move).
     if (car.ghost > 0) { car.ghost -= dt; limit = Math.max(limit, Math.min(3, cruise(car.lane))); }
     // (another player online can't see this traffic, so they'll never step aside: after 10 s it goes anyway, like for a car)
-    else if (car.waited > 10 && car.blockedBy !== 'player' && car.blockedBy !== 'person') { car.ghost = 3; car.waited = 0; }
+    else if (car.waited > (car.blockedBy === 'giveway' ? 30 : 10) && car.blockedBy !== 'player' && car.blockedBy !== 'person') { car.ghost = 3; car.waited = 0; }
+
+    // parked cars ahead and something coming the other way: one of us waits
+    if (car.ghost <= 0 && meeting < limit) {
+      limit = meeting;
+      if (meeting < 0.5) { blockedBy = 'giveway'; blocker = null; }
+    }
 
     // junction at the end of this lane
     const j = car.lane.to;
@@ -400,12 +435,19 @@ export class TrafficSim {
     // the one hard rule, whatever the AI above decided (giving up waiting, creeping through a jam,
     // misjudging a bend): a driven car never moves further into another car's body. It stops
     // where it is instead, and waits (Life.js clears a car stuck for long once it's out of sight).
-    if (car.speed > 0 && this.bodyOverlap(car, obstacles) > Math.max(TOUCH, d0 + 1e-4)) {
+    if (car.speed > 0 && this.bodyOverlap(car, obstacles) > Math.max(TOUCH, d0 + 1e-4) && !this.squeezePast(car, dt, obstacles, x0, z0, yaw0, d0)) {
       st.x = x0; st.z = z0; st.yaw = yaw0;
       car.speed = 0;
       if (car.lane === lane0) car.s = s0;
       car.blockedBy = 'car';
       car.waited += dt;
+      // up against it: back up and take it wider (a few goes, then a breather)
+      car.touch += dt;
+      if (car.touch > 1 && car.backs < 3) { car.back = BACK_UP; car.backs++; car.touch = 0; }
+      else if (car.touch > 5) car.backs = 0;
+    } else if (car.speed > 0) {
+      car.touch = 0;
+      if (car.speed > 4) car.backs = 0;
     }
     st.vx = -Math.sin(st.yaw) * car.speed;
     st.vz = -Math.cos(st.yaw) * car.speed;
@@ -415,6 +457,155 @@ export class TrafficSim {
     const err = (st.x - p.x) * p.dx + (st.z - p.z) * p.dz;
     car.s = Math.max(0, car.s + clamp(err, -0.5, 0.5) * Math.min(1, dt * 4));
     car.stuck = Math.abs(car.s - s0) < 0.01 && car.speed < 0.05 ? car.stuck + dt : 0;
+  }
+
+  /**
+   * About to brush something: can it creep on if it eases over to one side and straightens up? Tight
+   * gaps between parked cars are only a hand's width wider than the car. True if it has moved.
+   */
+  squeezePast(car, dt, obstacles, x0, z0, yaw0, d0) {
+    if (car.edge === null) return false; // (only among parked cars)
+    const st = car.state, v = Math.min(car.speed, CREEP);
+    const p = laneAt(car.lane, car.s, 0, _p3);
+    const turn = clamp(wrap(Math.atan2(-p.dx, -p.dz) - yaw0), -0.6 * dt, 0.6 * dt);
+    for (const side of SIDES) {
+      st.yaw = yaw0 + turn;
+      const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
+      st.x = x0 + fx * v * dt + fz * side * 0.5 * dt;
+      st.z = z0 + fz * v * dt - fx * side * 0.5 * dt;
+      if (this.bodyOverlap(car, obstacles) <= Math.max(TOUCH, d0 + 1e-4)) { car.speed = v; return true; }
+    }
+    return false;
+  }
+
+  /** Straight back a little way, as long as there's nothing behind. */
+  reverse(car, dt, obstacles) {
+    const st = car.state, d = BACK_SPEED * dt;
+    const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
+    const x0 = st.x, z0 = st.z, d0 = this.bodyOverlap(car, obstacles);
+    st.x -= fx * d; st.z -= fz * d;
+    if (this.bodyOverlap(car, obstacles) > d0 + 1e-4 || this.behind(car, obstacles)) { st.x = x0; st.z = z0; car.back = 0; }
+    else { car.s = Math.max(0, car.s - d); car.back -= d; car.pinch.t = 0; }
+    car.speed = 0;
+    st.vx = st.vz = st.yawRate = 0;
+  }
+
+  /** Somebody, or another car, close behind? */
+  behind(car, obstacles) {
+    const st = car.state, fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw), halfL = car.T.length / 2, halfW = car.T.width / 2;
+    const near = (o, r) => {
+      const a = (o.x - st.x) * fx + (o.z - st.z) * fz, side = Math.abs((o.x - st.x) * fz - (o.z - st.z) * fx);
+      return a < 0 && a > -halfL - r - 0.6 && side < halfW + r;
+    };
+    for (const o of this.cars) if (o !== car && near(o.state, o.T.length / 2)) return true;
+    for (let i = 0; i < obstacles.length; i++) if (obstacles[i].kind !== 'static' && near(obstacles[i], obstacles[i].r)) return true;
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ passing parked cars */
+
+  /**
+   * The cars parked along our side that we have to steer round: fills car.pinch with the distances
+   * ahead of the first and last (`from`, `to`; a row with no room to tuck in between counts as
+   * one), the `line` across the road that clears them all, and whether that's on the other side of
+   * the road (`cross`). Looked at a few times a second.
+   */
+  pinchAhead(car, dt, obstacles, base) {
+    const P = car.pinch;
+    P.from -= car.speed * dt;
+    P.to -= car.speed * dt;
+    if ((P.t -= dt) > 0) return P;
+    P.t = 0.2;
+    const halfW = car.T.width / 2, back = car.T.length / 2 + 1, n = _road.length / 4;
+    const st = car.state;
+    for (let i = 0; i < n; i++) {
+      const q = this.pointAhead(car, Math.max(0, car.s - back + i * ROUTE_STEP), 0, _p0);
+      _road[i * 4] = q.x; _road[i * 4 + 1] = q.z; _road[i * 4 + 2] = q.dx; _road[i * 4 + 3] = q.dz;
+      _full[i] = 0;
+    }
+    let theirs = base; // the line someone coming the other way would take
+    for (let k = 0; k < obstacles.length; k++) {
+      const o = obstacles[k];
+      if ((o.kind || 'static') !== 'static') continue;
+      if ((o.x - st.x) ** 2 + (o.z - st.z) ** 2 > (PINCH_LOOK + 5) ** 2) continue;
+      let at = -1, best = 36;
+      for (let i = 0; i < n; i++) {
+        const d2 = (o.x - _road[i * 4]) ** 2 + (o.z - _road[i * 4 + 1]) ** 2;
+        if (d2 < best) { best = d2; at = i; }
+      }
+      if (at < 0) continue;
+      const left = (o.x - _road[at * 4]) * _road[at * 4 + 3] - (o.z - _road[at * 4 + 1]) * _road[at * 4 + 2];
+      if (left <= 0) { theirs = Math.min(theirs, -left - halfW - o.r - 0.25); continue; } // on the other side: theirs to steer round
+      const line = left - halfW - o.r - 0.25; // the line we'd have to take past it
+      if (line > base - 0.1 || base - line > base * 1.6 + 0.6) continue; // clear of us, or no way past (the edging in drive stops us)
+      if (!_full[at] || line < _line[at]) _line[at] = line;
+      _full[at] = 1;
+    }
+    P.on = P.cross = false;
+    for (let i = 0; i < n; i++) {
+      const d = i * ROUTE_STEP - back;
+      if (!_full[i] || (P.on && d - P.to > PINCH_GAP)) continue;
+      if (!P.on) { P.on = true; P.from = d; P.line = _line[i]; }
+      P.to = d;
+      P.line = Math.min(P.line, _line[i]);
+    }
+    P.cross = P.on && P.line < 2 * halfW + 0.3 - theirs;
+    if (P.on) {
+      // a bit more room than that if the road has it, and wider again each time we've had to back up;
+      // never past the middle of what's free
+      const edge = -Math.min(theirs === base ? Infinity : theirs, car.lane.edge.road.width / 2 - halfW - 0.1);
+      P.line = Math.max(P.line - 0.3 - 0.25 * car.backs, Math.min(P.line, (P.line + edge) / 2));
+    }
+    return P;
+  }
+
+  /**
+   * The speed allowed by the rule for meeting traffic at parked cars (Infinity: carry on).
+   * The obstruction on your side means you wait for whoever's coming; someone who's already out
+   * passing parked cars is let through, with room left for them to get back in.
+   */
+  giveWay(car, dt, obstacles, base) {
+    const P = this.pinchAhead(car, dt, obstacles, base);
+    const st = car.state, halfL = car.T.length / 2;
+    const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
+    const stopIn = (d) => Math.sqrt(2 * (BRAKE * 0.5) * Math.max(0, d - 0.5));
+    const start = P.on ? P.from - halfL : Infinity; // front bumper to the first parked car
+    const near = start < PULL_OUT + 4;
+    if (car.out && !P.cross && Math.abs(car.lat - base) < 0.6) car.out = false;
+    car.edge = !P.on ? null : near && (car.out || !P.cross) ? P.line : base;
+    if (car.out) { car.outTo = P.on ? Math.max(0, P.to) : 0; return SQUEEZE; }
+    const deciding = P.cross && start < PULL_OUT + 5 + (car.speed * car.speed) / BRAKE;
+    let allowed = Infinity, wait = false;
+    for (const o of this.cars) {
+      if (o === car || o.mode !== 'drive') continue;
+      const dx = o.state.x - st.x, dz = o.state.z - st.z;
+      const a = dx * fx + dz * fz; // how far ahead of us it is
+      if (a < 0 || a > PINCH_LOOK + 35 || Math.abs(dx * fz - dz * fx) > 6 + a * 0.15) continue;
+      if (-Math.sin(o.state.yaw) * fx - Math.cos(o.state.yaw) * fz > -0.5) continue; // not coming at us
+      if (o.out) {
+        // coming through: stop short of where it'll be back on its own side
+        const room = a - o.T.length / 2 - halfL - o.outTo - TUCK_IN;
+        if (room > -TUCK_IN) allowed = Math.min(allowed, stopIn(room));
+        if (deciding) wait = true;
+      } else if (deciding) {
+        // will it be here before we're past? (one waiting for us, or well short of the parked cars, won't)
+        const clear = (Math.max(0, P.to) + halfL + TUCK_IN * 0.5) / SQUEEZE + 1;
+        if (a - o.T.length / 2 > P.to + TUCK_IN * 0.5 + o.speed * clear) continue;
+        // parked cars on its side too: it has to pull out as well, so one of us goes first
+        if (o.pinch.cross && a > P.to + 2 && car.id < o.id) continue;
+        wait = true;
+      }
+    }
+    if (!deciding) return allowed;
+    if (wait && start > PULL_OUT - 3) return Math.min(allowed, stopIn(start - PULL_OUT)); // (staying in, so they can get by)
+    if (near) { car.out = true; car.outTo = Math.max(0, P.to); car.edge = P.line; }
+    return allowed;
+  }
+
+  /** Is it you, or somebody in the road, that this car (or whatever it's queuing behind) is waiting for? */
+  heldUp(car) {
+    for (let c = car, n = 0; c && n < 12; c = c.blocker, n++) if (c.blockedBy === 'player' || c.blockedBy === 'person' || c.blockedBy === 'remote') return true;
+    return false;
   }
 
   /** May this car go into junction j now? */
@@ -499,6 +690,7 @@ export class TrafficSim {
 const ROAD_SHOUTS = ['Get out the road!', 'Move, will you!', 'Are you lost, mate?', 'Pavement\'s over there!'];
 const CRASH_SHOUTS = ['Oi! Watch it!', 'You what?!', 'My car!', 'Learn to drive!', 'I\'m getting your reg!'];
 
+const _road = new Float32Array(Math.ceil((PINCH_LOOK + 4) / ROUTE_STEP) * 4), _full = new Uint8Array(_road.length / 4), _line = new Float32Array(_road.length / 4);
 const _sa = { gap: 0, side: 0, lat: 0, r: 0, kind: 'static' };
 const _ov = { nx: 0, nz: 0, depth: 0, x: 0, z: 0 };
 const _w0 = { x: 0, z: 0, dx: 0, dz: 0 }, _w1 = { x: 0, z: 0, dx: 0, dz: 0 };
