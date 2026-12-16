@@ -223,7 +223,13 @@ The catch: it's **pedal bikes only**. You can't throw papers on foot, in a car, 
 
 It pays 20p a paper as each one lands, plus 90p if you finish before the bonus clock runs out. The clock starts when you get on the bike, and map travel loses you the bonus. ✕ on the panel (or telling Raj) packs it in, and you keep what you've earned. Online, everyone has their own round.
 
-The numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
+### Leaflets for the chippy
+
+Ask Bev at a chippy's counter. It's twelve menus for twelve front doors near by, and the catch is that it's **on foot**: walk right up to the door with the orange light and press `V` (or **Post**). 20p each, plus 60p if you finish before the bonus clock runs out: £3.00 at most. The numbers are in `src/game/jobs/leafletRules.js`.
+
+### Adding more
+
+The paper round's numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
 
 ## Challenges, hidden crows and things to wear
 
