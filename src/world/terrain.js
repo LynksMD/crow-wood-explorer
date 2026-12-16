@@ -11,6 +11,7 @@ export class Terrain {
   constructor(shapes = []) {
     this.shapes = shapes.filter((s) => s.radius > 0.5 && s.height).slice(0, 8);
     this.platforms = []; // flat raised areas you can step up onto (e.g. the pavilion terrace)
+    this.bumps = []; // low drive-over humps in the road (speed humps, raised tables): not kerbs to cars
   }
 
   /** A raised area: ring of [x, z] and its top height (a number, or (x, z) => y for a ramp). The mesh is drawn by whoever adds it. */
@@ -18,6 +19,12 @@ export class Terrain {
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const [x, z] of ring) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
     this.platforms.push({ ring, h, minX, maxX, minZ, maxZ });
+  }
+
+  /** A low hump that cars drive over (vehicles treat `platforms` as kerbs, so these are kept apart). h: (x, z) => y. */
+  addBump(ring, h) {
+    this.addPlatform(ring, h);
+    this.bumps.push(this.platforms.pop());
   }
 
   heightAt(x, z) {
@@ -29,6 +36,15 @@ export class Terrain {
         if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
       }
       if (inside) return typeof p.h === 'function' ? p.h(x, z) : p.h;
+    }
+    for (const p of this.bumps) {
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+      let inside = false;
+      for (let i = 0, j = p.ring.length - 1; i < p.ring.length; j = i++) {
+        const [xi, zi] = p.ring[i], [xj, zj] = p.ring[j];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      if (inside) return p.h(x, z);
     }
     let y = 0;
     for (const s of this.shapes) {

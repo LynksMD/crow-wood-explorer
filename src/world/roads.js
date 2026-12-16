@@ -52,6 +52,54 @@ function addStrip(mb, pts, offA, offB, color = null) {
   }
 }
 
+/**
+ * A speed hump (round top, 3.7 m long) or a raised table (flat top, 1 m ramps), 75 mm high, kerb to
+ * kerb across the carriageway, with a white triangle on each approach ramp for the lane that drives
+ * up it (UK: traffic keeps left). The ground height follows it (Terrain.addBump), so cars bump over
+ * it and people step up onto it.
+ */
+export function calmingProfile(type) {
+  const H = 0.075;
+  if (type === 'table') {
+    const top = 3.4, ramp = 1.0; // half-length of the flat top, ramp length
+    return { half: top + ramp, ramp, h: (a) => { const u = Math.abs(a); return u <= top ? H : u >= top + ramp ? 0 : H * (1 - (u - top) / ramp); } };
+  }
+  const half = 1.85;
+  return { half, ramp: half, h: (a) => { const u = Math.abs(a) / half; return u >= 1 ? 0 : H * (1 - u * u); } };
+}
+
+function addCalming(mb, paint, terrain, c, d, hw, white) {
+  const { half, ramp, h } = calmingProfile(c.type);
+  const lft = leftOf(d);
+  const at = (a, s, lift = 0) => [c.x + d[0] * a + lft[0] * s, Y + h(a) + lift, c.z + d[1] * a + lft[1] * s];
+  const steps = c.type === 'table' ? [-half, -half + ramp, half - ramp, half] : Array.from({ length: 9 }, (_, k) => -half + (k / 8) * 2 * half);
+  for (let k = 0; k < steps.length - 1; k++) {
+    const a0 = steps[k], a1 = steps[k + 1];
+    mb.quadToward([0, 1, 0], [...at(a0, -hw), a0, 0], [...at(a0, hw), a0, 1], [...at(a1, hw), a1, 1], [...at(a1, -hw), a1, 0]);
+    for (const s of [hw, -hw]) { // the raised edge at each kerb
+      const p0 = at(a0, s), p1 = at(a1, s);
+      mb.quadToward([lft[0] * Math.sign(s), 0, lft[1] * Math.sign(s)], [p0[0], Y, p0[2], a0, 0], [p1[0], Y, p1[2], a1, 0], [...p1, a1, 0.02], [...p0, a0, 0.02]);
+    }
+  }
+  // white triangles: base at the foot of the ramp, point up it, one per lane
+  const tri = (sgn) => {
+    const s = sgn * hw / 2, aFoot = -sgn * half, aTip = -sgn * (half - Math.min(ramp, 1.2) * 0.95), bw = Math.min(0.8, hw / 2 - 0.2);
+    const sample = (a, o) => at(a, s + o, 0.006);
+    const n = 4;
+    for (let k = 0; k < n; k++) { // split along the ramp so the paint follows the hump's curve
+      const t0 = k / n, t1 = (k + 1) / n;
+      const a0 = aFoot + (aTip - aFoot) * t0, a1 = aFoot + (aTip - aFoot) * t1;
+      const w0 = bw * (1 - t0), w1 = bw * (1 - t1);
+      paint.quadToward([0, 1, 0], [...sample(a0, -w0), 0, 0], [...sample(a0, w0), 0, 0], [...sample(a1, w1), 0, 0], [...sample(a1, -w1), 0, 0], white);
+    }
+  };
+  tri(1); tri(-1);
+  if (terrain) {
+    const ring = [at(-half, -hw), at(half, -hw), at(half, hw), at(-half, hw)].map((p) => [p[0], p[2]]);
+    terrain.addBump(ring, (x, z) => h((x - c.x) * d[0] + (z - c.z) * d[1]));
+  }
+}
+
 function addDisc(mb, x, z, r, seg = 18, color = null) {
   for (let i = 0; i < seg; i++) {
     const a1 = (i / seg) * Math.PI * 2, a2 = ((i + 1) / seg) * Math.PI * 2;
@@ -143,7 +191,7 @@ export function sidewalks(road) {
   return { left: 0, right: 0, verge: 0 };
 }
 
-export function buildRoads(features, { textures, atlas, bounds = null }) {
+export function buildRoads(features, { textures, atlas, bounds = null, terrain = null }) {
   const L = {
     pavement: new MeshBuilder(), kerb: new MeshBuilder(), service: new MeshBuilder(), minor: new MeshBuilder(), major: new MeshBuilder(),
     concrete: new MeshBuilder(), path: new MeshBuilder(), slabs: new MeshBuilder(), dirt: new MeshBuilder(), track: new MeshBuilder(), paint: new MeshBuilder(), rail: new MeshBuilder(),
@@ -270,6 +318,14 @@ export function buildRoads(features, { textures, atlas, bounds = null }) {
 
   // --- Crossings ---
   const roadAtNode = (id) => (nodeRoads.get(id) || []).sort((a, b) => RANK[b.road.kind] - RANK[a.road.kind])[0];
+
+  // --- Speed humps and raised tables (OSM traffic_calming; Belmont Road has both, OSM Sept 2026) ---
+  for (const c of features.calming || []) {
+    const hit = roadAtNode(c.nodeId);
+    if (!hit) continue;
+    const r = hit.road;
+    addCalming(L[layerOf(r)], L.paint, terrain, c, dirAt(r.points, hit.i), r.width / 2, white);
+  }
   for (const c of features.crossings || []) {
     const hit = roadAtNode(c.nodeId);
     if (!hit) continue;
