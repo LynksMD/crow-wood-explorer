@@ -74,6 +74,16 @@ await page.keyboard.press('KeyF'); await sleep(1200); await shot('timber-swing')
 await page.keyboard.press('KeyF'); await sleep(300);
 check('off the timber swing', !(await ride()));
 
+// --- the see-saw is not a fence to climb over (issue #84): side-on to the beam, no vault
+const ssVault = await ev(() => {
+  const g = window.game, it = g.play.items.find((i) => i.type === 'seesaw');
+  const [bx, bz] = it.w(0.6, 0), [px, pz] = it.w(0.6, 0.9);
+  g.player.teleport(px, pz);
+  const d = Math.hypot(bx - px, bz - pz), v = g.player.findVault((bx - px) / d, (bz - pz) / d);
+  return v ? (v.to ? 'ok' : 'blocked') : null;
+});
+check('see-saw is not vaultable', ssVault === null, String(ssVault));
+
 // --- Lano joins in: see-saw
 await ev(async () => { const g = window.game, l = g.npcs.find((n) => n.def.character === 'friend'); g.player.teleport(l.object.position.x + 1.5, l.object.position.z); await new Promise((res) => setTimeout(res, 300)); });
 await page.keyboard.press('KeyL'); await sleep(300);
