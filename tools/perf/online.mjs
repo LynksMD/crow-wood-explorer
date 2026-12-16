@@ -2,7 +2,8 @@
 //   node online.mjs [url]       e.g. http://127.0.0.1:8791/ (npx wrangler dev) or the deployed address
 // Covers: create a lobby → join by invite link → each sees the other → movement arrives →
 // ball kick shared → a punch knocks the other back → chat → gate shared → sat on a bench → riding as a passenger → character change → drop + reconnect → leave.
-// Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high.
+// Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high;
+// DRAW_EVERY=1 draws every frame (with a real graphics card).
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:8791/');
@@ -40,9 +41,13 @@ async function launch(tag) {
 async function ready(p, href) {
   await p.page.goto(href, { waitUntil: 'load' });
   await p.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
+  // CI has no graphics card: drawing every frame leaves time for hardly any of them, so a car with its foot
+  // down for 30 s goes 0.2 m. One frame in ten is drawn (so drawing it still has to work); all of them play.
+  await p.ev((every) => { const G = window.game.graphics, draw = G.render.bind(G); let n = 0; G.render = (dt) => { if (n++ % every === 0) draw(dt); }; }, DRAW_EVERY);
   log(p.tag, 'menu ready');
 }
 
+const DRAW_EVERY = Number(process.env.DRAW_EVERY || 10);
 const NET_MS = Number(process.env.NET_TIMEOUT || 90000); // a loaded machine can take ~40 s to open a lobby socket
 const waitFor = (p, fn, arg, ms = NET_MS) => p.page.waitForFunction(fn, { timeout: ms, polling: 200 }, arg).then(() => true, () => false);
 
