@@ -78,12 +78,15 @@ export class CageMode {
     if (e.e !== 'goal') return;
     const games = this.games, ours = e.team === this.team;
     if (ours) sfx.win(); else sfx.pointLost();
+    // confetti from the goal it went in, in the scorers' colours (Red defends goal 0)
+    games.football.goalConfetti?.(e.g ?? 1 - e.team, e.team === 0 ? ['#d8402f', '#e86a5c', '#f4f4f0', '#f2c230'] : ['#2f66c8', '#5b8ee0', '#f4f4f0', '#f2c230']);
     games.hud.banner(ours ? 'GOAL!' : `${TEAM[e.team]} score`, `${TEAM[0]} ${e.score[0]}–${e.score[1]} ${TEAM[1]}`, ours ? 'you' : 'cpu', 2400);
   }
 
   update(dt) {
     const g = this.g, games = this.games, fb = games.football;
     if (!g) return '';
+    fb.serverGoals = g.phase !== 'over'; // the cage's goals are the server's to call (see event)
     // the ball host's game watches the goals and the touchlines
     if (this.isBallHost && g.phase === 'play' && fb.frame) {
       const b = fb.ball.position, goals = games.world.cage.goals;
@@ -122,6 +125,7 @@ export class CageMode {
   }
 
   dispose() {
+    this.games.football.serverGoals = false;
     for (const r of this.games.online.remotes.values()) r.badge = null;
   }
 }

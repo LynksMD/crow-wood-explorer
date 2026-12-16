@@ -315,6 +315,8 @@ export class World {
     this.features.trees.push(...park.trees);
     for (const c of park.colliders) this.collision.addCircle(c.x, c.z, c.r, c.h ?? 3).see = !!c.see; // (see: the camera ignores it)
     this.cage = park.cage;
+    // every goal mouth a ball can go in: the cage's two, then the grass pitches' (goal confetti)
+    this.goalMouths = [...(park.cage?.goals || []), ...park.pitchGoals];
     this.gates = new SwingGates(this.collision);
     for (const g of park.swingGates) this.gates.add(g);
   }
