@@ -131,8 +131,10 @@ try {
   await waitFor(B, (b) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r && Math.hypot(r.object.position.x - b[0], r.object.position.z - b[1] - 1) < 1.2; }, bAt, 30000);
   await waitFor(A, () => window.game.online.strikeTargets().length > 0, null, 30000);
   const bBefore = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  // (every toast B shows, so a short one isn't missed between polls on a slow CI machine)
+  await B.ev(() => { const h = window.game.brawl.hud, t = h.toast.bind(h); window.__toasts = []; h.toast = (m, ...a) => { window.__toasts.push(m); return t(m, ...a); }; });
   await A.page.keyboard.press('KeyV');
-  const punched = await waitFor(B, () => document.body.innerText.includes('Alice punched you'), null, 30000);
+  const punched = await waitFor(B, () => window.__toasts.some((m) => m.includes('Alice punched you')), null, 30000);
   // (polling: the knock-back plays out over frames, and CI renders about one a second)
   await waitFor(B, (b0) => window.game.player.position.z < b0[1] - 0.15, bBefore, 15000);
   const bAfter = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
