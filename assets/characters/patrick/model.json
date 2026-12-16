@@ -1,0 +1,51 @@
+{
+  "id": "patrick",
+  "name": "Patrick",
+  "height": 1.8,
+  "build": "slim",
+  "headScale": 1.0,
+  "look": {
+    "skin": "#efcdb9",
+    "eyes": "#6f8288",
+    "brows": "#3e2b1f",
+    "lips": "#c98a80",
+    "cheeks": null,
+    "freckles": false,
+    "face": {
+      "jaw": 0.86,
+      "eyes": 0.86,
+      "lids": 0.34,
+      "brow": {
+        "arch": 0.08,
+        "weight": 1.1
+      },
+      "nose": 1.0,
+      "ears": 1.0,
+      "earsOut": 0.2,
+      "smile": "flat"
+    },
+    "hair": {
+      "style": "mop",
+      "color": "#5a3f2a",
+      "volume": 1.0
+    },
+    "beard": {
+      "style": "moustache",
+      "color": "#4a3324",
+      "weight": 0.65
+    },
+    "glasses": null,
+    "hat": null,
+    "outfit": {
+      "top": "tshirt",
+      "shirt": "#8f8f8d",
+      "legs": "trousers",
+      "trousers": "#20242e",
+      "footwear": "trainers",
+      "shoes": "#f1f0ec",
+      "soles": "#f6f5f2",
+      "accent": "#17171a"
+    }
+  },
+  "notes": "A big shaggy mop of wavy mid-brown hair, a heavy fringe of locks hanging to the brows and over the tops of the ears; pale skin, heavy-lidded grey-blue eyes, straight dark brows, a long straight nose, a narrow jaw, a neat dark moustache, a straight-faced look. Grey marl crew-neck tee, dark jeans, white trainers with a black stripe."
+}

@@ -167,6 +167,7 @@ export class Menu {
       const name = document.createElement('span');
       name.className = 'char-card-name';
       name.textContent = def.name;
+      if (def.admin) name.classList.add('admin-name');
       card.append(img, name);
       card.addEventListener('click', () => this.select(def.id));
       card.addEventListener('dblclick', () => { this.select(def.id); this.pick(); });
@@ -198,6 +199,7 @@ export class Menu {
       if (on && focus) card.focus();
     }
     this.$('cd-name').textContent = def.name;
+    this.$('cd-name').classList.toggle('admin-name', !!def.admin);
     this.$('cd-tagline').textContent = def.tagline || '';
     this.$('cd-bio').textContent = def.bio || '';
     this.$('cd-bio').hidden = !def.bio;

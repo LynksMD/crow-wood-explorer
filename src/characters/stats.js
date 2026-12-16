@@ -10,6 +10,7 @@
  * up to STAT_BUDGET (42) or less, so a strength somewhere is paid for with a weakness
  * elsewhere — `npm test` checks this for every character. A character marked
  * `"legend": true` (Bobby) is exempt from the budget: maxed out on purpose.
+ * `"admin": true` (Patrick, the game's admin) makes the name glow gold wherever it shows.
  *
  * To add a stat: add it to STATS, give it a multiplier in modifiers(), use the multiplier
  * where it applies (Player.js, Football.js, ...), and give every character a value.
@@ -107,6 +108,7 @@ export function validateCharacters(data, exists = null) {
     if (ids.has(c.id)) errors.push(`${who}: the id is used twice`);
     ids.add(c.id);
     if (!c.name || typeof c.name !== 'string') errors.push(`${who}: needs a "name"`);
+    if (c.admin !== undefined && typeof c.admin !== 'boolean') errors.push(`${who}: "admin" must be true or false`);
     if (c.stats !== undefined) {
       if (typeof c.stats !== 'object' || Array.isArray(c.stats)) errors.push(`${who}: "stats" must be an object`);
       else {

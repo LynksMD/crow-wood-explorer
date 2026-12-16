@@ -131,7 +131,7 @@ export class Online {
     net.on('away', ({ id }) => { const r = this.remotes.get(id); if (r) { r.away = true; this.renderPanel(); } });
     net.on('back', ({ id, name, character }) => { const r = this.remotes.get(id); if (r) { r.away = false; r.name = name; if (character !== r.characterId) r.setCharacter(character); this.renderPanel(); } });
     net.on('host', ({ id }) => this.setHost(id));
-    net.on('ch', ({ id, character }) => this.remotes.get(id)?.setCharacter(character));
+    net.on('ch', ({ id, character }) => { this.remotes.get(id)?.setCharacter(character); this.renderPanel(); });
     // their records (friends leaderboard) and what they're wearing (src/game/ChallengeBoard.js)
     net.on('rec', ({ id, rec, eq }) => this.remotes.get(id)?.setRecords(rec, eq));
     net.on('gate', ({ i, open }) => { const g = this.world.gates?.gates[i]; if (g) this.world.gates.toggle(g, open, true); });
@@ -299,6 +299,7 @@ export class Online {
 
   characterChanged() {
     this.net?.send({ t: 'ch', character: this.getCharacterId() });
+    this.renderPanel(); // (your own name glows gold in the list as the admin character)
   }
 
   /** For Vehicles: send a message if we're in a lobby. */
@@ -458,14 +459,15 @@ export class Online {
     document.getElementById('lobby-code').textContent = this.code;
     const list = document.getElementById('lobby-players');
     list.innerHTML = '';
-    const add = (name, extra) => {
+    const add = (name, extra, admin) => {
       const li = document.createElement('li');
       li.textContent = name;
+      if (admin) li.classList.add('admin-name');
       if (extra) { const s = document.createElement('span'); s.textContent = ` ${extra}`; li.appendChild(s); }
       list.appendChild(li);
     };
-    add(`${this.myName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '');
-    for (const [id, r] of this.remotes) add(r.name, [r.away ? '· reconnecting' : '', this.hostId === id ? '· ball' : ''].join(' ').trim());
+    add(`${this.myName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '', this.library.get(this.getCharacterId())?.admin);
+    for (const [id, r] of this.remotes) add(r.name, [r.away ? '· reconnecting' : '', this.hostId === id ? '· ball' : ''].join(' ').trim(), r.label.admin);
     document.getElementById('lobby-count').textContent = `${this.remotes.size + 1}/4`;
     this.games?.renderBox();
   }
@@ -502,6 +504,7 @@ class RemotePlayer {
   async setCharacter(id) {
     this.characterId = id;
     const lib = this.online.library;
+    this.label.admin = !!lib.get(id)?.admin; // (the admin character's name glows gold)
     const character = await lib.create(lib.get(id) ? id : lib.playerId);
     if (this.disposed || this.characterId !== id) return;
     if (this.character) this.object.remove(this.character.object);

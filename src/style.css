@@ -258,6 +258,16 @@ body:has(#bigmap.open) #position { display: block; }
 /* Character */
 #character { left: 14px; bottom: 30px; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; }
 #char-name { font-weight: 700; font-size: 14px; }
+/* the admin character (Patrick, "admin": true in characters.json): a gold name that glows */
+.admin-name {
+  color: #ffd34d !important;
+  text-shadow: 0 0 4px rgba(255, 200, 60, 0.95), 0 0 10px rgba(255, 176, 32, 0.75), 0 0 18px rgba(255, 150, 0, 0.45) !important;
+  animation: admin-glow 2.4s ease-in-out infinite;
+}
+@keyframes admin-glow {
+  50% { text-shadow: 0 0 6px rgba(255, 214, 90, 1), 0 0 14px rgba(255, 186, 40, 0.9), 0 0 26px rgba(255, 160, 0, 0.6); }
+}
+@media (prefers-reduced-motion: reduce) { .admin-name { animation: none; } }
 #character:has(#hud-menu:not([hidden])) { z-index: 25; } /* (over the control hints) */
 body:has(#hud-menu:not([hidden])) #coach { opacity: 0; } /* (its text shows through the list otherwise) */
 #btn-more { font-size: 16px; line-height: 1; padding: 5px 9px; }
@@ -300,6 +310,11 @@ kbd {
 }
 .label-npc {
   background: rgba(20, 26, 22, 0.7); padding: 2px 8px; border-radius: 10px; font-size: 12px; text-shadow: none;
+}
+.label-admin {
+  color: #ffd34d; border: 1px solid rgba(255, 205, 70, 0.8);
+  text-shadow: 0 0 4px rgba(255, 200, 60, 0.95), 0 0 10px rgba(255, 176, 32, 0.7);
+  box-shadow: 0 0 10px rgba(255, 190, 40, 0.55);
 }
 
 #prompt, #speech, #toast {

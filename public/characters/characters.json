@@ -182,6 +182,52 @@
           "shoes": "#c9c8c6"
         }
       }
+    },
+    {
+      "id": "patrick",
+      "name": "Patrick",
+      "tagline": "Admin",
+      "bio": "gigachad",
+      "legend": true,
+      "admin": true,
+      "stats": {
+        "pace": 10,
+        "stamina": 10,
+        "hops": 10,
+        "touch": 10,
+        "power": 10,
+        "brawl": 10,
+        "hunger": 6
+      },
+      "portrait": "patrick/portrait.png",
+      "model": "patrick/model.glb",
+      "photo": null,
+      "style": "cartoon",
+      "height": 1.8,
+      "color": "#d4a017",
+      "look": {
+        "skin": "#efcdb9",
+        "eyes": "#6f8288",
+        "brows": "#3e2b1f",
+        "hair": {
+          "style": "curly",
+          "color": "#5a3f2a",
+          "volume": 1.0
+        },
+        "beard": {
+          "style": "moustache",
+          "color": "#4a3324"
+        },
+        "glasses": null,
+        "hat": null,
+        "outfit": {
+          "top": "tshirt",
+          "shirt": "#8f8f8d",
+          "trousers": "#20242e",
+          "footwear": "trainers",
+          "shoes": "#f1f0ec"
+        }
+      }
     }
   ],
   "npcs": [
