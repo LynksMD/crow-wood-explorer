@@ -374,12 +374,12 @@ export function buildShop() {
       id: 'shopkeeper', name: 'Raj', style: 'cartoon', height: 1.72, color: '#3c5a7a',
       look: { skin: '#b98563', eyes: '#3b2a20', brows: '#1d1512', hair: { style: 'short', color: '#1d1714' }, outfit: { top: 'shirt', shirt: '#3c5a7a', trousers: '#2b2d31', shoes: '#151517' } },
     },
-    buys: [
-      ['A can of pop', 'There you go. Sixty pence, cheers.'],
-      ['A bag of crisps', 'Salt and vinegar, good choice.'],
-      ['A 10p mix-up', 'Proper old-school. Don\'t eat it all at once.'],
-      ['A bottle of water', 'Hot out there, is it?'],
-      ['A choc ice', 'Out of the freezer at the back. Enjoy.'],
+    buys: [ // [what, what they say, price in pence]
+      ['A can of pop', 'There you go. Sixty pence, cheers.', 60],
+      ['A bag of crisps', 'Salt and vinegar, good choice.', 70],
+      ['A 10p mix-up', 'Proper old-school. Don\'t eat it all at once.', 10],
+      ['A bottle of water', 'Hot out there, is it?', 50],
+      ['A choc ice', 'Out of the freezer at the back. Enjoy.', 120],
     ],
     lines: ['Alright? Shout if you can\'t find anything.', 'No ball games in the shop, lad.', 'We\'re open till ten, every day.'],
   });
@@ -461,12 +461,12 @@ export function buildTakeaway() {
       look: { skin: '#f0c9ad', eyes: '#56708a', brows: '#8a6a4a', hair: { style: 'short', color: '#c9a26a' }, outfit: { top: 'shirt', shirt: '#f4f1e6', trousers: '#2b2d31', shoes: '#151517' } },
       apron: '#b3261e',
     },
-    buys: [
-      ['Chips and curry sauce', 'Salt and vinegar on them, love?'],
-      ['Fish and chips', 'Fresh out the fryer, mind your fingers.'],
-      ['A chip barm', 'Butter\'s on. Lovely.'],
-      ['Chips, peas and gravy', 'That\'ll warm you up.'],
-      ['A battered sausage', 'Ketchup\'s on the side.'],
+    buys: [ // (prices: added up from the board, drawMenu)
+      ['Chips and curry sauce', 'Salt and vinegar on them, love?', 370],
+      ['Fish and chips', 'Fresh out the fryer, mind your fingers.', 820],
+      ['A chip barm', 'Butter\'s on. Lovely.', 290],
+      ['Chips, peas and gravy', 'That\'ll warm you up.', 490],
+      ['A battered sausage', 'Ketchup\'s on the side.', 160],
     ],
     lines: ['What can I get you, love?', 'Five minutes on the fish, if you don\'t mind waiting.', 'We\'re busy Fridays. Come early.'],
   });
@@ -604,11 +604,11 @@ export function buildPub() {
       look: { skin: '#e8b99a', eyes: '#4d6b5a', brows: '#6b6b6b', hair: { style: 'short', color: '#8f8f8f' }, outfit: { top: 'shirt', shirt: '#1f2a22', trousers: '#26282b', shoes: '#151517' } },
     },
     buys: [
-      ['A pint of lemonade', 'Lemonade it is. Don\'t tell anyone.'],
-      ['An orange juice', 'Ice in that? There you go.'],
-      ['A packet of pork scratchings', 'Mind your teeth.'],
-      ['A bag of dry roasted', 'Last bag. Lucky you.'],
-      ['A cola with a straw', 'Living dangerously.'],
+      ['A pint of lemonade', 'Lemonade it is. Don\'t tell anyone.', 220],
+      ['An orange juice', 'Ice in that? There you go.', 180],
+      ['A packet of pork scratchings', 'Mind your teeth.', 120],
+      ['A bag of dry roasted', 'Last bag. Lucky you.', 100],
+      ['A cola with a straw', 'Living dangerously.', 200],
     ],
     lines: ['Alright, what are you having?', 'Darts team\'s in Thursday. Fancy a go?', 'Pool table\'s free if you want a game.', 'Quiz night Sunday. We never win.'],
   });

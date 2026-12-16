@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ASKS, pickAsk, TEMPER, angerAfter, outcome, askRound, overShoulder, ROUNDS,
+  ASKS, pickAsk, TEMPER, angerAfter, outcome, askRound, overShoulder, ROUNDS, askPence,
   TALK_AT, SHOUT_AT, LOSE_AT, CHASE_SPEED,
 } from './johnRules.js';
 import { modifiers, STAT_MIN } from '../characters/stats.js';
@@ -75,4 +75,10 @@ test('both camera angles stay on the same side of the line between you (180° ru
       assert.ok(a.y > 1.75); // just above head height
     }
   }
+});
+
+test('paying him costs what he asked for; not having it winds him up less than an excuse', () => {
+  assert.deepEqual(ASKS.map((a) => askPence(a.amount)), [20, 50, 100]);
+  assert.ok(TEMPER.broke[1] > 0 && TEMPER.broke[1] < TEMPER.polite[1]);
+  assert.equal(outcome('broke', 0.5, 0), 'again');
 });

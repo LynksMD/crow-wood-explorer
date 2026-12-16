@@ -95,8 +95,11 @@ await until(() => document.getElementById('btn-resume').checkVisibility());
 await page.click('#btn-resume');
 check('and it carries on', await until(() => !document.getElementById('menu').classList.contains('open') && window.game.john.sc?.step === 'ask'));
 await page.waitForFunction(() => getComputedStyle(document.getElementById('menu')).pointerEvents === 'none');
+const purse = await ev(() => ({ b: window.game.money.balance, ask: window.game.john.sc.amount }));
 await page.click('.john-picks button:first-child');
 check('pay him (clicked): he goes', await until(() => window.game.john.state === 'roam'));
+const spent = purse.b - await ev(() => window.game.money.balance);
+check('and it cost you what he asked for', spent === { '20p': 20, '50p': 50, '£1': 100 }[purse.ask], `${purse.ask}: ${spent}p`);
 const paid = await john();
 check('no attack, you can move, 20 s cooldown', !paid.frozen && !paid.locked && paid.cooldown > 15 && paid.cooldown <= 20, JSON.stringify(paid));
 check('the rest of the screen is back', await ev(() => document.getElementById('minimap').checkVisibility({ visibilityProperty: true })));
@@ -145,6 +148,18 @@ if (mode === 'freeroam') {
   check('night: the keeper chases you, the cutscene ends', await until(() => window.game.john.state === 'roam') && !(await john()).frozen && !(await john()).locked);
   await ev(() => { delete window.game.night.chasingMe; });
 }
+
+// skint: you can't pay him what you haven't got
+await meet(6, 0);
+await until(() => window.game.john.sc?.step === 'ask');
+await ev(() => window.game.money.spend(window.game.money.balance - 5));
+await tap('Digit1');
+check('skint: he asks again, nothing taken', await until(() => window.game.john.sc?.step === 'ask' && window.game.john.sc.round === 1) && await ev(() => window.game.money.balance === 5));
+await tap('Digit2');
+await until(() => window.game.john.sc?.round === 2 && window.game.john.sc.step === 'ask');
+await tap('Digit2');
+await until(() => window.game.john.state === 'roam');
+await ev(() => window.game.money.earn(2000));
 
 // phone
 await page.setViewport({ width: 390, height: 844 }); // (isMobile / hasTouch would reload the page)

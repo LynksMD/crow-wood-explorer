@@ -4,9 +4,10 @@ import { Character } from '../characters/Character.js';
 import { pointInPoly } from '../../shared/arena.js';
 import { NavGrid } from './story/nav.js';
 import { sfx } from './sfx.js';
+import { formatMoney } from './money.js';
 import {
   TALK_AT, SHOUT_AT, LOSE_AT, COOLDOWN, CHASE_SPEED, STROLL_SPEED, AFTER_ATTACK,
-  SHOUTS, LOST, PAID, LEAVES, SNAPS, HUFFS, pick, pickAsk, askRound, angerAfter, outcome, overShoulder,
+  SHOUTS, LOST, PAID, LEAVES, SNAPS, HUFFS, pick, pickAsk, askPence, askRound, angerAfter, outcome, overShoulder,
 } from './johnRules.js';
 
 const DEF = {
@@ -35,8 +36,8 @@ const rand = (n) => Math.random() * n;
  * his lines are in johnRules.js.
  */
 export class John {
-  constructor({ world, scene, player, follow, camera, pcsos }) {
-    Object.assign(this, { world, scene, player, follow, camera, pcsos });
+  constructor({ world, scene, player, follow, camera, pcsos, money }) {
+    Object.assign(this, { world, scene, player, follow, camera, pcsos, money });
     this.state = 'roam';
     this.anger = 0;
     this.shown = 0; // the meter, easing towards anger
@@ -265,11 +266,16 @@ export class John {
 
   /** Your answer: cut to you saying it, over his shoulder. */
   answer(option) {
-    this.sc.kind = option.kind;
+    let { kind, text } = option;
+    if (kind === 'pay' && !this.money.spend(askPence(this.sc.amount))) {
+      kind = 'broke';
+      text = this.money.balance ? `I'd give you ${this.sc.amount}, but I've only got ${formatMoney(this.money.balance)}.` : 'I would, but I\'ve got nothing left.';
+    }
+    this.sc.kind = kind;
     this.next('reply');
-    this.show('You', option.text);
+    this.show('You', text);
     this.shot('you');
-    if (option.kind === 'pay') this.player.character.trigger?.('Use');
+    if (kind === 'pay') this.player.character.trigger?.('Use');
     sfx.ui('select');
   }
 

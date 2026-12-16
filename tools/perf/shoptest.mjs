@@ -75,8 +75,13 @@ for (const kind of ['shop', 'takeaway', 'pub']) {
   await frames(6);
   p = await prompt();
   check(`${kind}: counter prompt`, /^F buy /.test(p), JSON.stringify(p));
+  const cash = () => ev(() => ({ b: window.game.money.balance, shown: document.getElementById('money').textContent, saved: JSON.parse(localStorage.getItem('explorer.profile') || '{}').progress?.moneySpent || 0 }));
+  const c0 = await cash();
   await tap('KeyF');
   await frames(6);
+  const c1 = await cash(), priced = /\((?:£(\d+\.\d\d)|(\d+)p)\)/.exec(p) || [];
+  const price = priced[1] ? Math.round(priced[1] * 100) : +priced[2];
+  check(`${kind}: charged the price in the prompt, shown and saved`, c0.b - c1.b === price && c1.saved - c0.saved === price && c1.shown !== c0.shown, `${c0.shown} → ${c1.shown}`);
   const said = await ev(() => document.querySelector('#speech, .speech, #say')?.textContent || document.body.innerText.slice(0, 0));
   await shot(`${kind}-counter`);
   // camera never ends up outside the room

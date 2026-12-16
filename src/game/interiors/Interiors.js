@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Character } from '../../characters/Character.js';
 import { buildRooms } from './rooms.js';
+import { formatMoney } from '../money.js';
 
 const DOOR_REACH = 1.7; // how close to a shop door you need to be (from its middle, out on the pavement)
 const EXIT_REACH = 1.3;
@@ -28,6 +29,7 @@ export class Interiors {
   constructor({ world, scene, player, follow, hud, atmosphere, graphics }) {
     Object.assign(this, { world, scene, player, follow, hud, atmosphere, graphics });
     this.play = null; // PlayKit (Lano waits outside), set by main
+    this.money = null; // Money (what's in your pocket), set by main
     this.online = null; // Online (tell the lobby which building we're in), set by main
     this.entrances = (world.entrances || []).filter((e) => e.kind || e.shut);
     this.byId = new Map(this.entrances.filter((e) => e.id).map((e) => [e.id, e]));
@@ -127,9 +129,9 @@ export class Interiors {
       }
       if (room.counter && Math.hypot(p.x - room.counter.x, p.z - room.counter.z) < COUNTER_REACH) {
         const k = room.kind, i = this.buyIndex[k] || 0;
-        const [item] = room.buys[i % room.buys.length];
+        const [item, , price] = room.buys[i % room.buys.length];
         if (fPressed) this.buy(room);
-        return `F buy ${item.charAt(0).toLowerCase()}${item.slice(1)} from ${room.staffName}`;
+        return `F buy ${item.charAt(0).toLowerCase()}${item.slice(1)} from ${room.staffName} (${formatMoney(price)})`;
       }
       return null;
     }
@@ -146,10 +148,15 @@ export class Interiors {
 
   buy(room) {
     const k = room.kind, i = this.buyIndex[k] || 0;
-    const [item, line] = room.buys[i % room.buys.length];
-    this.buyIndex[k] = i + 1;
+    const [item, line, price] = room.buys[i % room.buys.length];
+    this.buyIndex[k] = i + 1; // (too dear: they offer you the next thing instead)
+    if (!this.money.spend(price)) {
+      this.hud.say(room.staffName, `That's ${formatMoney(price)}. You're ${formatMoney(price - this.money.balance)} short, sorry.`);
+      this.hud.pop('Not enough money', 'warn');
+      return;
+    }
     this.hud.say(room.staffName, line);
-    this.hud.pop(`${item}!`, 'good');
+    this.hud.pop(`${item}! −${formatMoney(price)}`, 'good');
     this.player.eat?.(); // a bite or a drink: stamina back, and not peckish any more
     this.player.character?.trigger?.('Use'); // hand it over the counter
     this.waveAt = performance.now();
