@@ -90,6 +90,7 @@ The first time you play, the game shows you round instead of listing every key a
 | On it: pump the swing, push the roundabout, lean on the board · jump off, push off, ollie | `W` (and `A`/`D`, `S` to slow down) · `Space` | Joystick · **Jump** / **Push** / **Ollie** button |
 | Ask Lano to come and play (and to go home again) | `L` near Lano | **Lano** / **Bye Lano** button |
 | Hide and seek with Lano (Lano near you, or following you) / stop it | `K` | **Hide & seek** / **Stop hide & seek** button |
+| Answer 20p John | `1` / `2` / `3` | Tap an answer |
 | Hide in a den, log pile or bushes / come out · seeker: look in a hiding spot | `F` at the spot | **Hide** / **Look** button |
 | Go into a shop, the chippy or a pub / buy something at the counter / back out | `F` at the door / at the counter / at the door inside | **Door** / **Buy** button |
 | Break into a parked car or van (jiggle the door; sometimes the alarm goes off) / get in one you've taken before | `F` next to it | **Car** button |
@@ -182,6 +183,17 @@ The Bongs and Crow Wood Park have hiding spots: **The Den** (a big stick den wit
   - **You seek:** your screen goes dark while you count to 15 and Lano hides. Hiding spots rustle when you get near the right one, and Lano shouts every 40 seconds (the toast says roughly which way). Walk up to a spot and `F` looks in it. You have 3 minutes.
   - You can't leave The Bongs and the park during the game. `K` or `Esc` stops it.
 - **Online:** the lobby host starts it from the lobby box (see [Lobby games](#lobby-games)).
+
+## 20p John
+
+John wanders Crow Wood Park in a mustard bobble hat and a purple trackie, after your change. He starts somewhere different each time you load the game, and he's in every mode (online, everyone has their own).
+
+- Get within about 18 m and he shouts and hurries after you. You can outrun him; he gives up once you're about 35 m away.
+- If he reaches you (about 4.5 m) there's a short cutscene. He wants 20p, 50p or £1, and you pick one of three answers with `1`, `2`, `3` or a tap: pay up, make an excuse or be cheeky.
+- The meter over his head runs from green to red. Fill it and out comes a rusty knife: he knocks you flying and runs off (there's no health to lose). Pay him, or keep him calm to the end, and he leaves you alone.
+- He won't bother you again for 20 seconds, but he remembers: his anger carries over until you close the game.
+
+He leaves you be while you're driving, on the play equipment, in a shop or in the middle of a game, and at night while the park keeper's chasing you or you're hiding in a bush.
 
 ## Challenges, hidden crows and things to wear
 
@@ -526,6 +538,8 @@ src/game/dayNightRules.js   The week clock, where the sun is, what the keeper's 
 src/game/keeperVoice.js     The keeper's spoken lines (the browser's own speech voice, quieter the further away he is)
 src/world/bushes.js         Bushes round the edge of the park: where they go (never in front of gates or fences), which you can hide in
 src/world/lampGlow.js       The pools of light under the street and park lamps at night
+src/game/John.js            20p John: wandering, chasing, the cutscene and its camera, the anger meter
+src/game/johnRules.js       His ranges, lines and temper (no three.js; tested by npm test)
 src/game/sfx.js             Little synthesised sound effects (Once Bounce, engine, horn, alarm, crashes)
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online

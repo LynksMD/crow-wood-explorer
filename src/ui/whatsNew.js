@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-15-john',
+    date: '15 Dec 2026',
+    items: [
+      '20p John is wandering Crow Wood Park after your change. Mind what you say to him…',
+    ],
+  },
+  {
     id: '2026-12-15-mega',
     date: '15 Dec 2026',
     items: [
