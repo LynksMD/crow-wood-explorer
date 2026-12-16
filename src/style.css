@@ -419,7 +419,7 @@ body.in-match #guide, body.in-match #coach { display: none; }
 
 /* Online: menu panel, lobby box, chat */
 #online-panel { margin: 14px 0 12px; text-align: left; }
-.online-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.online-as { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
 #online-panel input {
   width: 100%; font: inherit; font-size: 15px; color: var(--panel-fg); background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px;

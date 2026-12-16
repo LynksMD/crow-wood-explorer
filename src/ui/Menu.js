@@ -53,8 +53,7 @@ export class Menu {
     this.$('chars-back').addEventListener('click', () => this.back());
     this.$('btn-pick').addEventListener('click', () => this.pick());
     window.addEventListener('keydown', (e) => this.onKey(e));
-    // (characters' ids are reserved usernames too)
-    this.accountUi = account ? new AccountUi({ menu: this, account, reserved: (library.defs || library.playable).map((d) => d.id) }) : null;
+    this.accountUi = account ? new AccountUi({ menu: this, account }) : null;
   }
 
   get isOpen() {

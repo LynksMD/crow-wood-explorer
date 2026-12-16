@@ -93,23 +93,24 @@ export class Online {
     return !!this.net;
   }
 
-  get savedName() {
-    return this.profile.saveStore.get('name') || '';
+  /** What the lobby calls you (the server decides: your username, or "Guest 1", "Guest 2"…). '' before you're in one. */
+  get myName() {
+    return this.name || '';
   }
 
   /* ------------------------------------------------------------ join / leave */
 
-  create(name) {
-    return this.join(makeRoomCode(), name, true);
+  create() {
+    return this.join(makeRoomCode(), true);
   }
 
-  join(codeInput, name, create = false) {
+  /** No name to give: the lobby calls you by your account's username, or "Guest 1", "Guest 2"… without one. */
+  join(codeInput, create = false) {
     const code = normaliseCode(codeInput);
     if (!code) return { error: 'That code doesn\'t look right. Codes look like CROW-AB2CD.' };
     if (this.net) this.leave(true);
-    this.profile.saveStore.set('name', name);
     this.code = code;
-    const net = new NetClient({ url: lobbyUrl(code), hello: { name, character: this.getCharacterId(), token: this.token, create } });
+    const net = new NetClient({ url: lobbyUrl(code), hello: { character: this.getCharacterId(), token: this.token, create } });
     this.net = net;
     net.on('status', ({ state, why }) => {
       if (net.stale) return; // (swapped for a new connection by rejoin())
@@ -176,6 +177,7 @@ export class Online {
   onWelcome(m) {
     const first = this.myId === null;
     this.myId = m.id;
+    this.name = m.name || '';
     this.token = m.token;
     try { localStorage.setItem(TOKEN_KEY, m.token); } catch { /* ignore */ }
     // on a reconnect, rebuild everyone from the server's list
@@ -208,7 +210,7 @@ export class Online {
   rejoin() {
     if (!this.net || !this.code) return;
     this.net.stale = true;
-    this.join(this.code, this.savedName || 'Player', true); // (create: if we were alone, the room may have emptied)
+    this.join(this.code, true); // (create: if we were alone, the room may have emptied)
   }
 
   leave(quiet = false) {
@@ -221,6 +223,7 @@ export class Online {
   cleanup() {
     this.net = null;
     this.myId = null;
+    this.name = '';
     this.hostId = null;
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
     this.games?.onState(null);
@@ -450,7 +453,7 @@ export class Online {
       if (extra) { const s = document.createElement('span'); s.textContent = ` ${extra}`; li.appendChild(s); }
       list.appendChild(li);
     };
-    add(`${this.savedName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '');
+    add(`${this.myName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '');
     for (const [id, r] of this.remotes) add(r.name, [r.away ? '· reconnecting' : '', this.hostId === id ? '· ball' : ''].join(' ').trim());
     document.getElementById('lobby-count').textContent = `${this.remotes.size + 1}/4`;
     this.games?.renderBox();

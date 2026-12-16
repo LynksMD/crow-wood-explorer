@@ -7,7 +7,7 @@
  *     v: 1,
  *     profile:   { progress: {…}, equipped: [...] },   // exactly Profile.data (src/net/Online.js)
  *     character: 'bobby' | null,
- *     name:      'nickname shown in lobbies',
+ *     name:      (no longer used: lobbies show your username, or "Guest N" without an account; kept so older saves load)
  *     story:     { v: 1, missions: { id: { done, best, clean } } },   // src/game/story/Story.js
  *     friends:   { lowercased name: { name, rec, seen } },             // src/game/ChallengeBoard.js
  *     records:   { driftBest, wheelieBest },                           // src/game/Vehicles.js

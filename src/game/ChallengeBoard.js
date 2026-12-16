@@ -18,6 +18,9 @@ const MAX_FRIENDS = 30;
  * (server/room.js sends `rec`) and are remembered for the leaderboard (the save's `friends`
  * section, src/account/SaveStore.js, which goes to your account when you're signed in).
  */
+/** "Guest 1", "Guest 2"…: what lobbies call people without an account (account usernames have no spaces). */
+export const isGuestName = (name) => /^Guest \d+$/.test(name);
+
 export class ChallengeBoard {
   constructor({ hud, profile, world, scene, player, online, minimap }) {
     Object.assign(this, { hud, profile, world, player, online });
@@ -155,12 +158,15 @@ export class ChallengeBoard {
     }
   }
 
-  /** Friends in the lobby with records: remember them (by name) for the leaderboard. */
+  /**
+   * Friends in the lobby with records: remember them (by name) for the leaderboard. Not guests: "Guest 2" is just
+   * whoever had no account in that lobby (server/room.js guestName), so they show only while they're here.
+   */
   rememberFriends() {
     if (!this.online?.active) return;
     let changed = false;
     for (const r of this.online.remotes.values()) {
-      if (!r.rec || !r.name) continue;
+      if (!r.rec || !r.name || isGuestName(r.name)) continue;
       const key = r.name.toLowerCase();
       const old = this.friends[key];
       const rec = C.cleanRecords(r.rec);
@@ -340,6 +346,7 @@ export class ChallengeBoard {
       const live = here.get(key);
       people.push({ name: f.name, rec: live?.rec ? C.cleanRecords(live.rec) : f.rec, online: !!live });
     }
+    for (const [key, r] of here) if (!this.friends[key] && r.rec) people.push({ name: r.name, rec: C.cleanRecords(r.rec), online: true }); // (guests here now)
     if (people.length === 1) {
       body.append(h('p', 'board-summary', 'Play online with friends (Menu → Online) and their records show up here. Friends you\'ve played with are remembered in this browser.'));
     } else {

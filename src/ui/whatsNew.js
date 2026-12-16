@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-guest-names',
+    date: '16 Dec 2026',
+    items: [
+      'Online, you now show as your account\'s username. No account? You\'re Guest 1, Guest 2 and so on. Bobby, Ben and Shep can now be used as usernames',
+    ],
+  },
+  {
     id: '2026-12-16-wanted',
     date: '16 Dec 2026',
     items: [

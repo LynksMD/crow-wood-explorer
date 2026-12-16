@@ -51,7 +51,6 @@ if (mode === 'online') {
   await page.waitForSelector('#btn-pick', { visible: true });
   await page.click('#btn-pick');
   await page.waitForSelector('#btn-create', { visible: true });
-  await page.type('#online-name', 'Tester');
   await page.click('#btn-create');
   check('in a lobby', await until(() => window.game.online.active && !!window.game.online.code));
 } else {

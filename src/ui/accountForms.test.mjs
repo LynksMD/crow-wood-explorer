@@ -14,7 +14,9 @@ test('usernames follow the contract', () => {
   assert.match(usernameProblem('héllo'), /Letters/);
   assert.match(usernameProblem('Admin'), /taken/);
   assert.match(usernameProblem('KEEPER'), /taken/);
-  assert.match(usernameProblem('Bobby', ['bobby', 'shep']), /taken/);
+  assert.equal(usernameProblem('Bobby'), null, 'the friends can have their own names');
+  assert.match(usernameProblem('Guest_2'), /taken/, '"Guest N" is what lobbies call people without an account');
+  assert.match(usernameProblem('Bobby', ['bobby', 'shep']), /taken/, '(callers can still add names)');
 });
 
 test('passwords follow the contract', () => {

@@ -101,7 +101,7 @@ test('a hand-made save message can\'t give you money, records or a crown', async
   const a = await join('Ann');
   const b = await join('Ben');
   await room.message(b, JSON.stringify({ t: 'save', progress: { moneyEarned: 99999999, swingJump: 500, stars: 99999 }, equipped: ['crown'] }));
-  const p = [...room.players.values()].find((x) => x.name === 'Ben');
+  const p = [...room.players.values()].find((x) => x.name === 'Guest 2'); // (Ben: the second guest in)
   assert.equal(p.profile.progress.moneyEarned, 0);
   assert.equal(p.profile.progress.swingJump, undefined);
   assert.equal(p.profile.progress.stars, 0, 'online, stars only come as fast as anyone earns them');
