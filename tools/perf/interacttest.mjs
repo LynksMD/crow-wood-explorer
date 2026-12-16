@@ -5,6 +5,7 @@
 //
 //   node tools/perf/interacttest.mjs [url] [outDir]
 //   (needs a dev server: npx vite --port 5192; Chrome from CHROME or the default Mac path)
+//   SLOW_FRAME_MS=100 makes every frame take at least that long, the way a loaded machine does.
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 
@@ -19,6 +20,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(`[console.erro
 await page.evaluateOnNewDocument(() => { localStorage.setItem('explorer.quality', 'low'); localStorage.setItem('explorer.onboarding', JSON.stringify({ v: 1, learned: {}, met: true, tasks: {}, done: true, visited: {} })); });
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => window.game && !document.getElementById('btn-freeroam')?.disabled, { timeout: 600000 });
+if (process.env.SLOW_FRAME_MS) await page.evaluate((ms) => { const G = window.game.graphics, draw = G.render.bind(G); G.render = (dt) => { const t = performance.now(); draw(dt); while (performance.now() - t < ms); }; }, Number(process.env.SLOW_FRAME_MS));
 await page.click('#btn-freeroam');
 await page.waitForSelector('#btn-pick', { visible: true });
 await page.click('#btn-pick');
@@ -53,6 +55,11 @@ await ev(() => {
     const t = c.trigger.bind(c), who = c === window.game.player.character ? 'me' : 'npc';
     c.trigger = (n) => { window.__shots.push(`${who}:${n}`); return t(n); };
   }
+  // every frame's state while window.__frames is an array: a short ride (the slide's about two seconds of
+  // the game's time) can start and finish between two polls from here on a busy machine
+  window.__frames = null;
+  const G = window.game.graphics, draw = G.render.bind(G);
+  G.render = (dt) => { if (window.__frames) window.__frames.push(window.__state()); return draw(dt); };
   // stand on the ground at (x, z), looking at (lx, lz); the camera swings round behind
   window.__goto = (x, z, lx, lz) => {
     const g = window.game;
@@ -135,18 +142,21 @@ async function climb(name, type, idx, sx, sz, lx, lz, re, { perch = true, downRe
 await climb('rope-frame', 'arch', 0, -2.25, 0, 0, 0, /climb the rope frame/);
 await climb('climbing-wall', 'monkeybars', 0, -0.9, -1.05, -0.9, 0, /climb the wall/);
 
-// the slide: up the ladder, then down the chute
+// the slide: up the ladder, then down the chute (sat at the top for 0.6 s, then off by itself; Space pushes off
+// sooner). Every frame of it is kept, so the sit's seen however far apart our polls are.
 {
+  await ev(() => { window.__frames = []; });
   const up = await climb('slide-ladder', 'slide', 0, 0, -1.75, 0, 0, /climb up the slide/, { perch: false });
   if (up) {
-    const ride = await watch(10, 150, (s) => s.ride === 'SlideRide' && s.clip === 'Slide');
-    check('slide: sits down to slide', ride.some((s) => s.ride === 'SlideRide' && (!isRig || s.clip === 'Slide')), `clips ${clips(ride)}`);
     await page.keyboard.press('Space');
     await sleep(500);
     await shot('slide-down');
     const end = await watch(10, 150, (s) => !s.ride);
+    const sliding = (await ev(() => window.__frames)).filter((s) => s.ride === 'SlideRide');
+    check('slide: sits down to slide', sliding.some((s) => !isRig || s.clip === 'Slide'), `clips ${clips(sliding)} over ${sliding.length} frames`);
     check('slide: off the end', !end[end.length - 1].ride);
   }
+  await ev(() => { window.__frames = null; });
 }
 
 // timber trail: up the A-frame onto the deck, then the way down from the deck
