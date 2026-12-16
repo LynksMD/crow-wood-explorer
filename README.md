@@ -197,7 +197,7 @@ He leaves you be while you're driving, on the play equipment, in a shop or in th
 
 ## Money
 
-Everyone starts with **£20**, shown to the left of the minimap. Paying 20p John comes out of it too (if you offer and turn out to be skint, he lets you off). The corner shop, the chippy and the pub take the price off when you buy something (the prompt says how much, and the chippy charges what's on its board). If you can't afford something they tell you how much you're short and offer you the next thing. Your money is saved with your other progress and is the same whichever character you play as. There's no way to earn more yet.
+Everyone starts with **£20**, shown to the left of the minimap. Paying 20p John comes out of it too. The corner shop, the chippy and the pub take the price off when you buy something (the prompt says how much, and the chippy charges what's on its board). If you can't afford something they tell you how much you're short and offer you the next thing. Your money is saved with your other progress and is the same whichever character you play as. There's no way to earn more yet.
 
 To change the starting amount, change `START_POUNDS` in `src/game/money.js`; people who've already played get the difference too. Prices are in pence, at the end of each line under `buys` in `src/game/interiors/rooms.js`. To give yourself money while testing, use `game.money.earn(500)` (pence) in the browser console.
 
