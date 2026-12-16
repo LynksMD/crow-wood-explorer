@@ -342,7 +342,10 @@ export class Vehicles {
     }
     const id = near.v ? near.v.slot.id : near.slot.id;
     const taken = near.v && near.v.driver !== null ? this.online?.driverOf(id) || 'Someone' : this.online?.driverOf(id);
-    const custom = near.v?.slot.custom;
+    const custom = (near.v?.slot || near.slot)?.custom;
+    // someone's sat on it (a Sur-Ron's owner, src/game/bikes/Owners.js): F takes it off him
+    const held = !taken && custom?.held?.();
+    if (held) { if (fPressed) custom.take(); return held; }
     const what = custom?.label || `the ${(near.v?.type || VEHICLE_TYPES[near.slot.van ? 'van' : 'car']).label}`;
     if (taken) return `${taken} is ${near.v?.bike ? 'riding' : 'driving'} ${custom ? what : what.replace('the ', 'this ')}`;
     if (fPressed) this.startBreakIn(near);

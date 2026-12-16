@@ -34,6 +34,7 @@ export class Bikes {
   constructor({ vehicles, world, config, projection }) {
     this.vehicles = vehicles;
     this.ids = [];
+    this.entries = []; // [{ id, slot, type, config }] (the Sur-Ron owners sit on theirs: Owners.js)
     this.missed = []; // (config entries with nowhere to go: a door that isn't on the map, or no room by it)
     const placed = [];
     (config.bikes || []).slice(0, MAX).forEach((b, i) => {
@@ -52,6 +53,7 @@ export class Bikes {
       };
       vehicles.extraSlots.set(id, slot);
       this.ids.push(id);
+      this.entries.push({ id, slot, type, config: b });
     });
     if (this.missed.length) console.warn('Bikes with nowhere to go:', this.missed.join(', '));
     this.update();

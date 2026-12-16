@@ -22,6 +22,7 @@ import { Football } from './game/Football.js';
 import { Vehicles } from './game/Vehicles.js';
 import { ShepVan } from './game/shepVan/ShepVan.js';
 import { Bikes } from './game/bikes/Bikes.js';
+import { Owners } from './game/bikes/Owners.js';
 import { PlayKit } from './game/playground/PlayKit.js';
 import { PERSON_SHOVES } from './world/collision.js';
 import { Life } from './game/life/Life.js';
@@ -292,6 +293,10 @@ async function main() {
     onUp: (n) => { if (n === lano && play.buddy.following) play.toggleBuddy(); },
   });
   online.brawl = brawl;
+  // Nobody leaves a Sur-Ron on its own: its owner's sat on it, and takes it off him or hit him and
+  // the knife comes out (src/game/bikes/Owners.js)
+  const owners = new Owners({ vehicles, bikes, world, scene, player, camera, brawl, hud });
+  await owners.load();
   // The pavilion (the "Crowy building"): up the drainpipe round the back and onto the roof, if
   // nobody sees you; anyone who does rings the PCSOs, and they come for you (src/game/story)
   pavilion = new Pavilion({ world, scene, config, projection, player, hud });
@@ -327,6 +332,7 @@ async function main() {
     bin: 'Flattened by a wheelie bin…',
     punch: 'Knocked out cold…',
     kick: 'Knocked out cold…',
+    knife: 'Stabbed over a Sur-Ron… you black out.',
   };
   const koFade = (on) => {
     let el = document.getElementById('ko-fade'); // (the showdown's knock-out uses it too)
@@ -498,7 +504,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -588,6 +594,12 @@ async function main() {
         && !night.chasingMe() && !(night.active && night.inBush),
       paused: menu.isOpen,
       real: raw,
+    });
+    owners.update(dt, {
+      paused: menu.isOpen,
+      // (nothing starts or carries on a fight: a lobby game, a match, indoors, 20p John's scenes, a showdown)
+      calm: football.inMatch || lobbyGames.playing || !!interiors.inside || hideSeek.active || onboarding.intro
+        || john.inScene || john.stabbing || !!night.showdown?.active,
     });
     follow.update(dt, player, input);
     john.updateCamera(raw); // (his knife scene places the camera itself)
@@ -730,7 +742,7 @@ async function main() {
     money.update();
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
     const shownNpcs = npcLabels.filter((l) => l.npc.object.visible); // (Lano hiding in a den: no name giving him away)
-    hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels(), ...pcsos.labels(), ...story.labels()], camera, player.position);
+    hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels(), ...pcsos.labels(), ...story.labels(), ...owners.labels()], camera, player.position);
     john.updatePlate(dt, menu.isOpen || !!interiors.inside);
 
     weather.update(dt, camera);

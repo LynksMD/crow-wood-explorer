@@ -44,6 +44,8 @@ await page.click('#btn-freeroam');
 await sleep(800);
 await ev(() => { const g = window.game; g.startFreeRoam?.(); g.john.update = () => {}; g.onboarding.skip?.(); g.life.enabled = false; });
 await sleep(800);
+// (the Sur-Rons' owners sit on them: out of it for this test, ownertest.mjs has them)
+await ev(() => { const g = window.game; for (const o of g.owners.list) { g.owners.knockOut(o); o.downT = -1e9; } });
 
 const bikes = await ev(() => { const g = window.game; return g.bikes.ids.map((id) => { const v = g.vehicles.live.get(id), s = v.state; return { id, clear: g.bikes.home(id), road: !!g.world.roadIndex.nearest(s.x, s.z, 0.5, (r) => r.kind === 'major' || r.kind === 'minor'), in: g.world.collision.insideBuilding(s.x, s.z) }; }); });
 check('every bike is at its spot, not in a road or a building', bikes.length >= 5 && bikes.every((b) => b.clear && !b.road && !b.in), JSON.stringify(bikes));

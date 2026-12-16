@@ -192,6 +192,7 @@ try {
   const ron = await B.ev(() => {
     const g = window.game, id = g.bikes.ids.find((i) => g.vehicles.live.get(i).type.kind === 'surron'), v = g.vehicles.live.get(id), s = v.state;
     const k = g.world.collision.insideBuilding(s.x + Math.cos(s.yaw) * 0.9, s.z - Math.sin(s.yaw) * 0.9) ? -1 : 1;
+    const o = g.owners.list.find((q) => q.id === id); if (o) { g.owners.knockOut(o); o.downT = -1e9; } // (its owner's out of it: ownertest.mjs has him)
     g.player.teleport(s.x + Math.cos(s.yaw) * 0.9 * k, s.z - Math.sin(s.yaw) * 0.9 * k); g.online.travelled();
     g.vehicles.startBreakIn({ v });
     // (held up at a steady angle, the way feathering the throttle does)
