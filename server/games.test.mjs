@@ -560,3 +560,91 @@ test('showdown abuse: a win needs the hits to floor him, landed no faster than a
   await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
   assert.equal(a.last('sd').won, true);
 });
+
+test('a showdown on a laggy link or a busy server: an honest win still counts, cheats still don\'t', async () => {
+  const { room, clock, join } = harness();
+  room.clockShift = 21 * 60 - parkClock(clock.now());
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const bid = b.last('welcome').id;
+  const sd = (who, m) => room.message(who, JSON.stringify({ t: 'sd', ...m }));
+  const kick = (who) => sd(who, { a: 'hit', k: 'kick' });
+  // he catches Ben (kc goes out now); `delay` ms later Ben's start gets through
+  const caught = async (delay = 0) => {
+    clock.advance(5000);
+    await room.message(a, JSON.stringify({ t: 'kp', p: [10, 20], f: 0, h: 0, s: 7, g: 0, c: bid }));
+    clock.advance(2100);
+    await room.message(a, JSON.stringify({ t: 'kp', p: [10, 20], f: 0, h: 0, s: 7, g: 0, c: bid }));
+    await room.message(b, JSON.stringify({ t: 'st', p: [11, 0, 20] }));
+    await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+    assert.ok(b.last('kc'));
+    b.inbox.length = 0;
+    clock.advance(delay);
+    await sd(b, { a: 'start' });
+    assert.equal(a.last('sd').a, 'start');
+  };
+  const won = async () => { await sd(b, { a: 'end', won: true }); return a.last('sd').won; };
+
+  // Ben's game starts the fight the moment he's caught, kicks from FIGHT! (2.6 s) a cooldown apart, and floors him
+  // with the 15th. The server stalls for 3 s just as he's caught: his start and first kicks reach it all at once.
+  await caught(3000);
+  await kick(b); await kick(b); // (sent at 2.6 s and 3.16 s, both held up till 3 s)
+  for (let i = 2; i < 15; i++) { clock.advance(560); await kick(b); }
+  assert.equal(await won(), true, 'every kick counted, and the fight timed from the catch, not the late start');
+  room.clockShift += 24 * 60; // (the next night: he's out for the rest of this one)
+
+  // cheats, timed from the catch: kicks during the intro don't count, however late the start arrives…
+  await caught(100);
+  for (let i = 0; i < 15; i++) await kick(b);
+  clock.advance(30000);
+  assert.equal(await won(), false, 'kicks during the intro');
+  // …nor does an instant win once it's on
+  await caught(0);
+  clock.advance(2100);
+  for (let i = 0; i < 15; i++) await kick(b);
+  assert.equal(await won(), false, 'fifteen kicks in one go, then the win');
+  // and holding the start back buys no time: the clock ran from the catch
+  await caught(3900);
+  for (let i = 0; i < 15; i++) await kick(b);
+  clock.advance(1100);
+  assert.equal(await won(), false, 'start held back 3.9 s, then everything at once');
+  // a start too long after the catch is still refused
+  await caught(0); await sd(b, { a: 'end', won: false });
+  clock.advance(4100);
+  b.inbox.length = 0;
+  a.inbox.length = 0;
+  await sd(b, { a: 'start' });
+  assert.equal(a.last('sd'), undefined, 'start 4.1 s after the catch');
+  // kicks from out of the ring don't count
+  await caught(0);
+  clock.advance(2000);
+  await room.message(b, JSON.stringify({ t: 'st', p: [30, 0, 20] })); // (19 m off, at a believable run)
+  assert.deepEqual(room.players.get(bid).p, [30, 0, 20]);
+  for (let i = 0; i < 15; i++) { clock.advance(560); await kick(b); }
+  clock.advance(5000);
+  assert.equal(await won(), false, 'kicks from 19 m away');
+
+  // the host's own catch (no kc): the fight is timed from their start, but a few kicks bunched up with a late start
+  // (here 3 with it and 2 more in the next 2 s) still count…
+  const host = async () => {
+    clock.advance(5000);
+    await room.message(a, JSON.stringify({ t: 'kp', p: [10, 20], f: 0, h: 0, s: 7, g: 0, c: a.id }));
+    await room.message(a, JSON.stringify({ t: 'st', p: [11, 0, 20] }));
+    b.inbox.length = 0;
+    await sd(a, { a: 'start' });
+    assert.equal(b.last('sd').a, 'start');
+  };
+  await host();
+  await kick(a); await kick(a); await kick(a);
+  for (let i = 3; i < 15; i++) { clock.advance(700); await kick(a); }
+  clock.advance(500);
+  await sd(a, { a: 'end', won: true });
+  assert.equal(b.last('sd').won, true, 'host: five kicks in the intro window after a late start still counted');
+  // …but only a few: fifteen with the start leaves him standing, however long they wait
+  room.clockShift += 24 * 60; // (the next night: he was out for the rest of that one)
+  await host();
+  for (let i = 0; i < 15; i++) await kick(a);
+  clock.advance(30000);
+  await sd(a, { a: 'end', won: true });
+  assert.equal(b.last('sd').won, false, 'host: fifteen kicks with the start');
+});

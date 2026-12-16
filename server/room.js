@@ -557,12 +557,17 @@ export class Room {
       if (!parkShutAt(this.parkClock()) || this.keeperDownTonight()) return;
       if (p.id === this.hostId && !p.caughtAt && ![KEEPER_CHASE, KEEPER_FIGHT].includes(this.keeper?.s)) return;
       p.fightAt = t;
-      p.fight = { at: p.p, dmg: 0, hits: 0, minMs: 0 }; // (the hits their game says landed: a win needs enough of them)
+      // timed from when their fight could first have begun: when we told them he'd caught them (kc: their game
+      // starts it then), so a start held up by a slow link or a busy server doesn't eat their first hits. The host's
+      // own catch has no kc: from now, but the first few hits in the intro window (a lag burst) still count.
+      const from = p.caughtAt && t - p.caughtAt <= 4000 ? p.caughtAt : t;
+      p.fight = { at: p.p, from, early: from === t ? 5 : 0, dmg: 0, hits: 0, minMs: 0 }; // (the hits their game says landed: a win needs enough of them)
       this.broadcast({ t: 'sd', a: 'start', id: p.id }, p.id);
     } else if (msg.a === 'hit') {
       // a punch or kick that landed on him, in their game: counted only after the intro and in the ring
       const f = p.fight, kind = msg.k === 'kick' || msg.k === 'punch' ? msg.k : null;
-      if (!p.fightAt || !f || !kind || t - p.fightAt < SHOWDOWN.INTRO * 1000 * 0.8 || f.hits >= 200) return;
+      if (!p.fightAt || !f || !kind || f.hits >= 200) return;
+      if (t - f.from < SHOWDOWN.INTRO * 1000 * 0.8 && !(f.early-- > 0)) return;
       if (f.at && p.p && Math.hypot(p.p[0] - f.at[0], p.p[2] - f.at[2]) > SHOWDOWN.RING + 4) return;
       f.hits++;
       f.dmg += hitOnHim(kind, msg.b === 1);
@@ -571,9 +576,9 @@ export class Room {
       if (!p.fightAt) return;
       // won: no sooner than the hits they landed could have been thrown (each strike's cooldown, with lag slack),
       // and only with enough of them to floor him (SHOWDOWN.HIM)
-      const f = p.fight || { dmg: 0, minMs: 0 };
+      const f = p.fight || { from: p.fightAt, dmg: 0, minMs: 0 };
       const won = msg.won === true && parkShutAt(this.parkClock()) && f.dmg >= SHOWDOWN.HIM
-        && t - p.fightAt >= Math.max(FIGHT_MIN_MS, SHOWDOWN.INTRO * 1000 + f.minMs * 0.7);
+        && t - f.from >= Math.max(FIGHT_MIN_MS, SHOWDOWN.INTRO * 1000 + f.minMs * 0.7);
       p.fight = null;
       p.fightAt = 0;
       if (won) { this.keeperDown = nightOf(this.parkClock()); p.wins++; }
