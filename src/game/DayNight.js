@@ -1,3 +1,4 @@
+import { crossing, leadsOut } from '../world/parkEdge.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Character } from '../characters/Character.js';
@@ -294,25 +295,24 @@ export class DayNight {
   /** Where a path crosses the edge of the part he locks (each one gets a gate): [{ x, z, rot, half }]. */
   entrances(known) {
     const out = [], b = this.locked;
-    const cross = (a, b2, c, d) => {
-      const r = (b2[0] - a[0]) * (d[1] - c[1]) - (b2[1] - a[1]) * (d[0] - c[0]);
-      if (!r) return null;
-      const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / r, u = ((c[0] - a[0]) * (b2[1] - a[1]) - (c[1] - a[1]) * (b2[0] - a[0])) / r;
-      return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * (b2[0] - a[0]), a[1] + t * (b2[1] - a[1])] : null;
-    };
     for (const road of this.world.features.roads) {
       if (road.highway === 'trunk' || road.highway === 'motorway' || road.bridge || road.tunnel) continue;
       const pts = road.points;
       for (let i = 1; i < pts.length; i++) {
         for (const ring of this.parkRings) for (let j = 0; j < ring.length; j++) {
-          const P = cross(pts[i - 1], pts[i], ring[j], ring[(j + 1) % ring.length]);
+          const P = crossing(pts[i - 1], pts[i], ring[j], ring[(j + 1) % ring.length]);
           if (!P || (b && (P[0] < b.minX || P[0] > b.maxX || P[1] < b.minZ || P[1] > b.maxZ))) continue;
           const dx = pts[i][0] - pts[i - 1][0], dz = pts[i][1] - pts[i - 1][1], L = Math.hypot(dx, dz) || 1;
           // a way in: park on one side, not on the other
           if (this.inPark(P[0] + (dx / L) * 3, P[1] + (dz / L) * 3) === this.inPark(P[0] - (dx / L) * 3, P[1] - (dz / L) * 3)) continue;
+          // (a path that stops at the fence isn't a way in: a gate there would open onto a garden)
+          if (!leadsOut(road, i, P, this.inPark(P[0] + (dx / L) * 3, P[1] + (dz / L) * 3) ? -1 : 1, this.world.features.roads)) continue;
           // (not the same way in as a gate on the map, a little along the path, or one already found)
           if (known.some((q) => Math.hypot(q.x - P[0], q.z - P[1]) < 35) || out.some((q) => Math.hypot(q.x - P[0], q.z - P[1]) < 12)) continue;
-          out.push({ x: P[0], z: P[1], rot: Math.atan2(-dx, -dz), half: (road.width || 2.4) / 2 + 0.5 });
+          // a timber field gate stands here: that's the one he shuts, not another in front of it
+          const field = (this.world.parkGateLeaves || []).find((l) => l.timber && Math.hypot(l.x - P[0], l.z - P[1]) < 5);
+          if (field) out.push({ x: field.x, z: field.z, rot: field.rot, half: field.timber / 2, field });
+          else out.push({ x: P[0], z: P[1], rot: Math.atan2(-dx, -dz), half: (road.width || 2.4) / 2 + 0.5 });
         }
       }
     }
@@ -349,12 +349,12 @@ export class DayNight {
       const lock = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.05), lockMat);
       lock.position.set(0, 1.0, 0.05);
       const g = new THREE.Group();
-      g.add(leaves, lock);
+      if (q.field) { lock.position.set(half - 0.12, 0.85, 0.05); g.add(lock); } else g.add(leaves, lock);
       g.position.set(p.x, this.world.heightAt(p.x, p.z), p.z);
       g.rotation.y = rot;
       for (const m of [leaves, lock]) { m.castShadow = true; m.receiveShadow = true; }
       this.group.add(g);
-      if (!q.built) {
+      if (!q.built && !q.field) {
         // (no gate on the map here: its posts, there all day; the gates themselves only when locked)
         const posts = new THREE.Group();
         for (const side of [-1, 1]) {
@@ -369,7 +369,7 @@ export class DayNight {
       }
       const [ax, az] = at(-half, 0), [bx, bz] = at(half, 0);
       // (locked, you can still climb over: Space, like a fence)
-      const seg = col.addSegment(ax, az, bx, bz, { h: 1.85, vault: true });
+      const seg = col.addSegment(ax, az, bx, bz, { h: q.field ? 1.2 : 1.85, vault: true });
       seg.off = true;
       seg.gate = true; // (he unlocks a gate, he doesn't climb it: keeperNav)
       // which side is the park: the keeper locks up from inside; you're put out on the other side
@@ -380,7 +380,7 @@ export class DayNight {
       const inside = frontIn ? front : back, outside = frontIn ? back : front;
       // (a gate between two parts of the park, like the one into The Bongs, isn't a way out)
       // a gate on the map stands open all day (src/world/landmarks.js): those leaves go while it's locked
-      const open = q.built ? (this.world.parkGateLeaves || []).find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.5) : null;
+      const open = q.field || (q.built ? (this.world.parkGateLeaves || []).find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.5) : null);
       this.gates.push({ group: g, seg, open, x: p.x, z: p.z, inside, outside, exit: !this.inPark(...outside), locked: false });
     }
     // the gates he starts from, a night each in turn (KEEPER_STARTS): the way out nearest each road
@@ -800,6 +800,7 @@ export class DayNight {
     g.seg.off = !on;
     if (g.open) {
       g.open.object.visible = !on;
+      if (g.open.shut) g.open.shut.visible = on;
       for (const s of g.open.segs) s.off = on;
     }
   }

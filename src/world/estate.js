@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { MeshBuilder, addBox, mulberry32 } from './geometryUtils.js';
 import { pointInPolygon, areaTest } from './osm.js';
+import { findNeighbours, taken, meeting } from './gardens.js';
+import { nearestOn } from './parkEdge.js';
 import { PB, propMaterial, tube } from './props.js';
 import { surfaceMaterial } from './surfaceMaterial.js';
 import { sidewalks } from './roads.js';
@@ -22,6 +24,7 @@ import { canClimb } from './collision.js';
  */
 
 const ROWS = 5; // fence atlas rows
+const BACK_FENCES = new Set(['lap', 'concrete', 'mesh']);
 const FENCE = {
   lap: { row: 0, h: 1.8, panel: 1.83, post: [0.1, '#8d8a84', 0.85, 0] }, // timber lap panel, concrete posts
   concrete: { row: 1, h: 1.8, panel: 1.83, post: [0.12, '#a19d96', 0.9, 0] }, // concrete panels, concrete posts
@@ -143,6 +146,8 @@ function fenceAtlas() {
   return tex;
 }
 
+let atlas = null; // (one texture, whoever's fencing)
+
 /** Collects fences, walls and railings into a few merged meshes + collision segments. */
 export class FenceKit {
   constructor({ roadIndex, collision, blocked = () => false }) {
@@ -163,29 +168,31 @@ export class FenceKit {
   }
 
   /** Splits a straight run into pieces, dropping any that would cross a road, path or building. */
-  pieces(ax, az, bx, bz, step, clearance) {
+  pieces(ax, az, bx, bz, step, clearance, keep = null, min = 0.3) {
     const len = Math.hypot(bx - ax, bz - az);
-    if (len < 0.3) return [];
+    if (len < min) return [];
     const n = Math.max(1, Math.ceil(len / step));
     const out = [];
     let cur = null;
     for (let i = 0; i < n; i++) {
       const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2;
       const mx = ax + (bx - ax) * tm, mz = az + (bz - az) * tm;
-      const bad = this.roadIndex.isNear(mx, mz, clearance) || this.collision.insideBuilding(mx, mz) || this.blocked(mx, mz);
+      const bad = this.roadIndex.isNear(mx, mz, clearance) || this.collision.insideBuilding(mx, mz) || this.blocked(mx, mz) || (keep && !keep(mx, mz));
       if (bad) { cur = null; continue; }
       if (cur) cur.t1 = t1;
       else { cur = { t0, t1 }; out.push(cur); }
     }
-    return out.map(({ t0, t1 }) => [ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1]);
+    // (no stubs left over where part of a run is left out)
+    return out.filter(({ t0, t1 }) => !keep || t1 - t0 > 0.99 || (t1 - t0) * len > 0.9).map(({ t0, t1 }) => [ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1]);
   }
 
   /**
    * type: lap | concrete | picket | railing | mesh | wall | wallrail | hedge
    * draw: false adds only the collision (for runs drawn by a model instead, e.g. the cage railing).
+   * keep(x, z): leave out the parts where it says false (to 0.3 m). short: a joining panel, however short (no posts of its own).
    * Returns the pieces actually fenced, [x0, z0, x1, z1] each.
    */
-  run(ax, az, bx, bz, type, { tint = null, h = null, clearance = 0.35, dedupe = true, collide = true, draw = true } = {}) {
+  run(ax, az, bx, bz, type, { tint = null, h = null, clearance = 0.35, dedupe = true, collide = true, draw = true, keep = null, short = false } = {}) {
     if (dedupe) {
       const k = this.key(ax, az, bx, bz);
       if (this.seen.has(k)) return [];
@@ -194,19 +201,19 @@ export class FenceKit {
     // how tall the run is (the ball can sail over low ones) and whether you can climb over it
     const H = type === 'hedge' ? h || 1.1 : type === 'wall' ? h || 0.6 : type === 'wallrail' ? 1.0 : h || FENCE[type].h;
     const vault = canClimb(type, H);
-    const pieces = this.pieces(ax, az, bx, bz, 1.2, clearance);
+    const pieces = this.pieces(ax, az, bx, bz, keep ? 0.3 : 1.2, clearance, keep, short ? 0.05 : 0.3);
     for (const [x0, z0, x1, z1] of pieces) {
       if (collide) this.collision.addSegment(x0, z0, x1, z1, { h: H, vault, kind: type });
       if (!draw) continue;
       if (type === 'hedge') this.hedges.push({ kind: 'hedge', points: [[x0, z0], [x1, z1]], h: h || 1.1, collided: collide });
       else if (type === 'wall') this.wall(x0, z0, x1, z1, h || 0.6, false, tint);
       else if (type === 'wallrail') this.wall(x0, z0, x1, z1, 0.45, true, tint);
-      else this.fence(x0, z0, x1, z1, type, { tint, h });
+      else this.fence(x0, z0, x1, z1, type, { tint, h, posts: !short || Math.hypot(x1 - x0, z1 - z0) > 1.5 });
     }
     return pieces;
   }
 
-  fence(ax, az, bx, bz, type, { tint, h, y = 0 }) {
+  fence(ax, az, bx, bz, type, { tint, h, y = 0, posts = true }) {
     const F = FENCE[type];
     const H = h || F.h;
     const len = Math.hypot(bx - ax, bz - az);
@@ -223,8 +230,9 @@ export class FenceKit {
       const x0 = ax + dx * pw * i, z0 = az + dz * pw * i, x1 = x0 + dx * pw, z1 = z0 + dz * pw;
       const uMax = Math.min(1, pw / F.panel);
       this.panels.quad([x0, y + 0.02, z0, 0, v0], [x1, y + 0.02, z1, uMax, v0], [x1, y + H, z1, uMax, v1], [x0, y + H, z0, 0, v1], col);
-      addBox(this.posts, x0, y, z0, pr, H + (type === 'lap' || type === 'concrete' ? 0.05 : 0.04), pr, rot, postCol);
+      if (posts) addBox(this.posts, x0, y, z0, pr, H + (type === 'lap' || type === 'concrete' ? 0.05 : 0.04), pr, rot, postCol);
     }
+    if (!posts) return; // (a short panel between two fences that have their own)
     addBox(this.posts, bx, y, bz, pr, H + 0.04, pr, rot, postCol);
     if (type === 'lap' || type === 'concrete') {
       // gravel board along the bottom
@@ -273,7 +281,7 @@ export class FenceKit {
   meshes(textures) {
     const out = [];
     if (!this.panels.empty) {
-      const mat = new THREE.MeshStandardMaterial({ map: fenceAtlas(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
+      const mat = new THREE.MeshStandardMaterial({ map: (atlas ||= fenceAtlas()), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
       mat.userData.a2c = 'wire'; // fence panels and fine mesh (goal nets): see src/core/alphaCoverage.js
       const m = new THREE.Mesh(this.panels.build(), mat);
       m.name = 'fences';
@@ -458,7 +466,7 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
   const inPark = areaTest(parkAreas);
   const inBounds = (x, z) => x > bounds.minX + 2 && x < bounds.maxX - 2 && z > bounds.minZ + 2 && z < bounds.maxZ - 2;
   const carriage = (r) => r.kind === 'minor' || r.kind === 'major' || r.kind === 'service';
-  const houses = [];
+  const houses = [], gardens = [];
 
   const ground = (mb, cx, cz, ux, uz, hl, hw, y = 0.03) => {
     // flat quad on the ground; uv = (metres along, 0..1 across) for the surface shader
@@ -579,10 +587,10 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
       // Gardens backing onto the park run all the way to its edge (the mapped park boundary is
       // the line of rear-garden fences, up to ~30 m behind the terraces on the north side);
       // other gardens stop at ~11.5 m, halfway to a facing house, or at a road or path.
-      let D = 11.5;
+      let D = 11.5, toPark = false;
       for (let d = 1; d <= 34; d += 0.5) {
         const px = rmx + rear.ox * d, pz = rmz + rear.oz * d;
-        if (d > 12 ? inPark(px, pz) : inOpen(px, pz)) { D = d - 0.3; break; }
+        if (d > 12 ? inPark(px, pz) : inOpen(px, pz)) { D = d - 0.3; toPark = true; break; }
         if (d > 12) {
           if (collision.insideBuilding(px, pz) || roadIndex.isNear(px, pz, 0.6)) break; // keep 11.5
           continue;
@@ -591,32 +599,76 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
         if (roadIndex.isNear(px, pz, 0.6)) { D = d - 0.8; break; }
       }
       if (D >= 2.5) {
-        const E = (x, z) => [x + rear.ox * D, z + rear.oz * D];
-        const [ex0, ez0] = E(rear.px, rear.pz), [ex1, ez1] = E(rear.qx, rear.qz);
-        // fences facing the park or a footpath are council concrete panels; between gardens, timber lap
-        const typeFor = (x0, z0, x1, z1, ox, oz) => {
-          const cx = (x0 + x1) / 2 + ox * 1.5, cz = (z0 + z1) / 2 + oz * 1.5;
-          return publicSide(cx, cz) ? (rnd() < 0.85 ? 'concrete' : 'mesh') : rnd() < 0.85 ? 'lap' : 'concrete';
-        };
-        kit.run(ex0, ez0, ex1, ez1, typeFor(ex0, ez0, ex1, ez1, rear.ox, rear.oz));
         // rear plot divisions: project each front division onto the rear edge
-        const ex = rear.qx - rear.px, ez = rear.qz - rear.pz;
-        const onRear = (t) => {
-          const fxp = ax + dx * t, fzp = az + dz * t;
-          const s = Math.min(1, Math.max(0, ((fxp - rear.px) * ex + (fzp - rear.pz) * ez) / (rear.l * rear.l)));
-          return [rear.px + ex * s, rear.pz + ez * s];
-        };
+        const ux = (rear.qx - rear.px) / rear.l, uz = (rear.qz - rear.pz) / rear.l;
+        const ts = [0, rear.l];
         for (let k = 0; k <= homes; k++) {
-          const [sx, sz] = onRear(k * plotW);
-          // outer sides face away along the row; inner ones divide neighbours
-          const outer = k === 0 ? -1 : k === homes ? 1 : 0;
-          const ox = dx * outer, oz = dz * outer;
-          const [tx, tz] = E(sx, sz);
-          const type = ox || oz ? typeFor(sx, sz, tx, tz, ox, oz) : rnd() < 0.85 ? 'lap' : 'concrete';
-          kit.run(sx + rear.ox * 0.1, sz + rear.oz * 0.1, tx, tz, type);
+          const s = (ax + dx * k * plotW - rear.px) * ux + (az + dz * k * plotW - rear.pz) * uz;
+          ts.push(Math.min(rear.l, Math.max(0, s)));
         }
+        const at = [...new Set(ts.map((t) => Math.round(t * 100) / 100))].sort((p, q) => p - q).filter((t, k, a) => !k || t - a[k - 1] > 0.4);
+        // each one ends at the park's edge, which needn't run square to the houses
+        const deep = (t) => {
+          for (let d = 1; toPark && d <= D + 8; d += 0.25) if (inOpen(rear.px + ux * t + rear.ox * d, rear.pz + uz * t + rear.oz * d)) return Math.max(2.5, D - 8, d - 0.3);
+          return D;
+        };
+        gardens.push({ px: rear.px, pz: rear.pz, ux, uz, ox: rear.ox, oz: rear.oz, l: rear.l, at: at.map((t) => [t, deep(t)]), rnd });
       }
     }
+  }
+
+  // --- back garden fences, once every plot is known (gardens.js: overlapping ones share the ground)
+  findNeighbours(gardens);
+  // (one fence between neighbours whose plots don't quite line up, not two a hand's width apart)
+  const alongside = (x, z, ux, uz) => {
+    let hit = false;
+    collision.eachSegment(x, z, 0.8, (s) => {
+      if (hit || !BACK_FENCES.has(s.kind)) return;
+      const ex = s.bx - s.ax, ez = s.bz - s.az, l = Math.hypot(ex, ez), t = ((x - s.ax) * ex + (z - s.az) * ez) / l;
+      hit = t > 0 && t < l && Math.abs(ex * uz - ez * ux) / l < 0.2 && Math.abs((x - s.ax) * ez - (z - s.az) * ex) / l < 0.75;
+    });
+    return hit;
+  };
+  const ends = [];
+  const back = (g, x0, z0, x1, z1, type, other = null) => {
+    const l = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / l, uz = (z1 - z0) / l;
+    const keep = (x, z) => !taken(g, x, z, other) && !inPark(x, z) && !alongside(x, z, ux, uz);
+    for (const [a, b, c, d] of kit.run(x0, z0, x1, z1, type, { keep })) ends.push([a, b, type], [c, d, type]);
+  };
+  for (const g of gardens) {
+    const { rnd, ox, oz, ux, uz } = g;
+    const P = (a, d) => [g.px + ux * a + ox * d, g.pz + uz * a + oz * d];
+    // fences facing the park or a footpath are council concrete panels; between gardens, timber lap
+    const typeFor = (x0, z0, x1, z1, nx, nz) => {
+      const cx = (x0 + x1) / 2 + nx * 1.5, cz = (z0 + z1) / 2 + nz * 1.5;
+      return publicSide(cx, cz) ? (rnd() < 0.85 ? 'concrete' : 'mesh') : rnd() < 0.85 ? 'lap' : 'concrete';
+    };
+    // the far end: one straight run, or stepping along the park's edge
+    const line = g.at.every((q) => Math.abs(q[1] - g.at[0][1]) < 0.05) ? [g.at[0], g.at.at(-1)] : g.at;
+    const [ea, ed] = line[0], [fa, fd] = line.at(-1), rearType = typeFor(...P(ea, ed), ...P(fa, fd), ox, oz);
+    for (let k = 1; k < line.length; k++) back(g, ...P(...line[k - 1]), ...P(...line[k]), rearType);
+    g.at.forEach(([a, d], k) => {
+      // outer sides face away along the row; inner ones divide neighbours
+      const outer = k === 0 ? -1 : k === g.at.length - 1 ? 1 : 0, p = P(a, 0.1), q = P(a, d);
+      back(g, ...p, ...q, outer ? typeFor(...p, ...q, ux * outer, uz * outer) : rnd() < 0.85 ? 'lap' : 'concrete');
+    });
+  }
+  for (const g of gardens) for (const o of g.near) {
+    if (gardens.indexOf(o) < gardens.indexOf(g)) continue;
+    const m = meeting(g, o);
+    if (m) back(g, ...m, 'lap', o);
+  }
+  // an end that stops just short of the next fence or wall: a last short panel
+  for (const [x, z, type] of ends) {
+    let best = null, bd = 1.4;
+    collision.eachSegment(x, z, bd, (s) => {
+      if (s.h < 0.9 || s.y0 > 0) return;
+      const own = Math.min(Math.hypot(s.ax - x, s.az - z), Math.hypot(s.bx - x, s.bz - z)) < 1e-6;
+      if (own) return;
+      const q = nearestOn(s, x, z), d = Math.hypot(q[0] - x, q[1] - z);
+      if (d < bd) { bd = d; best = q; }
+    });
+    if (best && bd > 0.15) kit.run(x, z, ...best, type, { clearance: 0.1, short: true });
   }
 
   // --- cars parked along residential kerbs

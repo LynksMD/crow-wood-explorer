@@ -115,7 +115,8 @@ function barTexture() {
 }
 
 /**
- * leaves: gets { x, z, b, bars, segs } for the gate's open leaves. They're kept out of the merged
+ * leaves: gets { x, z, b, bars, segs, wings } for the gate's open leaves (wings: where its railings
+ * stop, [x, z, outwards x, z], for World.closeParkEdge to join up). They're kept out of the merged
  * landmarks mesh, in a mesh of their own: when the keeper locks up at night (src/game/DayNight.js)
  * the closed pair takes their place, and these are hidden (or the gate would be there twice).
  */
@@ -124,7 +125,7 @@ function parkGate(b, e, x, z, rot, collision, leaves) {
   const open = e.width || 3.2, half = open / 2;
   const [wl, wr] = e.wings || [2.5, 2.5];
   const at = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
-  const leaf = { x, z, b: new PB(), bars: new MeshBuilder(), segs: [] };
+  const leaf = { x, z, b: new PB(), bars: new MeshBuilder(), segs: [], wings: [] };
   leaves.push(leaf);
   for (const s of [-1, 1]) {
     const [px, pz] = at(s * (half + 0.28), 0);
@@ -138,7 +139,8 @@ function parkGate(b, e, x, z, rot, collision, leaves) {
     barSink = sink;
     leaf.segs.push(collision.addSegment(hx, hz, tx, tz, { h: 1.85 }));
     // railings out to the neighbouring gardens
-    const w = s < 0 ? wl : wr;
+    const w = s < 0 ? wl : wr, end = at(s * (half + 0.56 + Math.max(0, w)), 0), o = at(0, 0), far = at(s, 0);
+    leaf.wings.push([...end, far[0] - o[0], far[1] - o[1]]);
     if (w > 0.2) {
       const [ax, az] = at(s * (half + 0.56), 0), [bx, bz] = at(s * (half + 0.56 + w), 0);
       barPanel(b, ax, az, bx, bz, 0.05, 1.8, GATE_GREEN);
@@ -166,8 +168,9 @@ function postRail(b, pts, collision) {
   addBox(b, lx, 0, lz, 0.13, 1.2, 0.13, 0, RAIL_WOOD);
 }
 
-function fieldGate(b, x, z, rot, w, collision) {
-  // timber gate posts either side of the opening, the leaf swung open into the field
+function fieldGate(b, x, z, rot, w, collision, leaves) {
+  // timber gate posts either side of the opening, the leaf swung open into the field (and, where the
+  // keeper locks it at night, the same leaf shut: src/game/DayNight.js shows one or the other)
   const T = frame(x, z, rot);
   const at = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
   b.set(0.92, 0);
@@ -177,15 +180,20 @@ function fieldGate(b, x, z, rot, w, collision) {
     collision.addCircle(px, pz, 0.15, 1.4);
   }
   const L = w - 0.1;
-  const [hx, hz] = at(-w / 2 + 0.05, -0.1), [tx, tz] = at(-w / 2 + 0.05, -0.1 - L);
-  for (const y of [0.15, 0.45, 0.75, 1.05]) beam(b, hx, hz, tx, tz, y, 0.08, 0.04, RAIL_WOOD);
-  const [mx, mz] = at(-w / 2 + 0.05, -0.1 - L);
-  addBox(b, mx, 0.1, mz, 0.07, 1.05, 0.07, rot, RAIL_WOOD);
-  addBox(b, hx, 0.1, hz, 0.07, 1.05, 0.07, rot, RAIL_WOOD);
-  // diagonal brace
-  const P0 = T(-w / 2 + 0.05, 0.2, -0.1), P1 = T(-w / 2 + 0.05, 1.05, -0.1 - L);
-  tube(b, P0, P1, 0.03, RAIL_WOOD, 4);
-  collision.addSegment(hx, hz, tx, tz);
+  const drawLeaf = (pb, h, t) => {
+    const [hx, hz] = at(...h), [tx, tz] = at(...t);
+    pb.set(0.92, 0);
+    for (const y of [0.15, 0.45, 0.75, 1.05]) beam(pb, hx, hz, tx, tz, y, 0.08, 0.04, RAIL_WOOD);
+    addBox(pb, tx, 0.1, tz, 0.07, 1.05, 0.07, rot, RAIL_WOOD);
+    addBox(pb, hx, 0.1, hz, 0.07, 1.05, 0.07, rot, RAIL_WOOD);
+    tube(pb, T(h[0], 0.2, h[1]), T(t[0], 1.05, t[1]), 0.03, RAIL_WOOD, 4); // diagonal brace
+    return [hx, hz, tx, tz];
+  };
+  const leaf = { x, z, b: new PB(), bars: new MeshBuilder(), shut: new PB(), segs: [], rot, timber: w };
+  const open = drawLeaf(leaf.b, [-w / 2 + 0.05, -0.1], [-w / 2 + 0.05, -0.1 - L]);
+  drawLeaf(leaf.shut, [-w / 2 + 0.05, 0], [w / 2 - 0.05, 0]);
+  leaf.segs.push(collision.addSegment(...open));
+  leaves.push(leaf);
 }
 
 function signBoard(b, x, z, rot, e, collision) {
@@ -674,6 +682,7 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
   const glass = new MeshBuilder(), paving = new MeshBuilder(), face = new MeshBuilder();
   const tinted = new Map();
   const play = []; // working play equipment and seats for the playground kit (src/game/playground)
+  const railings = []; // where the hand-placed railings stop (World.closeParkEdge joins them up)
   const gateLeaves = []; // the park gates' open leaves, one mesh per gate (see parkGate)
   const ramps = [];
 
@@ -706,14 +715,15 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
         const pts = e.points.map(L);
         claim(pts);
         if (e.style === 'postrail') postRail(b, pts, collision);
-        else for (let i = 0; i < pts.length - 1; i++) {
+        else railings.push({ ends: [pts[0], pts.at(-1)], h: e.height || 1.5, tint: e.color || '#24402f' });
+        if (e.style !== 'postrail') for (let i = 0; i < pts.length - 1; i++) {
           barPanel(b, ...pts[i], ...pts[i + 1], 0.05, e.height || 1.5, e.color ? C(e.color) : GATE_GREEN, 0.14);
           collision.addSegment(...pts[i], ...pts[i + 1], { h: e.height || 1.5, vault: canClimb('fence', e.height || 1.5) });
         }
         break;
       }
       case 'field_gate':
-        fieldGate(b, here.x, here.z, rot, e.width || 1.5, collision);
+        fieldGate(b, here.x, here.z, rot, e.width || 1.5, collision, gateLeaves);
         keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), 1.5, 1.8);
         break;
       case 'kick_wall':
@@ -829,6 +839,10 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
       l.object.add(m);
     }
     meshes.push(l.object);
+    if (l.shut) {
+      l.shut = Object.assign(new THREE.Mesh(l.shut.build(), pm), { name: 'field-gate-shut', visible: false, castShadow: true, receiveShadow: true, matrixAutoUpdate: false });
+      meshes.push(l.shut);
+    }
     delete l.b; delete l.bars;
   }
   if (!glass.empty) {
@@ -838,5 +852,5 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
     meshes.push(Object.assign(new THREE.Mesh(glass.build(), gm), { name: 'landmark-glass', renderOrder: 2 }));
   }
   if (!face.empty && atlas) meshes.push(Object.assign(new THREE.Mesh(face.build(), atlas.useIn(new THREE.MeshStandardMaterial({ roughness: 0.45 }))), { name: 'landmark-signs' }));
-  return { meshes, hedges, play, gateLeaves: gateLeaves.map(({ x, z, object, segs }) => ({ x, z, object, segs })) };
+  return { meshes, hedges, play, gateLeaves, railings };
 }
