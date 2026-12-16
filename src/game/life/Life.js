@@ -37,6 +37,7 @@ const COUNTS = {
 const MAX = { walkers: 18, dogs: 6, cars: 9, vans: 3, crows: 60 };
 const SPAWN = { walkers: [40, 125], cars: [70, 165] };
 const DESPAWN = { walkers: 150, cars: 195 };
+const JAM = 10; // s: traffic that's got nowhere for this long, and not because of somebody in the road, is taken away
 const SLOT_RANGE = DESPAWN.cars + 5; // m: parked cars the traffic is told about (it can't drive through them)
 const SHOUT_TIME = 2.8;
 const CHAR_KNOCK = 2.5; // m/s (≈ 6 mph): a car going faster than this knocks a character over
@@ -283,7 +284,8 @@ export class Life {
       const c = CARS[i];
       const d = Math.hypot(c.state.x - p.x, c.state.z - p.z);
       const stuck = c.waited > 25 || c.stuck > 25;
-      if (d > DESPAWN.cars || ((d > SPAWN.cars[1] || stuck) && !this.inView(c.state.x, c.state.z, d))) this.removeCar(c);
+      const jammed = c.mode === 'drive' && c.still > JAM && !this.traffic.heldUp(c);
+      if (d > DESPAWN.cars || jammed || ((d > SPAWN.cars[1] || stuck) && !this.inView(c.state.x, c.state.z, d))) this.removeCar(c);
     }
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0 && !this.firstFill) return;
