@@ -504,7 +504,10 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  // The game's internals, for the dev server and the automated tests (tools/perf, CI smoke: puppeteer
+  // sets navigator.webdriver). Not on the public site: pasted console scripts used it for god mode,
+  // money and flying. This only raises the bar: anything the client holds can still be changed.
+  if (import.meta.env.DEV || navigator.webdriver) window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
