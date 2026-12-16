@@ -21,14 +21,14 @@
  *                                                     l [n, line]: the last thing he said (KEEPER_LINES index; n counts up), w seconds into his prayers
  *   kc     { id }                                    host only: the keeper caught player id (they must be near him)
  *   sd     { a:'start' } | { a:'end', won }          my showdown with the keeper (src/game/Showdown.js): just caught (kc), or the host's own
- *   wait   { m }                                     anyone, at night: skip it, moving this lobby's park clock on m minutes to the morning (WAIT_LIMITS)
+ *   wait   { m }                                     anyone: skip the night (to the morning) or the day (to just before 8 pm), moving this lobby's park clock on m minutes (WAIT_LIMITS)
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
  * server → client
  *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null }
  *   kp { … } (the keeper, from the host) · kc {} (the keeper caught you) · sd { a, id, won? } (player id's showdown with him; won: he's out for the night)
  *   (welcome.down: someone beat the keeper tonight, so the park's open)
- *   clock { clock, id }   player id skipped the night: the lobby's park clock is now `clock` (minutes since Monday 00:00)
+ *   clock { clock, id }   player id skipped the night or the day: the lobby's park clock is now `clock` (minutes since Monday 00:00)
  *   full { max } · nolobby {} · bad { why }
  *   join { player } · leave { id } · away { id } · back { id } · host { id }
  *   pl { id, p, f, s, m, v?, tp?, in? } (in: the building they're inside) · fix { p } · car { i, p, r, u?, k? } · carx { i } (someone else is driving car i) · kick { id, v, p } | { id, reset:1 } · ball { p, v } · say { id, text } · ch { id, character } · gate { i, open } · play { id, s }
@@ -62,11 +62,12 @@ export function parkClock(ms) {
   return ((((ms / 60000) * CLOCK_SPEED + EPOCH_DAY * 1440) % WEEK) + WEEK) % WEEK;
 }
 /**
- * Skipping the night online (`wait`, for now anyone in a lobby can): it moves that lobby's clock on, at
- * most `max` minutes, to land in the morning (between `from` and `to`, minutes into the day), and
- * not more than once every `every` ms per lobby, so two people pressing Z don't skip two nights.
+ * Skipping time online (`wait`, anyone in a lobby can): it moves that lobby's clock on, at most `max`
+ * minutes, to land in the morning (night skipped) or the early evening (day skipped): one of the
+ * `land` windows, [from, to) minutes into the day. Not more than once every `every` ms per lobby, so
+ * two people pressing Z at once don't skip twice, and a lobby can't be flooded with clock jumps.
  */
-export const WAIT_LIMITS = { max: 16 * 60, from: 3 * 60, to: 11 * 60, every: 10000 };
+export const WAIT_LIMITS = { max: 16 * 60, land: [[3 * 60, 11 * 60], [17 * 60, 20 * 60]], every: 3000 };
 /** Minutes since Monday 00:00 on a clock that read `m` at time `at` (ms), now (ms). */
 export function clockNow({ m, at }, now) {
   return ((m + ((now - at) / 1000) * CLOCK_SPEED / 60) % WEEK + WEEK) % WEEK;

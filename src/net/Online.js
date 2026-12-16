@@ -116,7 +116,7 @@ export class Online {
     net.on('welcome', (m) => this.onWelcome(m));
     net.on('full', (m) => this.onStatus?.('closed', `That lobby is full (${m.max}/${m.max} players).`));
     net.on('nolobby', () => this.onStatus?.('closed', `Nobody is in lobby ${code} right now. Check the code, or create a new lobby.`));
-    // someone (maybe you) skipped the night: the lobby's clock jumps to the morning
+    // someone (maybe you) skipped the night or the day: the lobby's clock jumps to the morning or the evening
     net.on('clock', ({ clock, id }) => this.dayNight?.onSkipped(clock, id === this.myId ? 'You' : this.remotes.get(id)?.name || 'Someone'));
     net.on('join', ({ player }) => { this.addRemote(player); this.hud.toast(`${player.name} joined the lobby`); this.renderPanel(); });
     net.on('leave', ({ id }) => { const r = this.remotes.get(id); if (r) this.hud.toast(`${r.name} left the lobby`); this.removeRemote(id); this.renderPanel(); });
@@ -292,7 +292,7 @@ export class Online {
   }
 
   /** You kicked ('k') or punched ('p'), hitting player `to` (an id) or nobody. */
-  /** Skip the night (Z at night): asks the server to move the lobby's clock on m minutes. */
+  /** Skip the night or the day (Z): asks the server to move the lobby's clock on m minutes. */
   sendWait(m) {
     if (!this.net?.open) return false;
     this.net.send({ t: 'wait', m: Math.round(m * 100) / 100 });

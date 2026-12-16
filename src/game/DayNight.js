@@ -17,7 +17,7 @@ import {
   sightBlocked, nearestNode, route, dayOf, keeperFor, SHIFT, parkShut, onShift, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
   pointAlong, vanSpeed,
 } from './dayNightRules.js';
-import { clockNow, parkClock, KEEPER_STATES } from '../../shared/protocol.js';
+import { clockNow, parkClock, KEEPER_STATES, WAIT_LIMITS } from '../../shared/protocol.js';
 import { Showdown } from './Showdown.js';
 
 /**
@@ -25,8 +25,8 @@ import { Showdown } from './Showdown.js';
  * from real time (shared/protocol.js parkClock), an hour going by every 10 real minutes, so a day
  * every 4 real hours. The sun, sky and light follow the real sun over Widnes on a late-spring day
  * (sunset about 9 pm, dark by 10, light again about 5 am). Playing on your own, Z or the button
- * waits till dark (or, at night, till morning); online night comes for everyone at once, and for
- * now anyone in a lobby can skip it to the morning for everyone (server/room.js onWait), not the day. Night is just something that happens in the park, not the point of the game: nothing on
+ * waits till dark (or, at night, till morning); online the clock is the lobby's, and anyone in
+ * it can skip the night or the day for everyone (server/room.js onWait), once every 3 seconds. Night is just something that happens in the park, not the point of the game: nothing on
  * screen counts down to it, and the night strip at the top only shows while you're in the park
  * after dark (or the keeper's onto you).
  *
@@ -146,6 +146,7 @@ export class DayNight {
     this.showdown = new Showdown(this); // caught by him: the two of you fight it out
     this.keeperDown = false; // beaten in a showdown: he's gone for the night and the park's open
     this.phase = 'day'; // 'night' from the keeper's arrival to his unlocking in the morning
+    this.skipAt = -Infinity; // (performance.now() of the lobby's last skip: online, one every WAIT_LIMITS.every ms)
     this.dark = 0;
     this.wasInside = false;
     const q = new URLSearchParams(location.search);
@@ -574,12 +575,20 @@ export class DayNight {
     if (!this.running) { this.hud.toast('The clock is off (?clock=off).'); return; }
     if (this.hold) { this.hud.toast('Story Mode happens in the daytime.'); return; }
     if (this.online?.active) {
-      // online the clock is the lobby's: anyone can skip the night (for now), for everyone, but not the day
+      // online the clock is the lobby's: anyone can skip the night or the day, for everyone, once every 3 s
+      // (server/room.js onWait checks it lands in the morning or the early evening, and keeps the gap)
+      const now = performance.now();
+      if (now - this.skipAt < WAIT_LIMITS.every) { this.hud.toast('The clock\'s just been skipped: give it a few seconds.', 2000); return; }
       if (this.phase === 'night') {
-        // till just past 8 in the morning, when the gates open (server/room.js onWait checks it lands in the morning)
+        // till just past 8 in the morning, when the gates open
         const m = (SHIFT.OPEN - this.minutes + 1440) % 1440 + 0.5;
-        if (this.online.sendWait?.(m)) this.hud.toast('Waiting till morning…', 1500);
-      } else this.hud.toast('Online, night comes for everyone at once: you can skip the night, not the day.', 3500);
+        if (this.online.sendWait?.(m)) { this.skipAt = now; this.hud.toast('Waiting till morning…', 1500); }
+        return;
+      }
+      // to a few minutes before he comes to lock up at 8
+      const m = (SHIFT.LOCK - this.minutes + 1440) % 1440;
+      if (m <= 10) this.hud.toast('He\'s nearly here to lock up.', 3000);
+      else if (this.online.sendWait?.(m - 5)) { this.skipAt = now; this.hud.toast('Waiting till 8 pm…', 1500); }
       return;
     }
     if (this.phase === 'night') {
@@ -613,11 +622,14 @@ export class DayNight {
     if (parkShut(m % 1440)) this.lateJoin = true; // (a night you joined halfway doesn't count)
   }
 
-  /** Someone in the lobby skipped the night (server `clock`): morning, for everyone in it. */
+  /** Someone in the lobby skipped the night or the day (server `clock`): morning or evening, for everyone in it. */
   onSkipped(m, who) {
     this.onLobbyClock(m);
+    this.skipAt = performance.now(); // (the server won't take another for 3 s)
     this.waited = true; // (a skipped night doesn't count as hiding all night)
-    this.hud.toast(`${who} skipped the night. ${formatClock(this.minutes)}`, 3500);
+    const morning = this.minutes < 12 * 60;
+    this.hud.toast(morning ? `${who} skipped the night. ${formatClock(this.minutes)}: the park gates are open.`
+      : `${who} skipped the day. ${formatClock(this.minutes)}: the park keeper locks up at 8.`, 3500);
   }
 
   /** Left the lobby: carry on from its time on your own (so a browser whose clock is off doesn't jump). */
@@ -885,10 +897,10 @@ export class DayNight {
     const p = this.player.position;
     const show = !this.hold && ((night && this.inPark(p.x, p.z)) || this.chasingMe() || (this.suspicion || 0) > 0.05);
     if (show !== this.hudShown) { this.hudEl.classList.toggle('show', show); this.hudShown = show; }
-    // the wait button: on your own, either way; online only at night (anyone can skip the night); not in Story Mode
+    // the wait button: either way, on your own or online (anyone in a lobby can skip); not in Story Mode
     const icon = this.dark > 0.5 ? '☾' : '☀';
     if (this.$btn) {
-      const btn = this.hold ? '' : night ? '☀ Wait till 8 am' : this.online?.active ? '' : '☾ Wait till 8 pm';
+      const btn = this.hold ? '' : night ? '☀ Wait till 8 am' : '☾ Wait till 8 pm';
       if (btn !== this.shownBtn) { this.$btn.hidden = !btn; if (btn) this.$btn.textContent = btn; this.shownBtn = btn; }
     }
     if (!show) return;

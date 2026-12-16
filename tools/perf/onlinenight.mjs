@@ -6,7 +6,7 @@
 // button → it's dark, so the host's keeper comes and shows on B (van, then him on
 // foot near where A's game has him, the gates as he locks them) → B in his torch: A's game chases B, the
 // server passes the catch on: a showdown in B's game (A's keeper squares up to B), B loses and comes round outside
-// the park → in a game of cage football at night the keeper leaves them alone → B beats him in a showdown: he's gone for everyone and the gates open on both → B (not the host) skips the night with Z, and it's morning on both screens → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
+// the park → in a game of cage football at night the keeper leaves them alone → B beats him in a showdown: he's gone for everyone and the gates open on both → B (not the host) skips the night with Z, and it's morning on both screens → a second Z within 3 s is turned down → A skips the day, and it's 19:55 on both → B leaves and keeps the lobby's time → no page errors. Exits 1 on any failed check.
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] || 'http://localhost:5199/');
@@ -202,6 +202,21 @@ try {
   await sleep(500);
   const sk = { A: +(await dayOf(A)).toFixed(1), B: +(await dayOf(B)).toFixed(1), toastA: await toast(A), toastB: await toast(B) };
   check('B skips the night online: morning on both screens', skipped && Math.abs(sk.A - sk.B) < 1 && sk.B > 3 * 60 && sk.B < 11 * 60, JSON.stringify(sk)); // (the toast is often the keeper's 'Morning…' by now)
+
+  // and the day: by day online the button offers 8 pm; straight after a skip Z is turned down (3 s apart),
+  // then A (the host this time) presses Z and it's just before 8 pm on both screens
+  await B.ev(() => window.game.input.press('KeyZ'));
+  await sleep(200);
+  const tooSoon = { toast: await toast(B), at: +(await dayOf(B)).toFixed(1) };
+  check('a second skip within 3 s is turned down', /few seconds/.test(tooSoon.toast) && tooSoon.at < 11 * 60, JSON.stringify(tooSoon));
+  await sleep(3200);
+  const dayBtn = { A: await A.ev(() => document.getElementById('btn-night').textContent), B: await B.ev(() => document.getElementById('btn-night').textContent) };
+  check('online by day, everyone gets the Wait till 8 pm button', /8 pm/.test(dayBtn.A) && /8 pm/.test(dayBtn.B), JSON.stringify(dayBtn));
+  await A.ev(() => window.game.input.press('KeyZ'));
+  const dusk = await waitFor(B, () => window.game.night.minutes > 19 * 60 + 50 && window.game.night.minutes < 20 * 60, null, 15000);
+  await sleep(300);
+  const dk = { A: +(await dayOf(A)).toFixed(1), B: +(await dayOf(B)).toFixed(1), toastB: await toast(B) };
+  check('A skips the day online: just before 8 pm on both screens, and B hears who did it', dusk && Math.abs(dk.A - dk.B) < 1 && /Alice skipped the day/.test(dk.toastB), JSON.stringify(dk));
 
   // B leaves: on its own again it carries on from the lobby's time (not back to its own ?time=08:00)
   await B.ev(() => window.game.online.leave());
