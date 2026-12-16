@@ -3,6 +3,7 @@
 // Covers: create a lobby → join by invite link → each sees the other → movement arrives →
 // ball kick shared → a punch knocks the other back → chat → gate shared → sat on a bench → riding as a passenger → character change → drop + reconnect → leave.
 // Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high.
+// SLOW_FRAME_MS=80 makes every frame take at least that long, the way CI's software renderer does.
 import puppeteer from 'puppeteer-core';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:8791/');
@@ -54,10 +55,13 @@ const drawLess = () => {
   };
 };
 
+const slowFrames = (ms) => { const G = window.game.graphics, draw = G.render.bind(G); G.render = (dt) => { const t = performance.now(); draw(dt); while (performance.now() - t < ms); }; };
+
 async function ready(p, href) {
   await p.page.goto(href, { waitUntil: 'load' });
   await p.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
   await p.ev(drawLess);
+  if (process.env.SLOW_FRAME_MS) await p.ev(slowFrames, Number(process.env.SLOW_FRAME_MS));
   log(p.tag, 'menu ready');
 }
 
@@ -88,6 +92,7 @@ try {
   await B.page.goto(invite.href, { waitUntil: 'load' });
   await B.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
   await B.ev(drawLess); // (a new page)
+  if (process.env.SLOW_FRAME_MS) await B.ev(slowFrames, Number(process.env.SLOW_FRAME_MS));
   const note = await B.ev(() => document.getElementById('chars-note').textContent);
   check('invite link shows the invite', note.includes(code), JSON.stringify(note));
   await B.page.click('#btn-pick');
@@ -243,11 +248,14 @@ try {
       if ([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].every((d) => col.isFree(s.x + fx * d, s.z + fz * d, 0.95))) break;
       g.vehicles.respawn(v);
     }
-    const spot = col.findFreeSpot(slot.x + Math.cos(slot.rot) * 1.6, slot.z - Math.sin(slot.rot) * 1.6, 0.42);
+    // stood by its door where it is now (lined up on the road, R), and that's where the lobby's told we went:
+    // a car moved after that (from the kerb to the road, a few metres) is a jump the server mayn't believe, and
+    // its correction puts the car back half on the kerb, against whatever's there
+    const s = v.state, side = [1, -1].map((k) => col.findFreeSpot(s.x + Math.cos(s.yaw) * 1.6 * k, s.z - Math.sin(s.yaw) * 1.6 * k, 0.42));
+    const spot = side.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
     g.player.teleport(spot.x, spot.z); g.online.travelled();
     v.locked = false;
     g.vehicles.enter(v);
-    g.vehicles.backOnRoad(v); // (R: lined up along the road, not nose-in to a kerb)
     const h = g.vehicles.hud, t = h.toast.bind(h); window.__toasts = []; h.toast = (m, ...a) => { window.__toasts.push(m); return t(m, ...a); };
     return g.vehicles.driving?.slot.id ?? null;
   });
@@ -271,10 +279,12 @@ try {
   const car0 = await A.ev(() => { const s = window.game.vehicles.driving.state; return [s.x, s.z]; });
   await B.ev(() => { const o = window.game.online, f = o.vehicles.correct.bind(o.vehicles); window.__fixes = 0; o.vehicles.correct = (p) => { window.__fixes++; return f(p); }; });
   await A.page.keyboard.down('KeyW');
-  await waitFor(A, (c) => { const s = window.game.vehicles.driving.state; return Math.hypot(s.x - c[0], s.z - c[1]) > 8; }, car0, 30000);
+  const drove = await waitFor(A, (c) => { const s = window.game.vehicles.driving.state; return Math.hypot(s.x - c[0], s.z - c[1]) > 8; }, car0, 30000);
   await A.page.keyboard.up('KeyW');
+  // S brakes and then reverses: let go once it's stopped going forwards (moving backwards counts, so a
+  // late look can't leave it reversing back the way it came)
   await A.page.keyboard.down('KeyS');
-  await waitFor(A, () => { const s = window.game.vehicles.driving.state; return Math.hypot(s.vx, s.vz) < 1; }, null, 20000);
+  await waitFor(A, () => { const s = window.game.vehicles.driving.state; return -Math.sin(s.yaw) * s.vx - Math.cos(s.yaw) * s.vz < 1; }, null, 20000);
   await A.page.keyboard.up('KeyS');
   await sleep(1500);
   const ride = await B.ev((c) => {
@@ -284,7 +294,7 @@ try {
   }, car0);
   const aCar = await A.ev(() => { const s = window.game.vehicles.driving.state; return [s.x, s.z]; });
   const bSeen = await A.ev(() => { const r = [...window.game.online.remotes.values()][0]; return [r.object.position.x, r.object.position.z]; });
-  check('B rides along with the car', ride.onCar < 0.05 && ride.went > 6 && ride.fixes === 0, `${ride.went.toFixed(1)} m, ${ride.onCar.toFixed(2)} m off the car, ${ride.fixes} corrections`);
+  check('B rides along with the car', ride.onCar < 0.05 && ride.went > 6 && ride.fixes === 0, `${ride.went.toFixed(1)} m, ${ride.onCar.toFixed(2)} m off the car, ${ride.fixes} corrections${drove ? '' : ' (A\'s car never got 8 m)'}`);
   check('A sees B in the car', Math.hypot(bSeen[0] - aCar[0], bSeen[1] - aCar[1]) < 1.5, `${Math.hypot(bSeen[0] - aCar[0], bSeen[1] - aCar[1]).toFixed(2)} m from A's car`);
   await B.page.keyboard.press('KeyF');
   check('B gets out', await waitFor(B, () => !window.game.vehicles.riding && window.game.player.object.visible, null, 20000));
