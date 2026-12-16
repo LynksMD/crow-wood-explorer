@@ -1427,7 +1427,10 @@ class Vehicle {
     // other cars aren't walls to it (mgr.separateLoose pushes them apart by mass), bins go over
     this.drive(dt, { throttle: 0, steer: 0, handbrake: this.locked }, CAR_IGNORES_CARS);
     this.mgr.knockBinsBy(s, this.type);
-    if (Math.hypot(s.vx, s.vz) < 0.05) { s.vx = 0; s.vz = 0; s.yawRate = 0; }
+    // (a bike on its side scrapes to a stop: no creeping along at a few cm/s, which would keep it
+    // from ever counting as left alone and going back to its spot)
+    if (this.fallen) { const k = Math.exp(-8 * dt); s.vx *= k; s.vz *= k; s.yawRate *= k; }
+    if (Math.hypot(s.vx, s.vz) < (this.fallen ? 0.3 : 0.05)) { s.vx = 0; s.vz = 0; s.yawRate = 0; }
     this.setSolid(true);
   }
 

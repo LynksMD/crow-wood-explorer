@@ -165,6 +165,7 @@ await place(wall.x + wall.nx * 2.2, wall.z + wall.nz * 2.2, Math.atan2(wall.nx, 
 check('a hard crash throws you off', await until(() => !window.game.vehicles.driving), await ev(() => document.querySelector('#toast, .toast')?.textContent || ''));
 check('the bike lies where it fell; you land on your feet, outside', await until(() => { const g = window.game, v = g.vehicles.live.get(g.bikes.ids[1]), p = g.player.position; return v.group.rotation.z > 1 && g.player.grounded && !g.world.collision.insideBuilding(p.x, p.z); }));
 await shot('crashed');
+check('and stops sliding', await until(() => { const s = window.game.vehicles.live.get(window.game.bikes.ids[1]).state; return !s.vx && !s.vz; }, 3000));
 await ev(() => { const g = window.game, v = g.vehicles.live.get(g.bikes.ids[1]); v.touched = -1e4; const p = g.world.collision.findFreeSpot(0, 0, 0.5); g.player.teleport(p.x, p.z); });
 check('left alone, it goes back to its spot', await until(() => window.game.bikes.home(window.game.bikes.ids[1])));
 
