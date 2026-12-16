@@ -24,7 +24,7 @@ export class LobbyRoom extends DurableObject {
       send: (s) => server.send(s),
       close: (code, reason) => server.close(code, reason),
     };
-    this.room.connect(conn);
+    if (!this.room.connect(conn)) return new Response(null, { status: 101, webSocket: client }); // (closed: lobby busy)
     server.addEventListener('message', (e) => { if (typeof e.data === 'string') this.room.message(conn, e.data); });
     server.addEventListener('close', (e) => {
       // answer the close handshake, or the browser waits a long time before it can reconnect
@@ -47,6 +47,15 @@ export class Profiles extends DurableObject {
   }
 }
 
+/** true when `limiter` (a Workers rate limit binding) says this address is going too fast. Fails open. */
+async function tooFast(limiter, request) {
+  if (!limiter) return false;
+  try {
+    const { success } = await limiter.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
+    return !success;
+  } catch { return false; } // (the limiter being down mustn't stop anyone playing)
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -54,8 +63,14 @@ export default {
     if (m) {
       if (!ROOM_CODE.test(m[1])) return new Response('Bad lobby code', { status: 400 });
       if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
+      // one address can't open lobby connections faster than JOIN_LIMIT allows (wrangler.jsonc "ratelimits"):
+      // stops a script guessing lobby codes or flooding the lobby servers and the free plan's daily limits
+      if (await tooFast(env.JOIN_LIMIT, request)) return new Response('Slow down', { status: 429 });
       return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(request);
     }
+    // The game's own files never get here (Cloudflare serves them straight from dist/, free and unlimited);
+    // only /health and missing paths do, and each of those counts against the free plan's 100,000 a day
+    if (await tooFast(env.SITE_LIMIT, request)) return new Response('Slow down', { status: 429 });
     if (url.pathname === '/health') return new Response('ok');
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
   },

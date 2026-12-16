@@ -1,12 +1,14 @@
 import {
-  PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED,
-  cleanName, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
+  PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED, NAME_MAX,
+  cleanName, cleanText, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
   parkClock, WEEK, WAIT_LIMITS, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
-import { earningSince, fairProgress, fairEquipped } from './fairplay.js';
+import { SHOWDOWN, hitOnHim } from '../src/game/dayNightRules.js';
+import { STRIKES } from '../src/game/strike.js';
+import { earningSince, fairProgress, fairEquipped, witnessed, evidenceOf } from './fairplay.js';
 
 /**
  * One online lobby (up to 4 players). Runs the same in the local Node server (server/dev.mjs)
@@ -25,6 +27,17 @@ const MAX_CARS = 4096; // car ids are indexes into the estate's parked cars
 const MAX_CARS_KEPT = 256; // moved cars remembered per lobby
 const MAX_SEAT = 3; // passenger seats: 1–3 (0 is the driver's); the game says how many a car has
 const ACT_REACH = 3.5; // m: a kick or punch only reaches a player this close (as the server last saw you both)
+// Fair play (see docs/online.md → "Fair play and abuse"):
+const MAX_CONNS = 12; // sockets a lobby holds at once, joined or still saying hello (4 players + reconnects); more are turned away
+const MAX_GAP_S = 3; // the speed check never allows more than this many seconds of movement in one update, so going
+//                      quiet for a minute and then "walking" 600 m in one message is still a teleport
+const KEEPER_JUMP = 12; // m/s: faster than he can run (dayNightRules NIGHT.RUN 6): a jump, so no catch for a moment
+const KEEPER_JUMP_COOL = 2000; // ms after a jump before he can catch anyone
+const KEEPER_CHASE = KEEPER_STATES.indexOf('chase');
+const KEEPER_FIGHT = KEEPER_STATES.indexOf('fight');
+const RESET_EVERY = 3000; // ms between one player's "ball back in the cage" requests
+const SHEP_VAN_ID = 2990; // src/game/shepVan/ShepVan.js: Shep's van, placed by Shep's game, not driven there
+const BALL_JUMP = 60; // m/s: the ball (cleanVec caps its speed here) moving further than this between updates teleported
 
 export class Room {
   /**
@@ -59,12 +72,18 @@ export class Room {
 
   /* ------------------------------------------------------------ connections */
 
+  /** A new socket. Returns false (and closes it) when the lobby already holds too many. */
   connect(conn) {
+    if (this.conns.size >= MAX_CONNS) {
+      try { conn.close(4009, 'busy'); } catch { /* gone */ }
+      return false;
+    }
     const c = { player: null, tokens: 40, last: this.now(), strikes: 0 };
     this.conns.set(conn, c);
     c.helloTimer = this.timers.setTimeout(() => {
       if (!c.player) this.drop(conn, 4000, 'no hello');
     }, 10000);
+    return true;
   }
 
   /** `left`: the player chose to leave (no reconnection grace period). */
@@ -133,13 +152,14 @@ export class Room {
 
   async hello(conn, c, msg) {
     if (c.player || c.joining) return;
-    const name = cleanName(msg.name) || 'Player';
+    let name = cleanName(msg.name) || 'Player';
     const character = cleanCharacter(msg.character) || 'explorer';
     const token = typeof msg.token === 'string' && /^[a-f0-9]{32}$/.test(msg.token) ? msg.token : randomToken();
 
     // Coming back (dropped connection, reload, second tab): same slot, same id.
     const existing = [...this.players.values()].find((p) => p.token === token);
     if (existing) {
+      name = this.uniqueName(name, existing.id);
       this.timers.clearTimeout(c.helloTimer);
       this.timers.clearTimeout(existing.graceTimer);
       if (existing.conn && existing.conn !== conn) {
@@ -176,11 +196,14 @@ export class Room {
       this.send(conn, { t: 'full', max: MAX_PLAYERS });
       return this.drop(conn, 4003, 'lobby full');
     }
+    name = this.uniqueName(name, null);
     const p = {
       id: this.nextId++, token, name, character, conn, away: false,
       p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: fairProfile(profile, null, 0, this.now()), saveAt: this.now(), dirty: false, savedAt: 0, graceTimer: null,
+      joinedAt: this.now(), seen: {}, wins: 0, // what the server saw them earn here (server/fairplay.js witnessed)
     };
+    p.base = { ...p.profile.progress }; // what they had when they joined: online progress only grows from here
     if (this.players.size === 0) { this.keeper = null; this.keeperDown = null; } // (a new lobby)
     this.players.set(p.id, p);
     c.player = p;
@@ -189,6 +212,14 @@ export class Room {
     this.broadcast({ t: 'join', player: this.summary(p) }, p.id);
     this.games.joined(p);
     this.log(`[${this.code}] ${name} joined (${this.players.size}/${MAX_PLAYERS})`);
+  }
+
+  /** Two people can't go by the same name in one lobby (nobody else can be "Paddy" while Paddy's here). */
+  uniqueName(name, selfId) {
+    const taken = (n) => [...this.players.values()].some((o) => o.id !== selfId && o.name.toLowerCase() === n.toLowerCase());
+    let out = name;
+    for (let k = 2; taken(out); k++) out = `${name.slice(0, NAME_MAX - 4)} (${k})`;
+    return out;
   }
 
   welcome(p) {
@@ -239,7 +270,7 @@ export class Room {
     const mode = msg.m === 'car' && Number.isInteger(msg.v) && msg.v >= 0 && msg.v < MAX_CARS ? 'car' : 'walk';
     const t = this.now();
     if (p.p) {
-      const dt = Math.max(0.05, (t - p.at) / 1000);
+      const dt = Math.min(MAX_GAP_S, Math.max(0.05, (t - p.at) / 1000));
       const allowed = MODE_SPEED[mode] * dt + 1.5;
       const d = Math.hypot(pos[0] - p.p[0], pos[2] - p.p[2]);
       if (d > allowed) {
@@ -279,6 +310,9 @@ export class Room {
     // on play equipment (a swing seat, a pose, the skateboard) and its angles
     // (in a car, only 'bike': a wheelie on a motor bike, its angle in ra)
     const ride = mode === 'walk' ? cleanRide(msg.r) : msg.r === 'bike' ? 'bike' : null;
+    const kind = evidenceOf(ride, car !== null && seat === 0);
+    if (kind) p.seen[kind] = t; // (records need the server to have seen them on the thing: fairplay.js)
+    if (car !== null && seat === 0) p.drove = { i: car, at: t }; // (only cars they drove can be reported parked)
     if (ride) { pl.r = ride; const ra = cleanNums(msg.ra, 3, 10); if (ra) pl.ra = ra; }
     this.broadcast(pl, p.id);
   }
@@ -301,7 +335,14 @@ export class Room {
     const t = this.now();
     if (t - (p.carAt || 0) < 250) return;
     if (this.driverOf(i, p.id)) return; // someone's driving it; they say where it is
-    if (Math.hypot(pos[0] - p.p[0], pos[2] - p.p[2]) > 60) return; // it rolls a bit after you jump out, not this far
+    const far = Math.hypot(pos[0] - p.p[0], pos[2] - p.p[2]);
+    if (far > 60) return; // it rolls a bit after you jump out, not this far
+    // only a car you drove lately, one you've just shunted while driving (close by, k: still locked), or
+    // Shep's van if you're Shep: nobody on foot can drag the estate's cars about by hand
+    const drove = p.drove && p.drove.i === i && t - p.drove.at < 120000;
+    const shunted = msg.k === 1 && p.drove && t - p.drove.at < 20000 && far <= 30;
+    const van = i === SHEP_VAN_ID && p.character === 'shep' && far <= 30;
+    if (!drove && !shunted && !van) return;
     p.carAt = t;
     const c = { p: pos, r: Math.round(r * 1000) / 1000 };
     if (msg.k === 1) c.k = 1; // still locked (a parked car that got shunted, not one someone drove)
@@ -379,7 +420,11 @@ export class Room {
     p.kickAt.push(t);
     const host = this.players.get(this.hostId);
     if (!host || !host.conn || host.id === p.id) return;
-    if (msg.reset) return this.send(host.conn, { t: 'kick', id: p.id, reset: 1 });
+    if (msg.reset) {
+      if (t - (p.resetAt ?? -Infinity) < RESET_EVERY) return; // (one ask a few seconds: not a way to keep snatching the ball)
+      p.resetAt = t;
+      return this.send(host.conn, { t: 'kick', id: p.id, reset: 1 });
+    }
     const v = cleanVec(msg.v, 30), pos = cleanPos(msg.p);
     if (!v || !pos) return;
     // the kicker must be roughly where we last saw them
@@ -394,7 +439,10 @@ export class Room {
     p.ballAt = t;
     const pos = cleanPos(msg.p), v = cleanVec(msg.v, 60);
     if (!pos || !v) return;
+    // a ball that teleports (into a goal) can't score for a moment: cage goals are checked against it
+    if (this.lastBall && Math.hypot(pos[0] - this.lastBall[0], pos[1] - this.lastBall[1], pos[2] - this.lastBall[2]) > BALL_JUMP * Math.max(0.05, (t - this.lastBallAt) / 1000) + 2) this.ballJumpAt = t;
     this.lastBall = pos;
+    this.lastBallAt = t;
     this.broadcast({ t: 'ball', p: pos, v }, p.id);
   }
 
@@ -446,6 +494,13 @@ export class Room {
     if (w !== null && w >= 0) k.w = w;
     const y = num(msg.y, 3); // (how high he is, climbing a fence)
     if (y !== null && y > 0) k.y = Math.min(2.5, y);
+    // he walks and runs: a jump further than that (the host's game moving him by hand) means no catch for a moment,
+    // so a host can't drop him next to someone and catch them on the spot
+    const was = this.keeper;
+    if (was && t - this.keeperAt < 5000) {
+      const dt = Math.max(0.1, (t - this.keeperAt) / 1000);
+      if (Math.hypot(x - was.p[0], z - was.p[1]) > KEEPER_JUMP * dt + 2) this.keeperJumpAt = t;
+    } else this.keeperJumpAt = t; // (just turned up: give him a moment)
     p.keeperAt = t;
     this.keeper = k;
     this.keeperAt = t;
@@ -457,6 +512,9 @@ export class Room {
     if (p.id !== this.hostId || !this.keeper) return;
     const target = this.players.get(msg.id), t = this.now();
     if (!target || !target.conn || !target.p || target.id === p.id || t - (target.caughtAt || 0) < 3000) return;
+    // only at night, while he's chasing that very player, and not straight after he jumped there
+    if (!parkShutAt(this.parkClock()) || this.keeper.s !== KEEPER_CHASE || this.keeper.c !== target.id) return;
+    if (t - (this.keeperJumpAt ?? -Infinity) < KEEPER_JUMP_COOL) return;
     const [kx, kz] = this.keeper.p;
     if (Math.hypot(target.p[0] - kx, target.p[2] - kz) > KEEPER_REACH) return;
     target.caughtAt = t;
@@ -473,13 +531,30 @@ export class Room {
     const t = this.now();
     if (msg.a === 'start') {
       if (p.fightAt || (p.id !== this.hostId && (!p.caughtAt || t - p.caughtAt > 4000))) return;
+      // only at night with him about (the host's own catch has no kc, but his game says he's chasing or fighting)
+      if (!parkShutAt(this.parkClock()) || this.keeperDownTonight()) return;
+      if (p.id === this.hostId && !p.caughtAt && ![KEEPER_CHASE, KEEPER_FIGHT].includes(this.keeper?.s)) return;
       p.fightAt = t;
+      p.fight = { at: p.p, dmg: 0, hits: 0, minMs: 0 }; // (the hits their game says landed: a win needs enough of them)
       this.broadcast({ t: 'sd', a: 'start', id: p.id }, p.id);
+    } else if (msg.a === 'hit') {
+      // a punch or kick that landed on him, in their game: counted only after the intro and in the ring
+      const f = p.fight, kind = msg.k === 'kick' || msg.k === 'punch' ? msg.k : null;
+      if (!p.fightAt || !f || !kind || t - p.fightAt < SHOWDOWN.INTRO * 1000 * 0.8 || f.hits >= 200) return;
+      if (f.at && p.p && Math.hypot(p.p[0] - f.at[0], p.p[2] - f.at[2]) > SHOWDOWN.RING + 4) return;
+      f.hits++;
+      f.dmg += hitOnHim(kind, msg.b === 1);
+      f.minMs += STRIKES[kind].cooldown * 1000;
     } else if (msg.a === 'end') {
       if (!p.fightAt) return;
-      const won = msg.won === true && t - p.fightAt >= FIGHT_MIN_MS;
+      // won: no sooner than the hits they landed could have been thrown (each strike's cooldown, with lag slack),
+      // and only with enough of them to floor him (SHOWDOWN.HIM)
+      const f = p.fight || { dmg: 0, minMs: 0 };
+      const won = msg.won === true && parkShutAt(this.parkClock()) && f.dmg >= SHOWDOWN.HIM
+        && t - p.fightAt >= Math.max(FIGHT_MIN_MS, SHOWDOWN.INTRO * 1000 + f.minMs * 0.7);
+      p.fight = null;
       p.fightAt = 0;
-      if (won) this.keeperDown = nightOf(this.parkClock());
+      if (won) { this.keeperDown = nightOf(this.parkClock()); p.wins++; }
       else p.warpUntil = t + 5000; // (knocked out: their game puts them outside the park)
       this.broadcast({ t: 'sd', a: 'end', id: p.id, won }, p.id);
     }
@@ -511,7 +586,7 @@ export class Room {
   onSay(p, msg) {
     const t = this.now();
     if (t - p.sayAt < 700) return;
-    const text = String(msg.text || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 140);
+    const text = cleanText(msg.text, 140);
     if (!text) return;
     p.sayAt = t;
     this.broadcast({ t: 'say', id: p.id, text });
@@ -549,7 +624,8 @@ export class Room {
     const minutes = (t - p.saveAt) / 60000; // (what they could have earned: since they joined, less what's been paid already)
     const earned = p.profile?.progress?.moneyEarned;
     const before = JSON.stringify([recordsOf(p.profile?.progress), p.profile?.equipped || []]);
-    p.profile = fairProfile({ progress: msg.progress, equipped: msg.equipped }, p.profile?.progress, minutes, t);
+    p.profile = fairProfile({ progress: msg.progress, equipped: msg.equipped }, p.profile?.progress, minutes, t,
+      { base: p.base, seen: p.seen, minutes: (t - p.joinedAt) / 60000, wins: p.wins });
     p.saveAt = earningSince(p.saveAt, earned, p.profile.progress.moneyEarned, t);
     p.profile.name = p.name;
     p.profile.character = p.character;
@@ -595,9 +671,10 @@ export class Room {
  * A profile cleaned (sanitiseProfile) and made believable (server/fairplay.js): no money, records,
  * stars or cosmetics nobody could have earned. `before`: the progress we last kept for them.
  */
-export function fairProfile(raw, before, minutes, now) {
+export function fairProfile(raw, before, minutes, now, evidence = null) {
   const out = sanitiseProfile(raw);
   out.progress = fairProgress(out.progress, { now, before, minutes });
+  if (evidence) out.progress = witnessed(out.progress, { now, before, ...evidence }); // (online: only what was seen earned)
   out.equipped = fairEquipped(out.equipped, out.progress);
   return out;
 }
@@ -608,7 +685,7 @@ export function sanitiseProfile(raw) {
   if (!raw || typeof raw !== 'object') return out;
   if (raw.progress && typeof raw.progress === 'object') {
     for (const [k, v] of Object.entries(raw.progress).slice(0, 64)) {
-      if (!/^[a-zA-Z0-9_.-]{1,40}$/.test(k)) continue;
+      if (!/^[a-zA-Z0-9_.-]{1,40}$/.test(k) || k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') out.progress[k] = v;
       else if (typeof v === 'string') out.progress[k] = v.slice(0, 80);
     }

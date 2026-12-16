@@ -11,5 +11,13 @@
       { "name": "PROFILES", "class_name": "Profiles" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LobbyRoom", "Profiles"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LobbyRoom", "Profiles"] }],
+  // lobby connections per address (server/worker.js): 60 a minute covers four friends on one home connection all
+  // reconnecting at once (src/net/NetClient.js: about 10 tries each in its 30 s), and stops a script guessing lobby
+  // codes or flooding the lobby servers and the free plan's daily limits. SITE_LIMIT: other requests that reach the
+  // Worker (/health, missing paths; the game's files are served without it), 120 a minute per address
+  "ratelimits": [
+    { "name": "JOIN_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "SITE_LIMIT", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }
+  ]
 }

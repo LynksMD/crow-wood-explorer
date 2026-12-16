@@ -183,8 +183,17 @@ try {
   await B.ev(([x, z]) => { const g = window.game; g.player.teleport(x, z); g.online.travelled(); }, spot2);
   const again = await waitFor(B, () => window.game.night.showdown.active, null, 60000);
   await B.ev(() => { window.__god = setInterval(() => { window.game.night.showdown.me = 100; }, 30); }); // (B can take it)
-  await sleep(5000); // (a showdown can't be won quicker than the server believes: FIGHT_MIN_MS)
-  await B.ev(() => { window.game.night.showdown.him = 0; });
+  // B lands real kicks once the fight is on (the server adds them up: a win needs enough to floor him, no faster
+  // than they can be thrown; stunned, he can't block, so each one does a kick's damage)
+  await waitFor(B, () => window.game.night.showdown.phase === 'fight', null, 15000);
+  await B.ev(() => new Promise((done) => {
+    const sd = window.game.night.showdown;
+    const t = setInterval(() => {
+      if (!sd.active || sd.phase !== 'fight' || sd.him <= 0) { clearInterval(t); done(); return; }
+      sd.stun = 1; sd.swing = null;
+      sd.hitHim('kick', {});
+    }, 600); // (a kick's cooldown is 0.55 s)
+  }));
   const beat = await waitFor(A, () => window.game.night.keeperDown, null, 15000);
   const doneB = await waitFor(B, () => !window.game.night.showdown.active, null, 15000);
   await B.ev(() => clearInterval(window.__god));

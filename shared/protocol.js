@@ -21,7 +21,8 @@
  *                                                     l [n, line]: the last thing he said (KEEPER_LINES index; n counts up), w seconds into his prayers,
  *                                                     y metres up, climbing a fence (keeperNav.js)
  *   kc     { id }                                    host only: the keeper caught player id (they must be near him)
- *   sd     { a:'start' } | { a:'end', won }          my showdown with the keeper (src/game/Showdown.js): just caught (kc), or the host's own
+ *   sd     { a:'start' } | { a:'hit', k, b? } | { a:'end', won }   my showdown with the keeper (src/game/Showdown.js): just caught (kc), or the host's own;
+ *                                                     hit: a punch or kick (k) that landed on him (b:1 he blocked it); a win needs enough of them
  *   wait   { m }                                     anyone: skip the night (to the morning) or the day (to just before 8 pm), moving this lobby's park clock on m minutes (WAIT_LIMITS)
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
@@ -68,7 +69,9 @@ export function parkClock(ms) {
  * `land` windows, [from, to) minutes into the day. Not more than once every `every` ms per lobby, so
  * two people pressing Z at once don't skip twice, and a lobby can't be flooded with clock jumps.
  */
-export const WAIT_LIMITS = { max: 16 * 60, land: [[3 * 60, 11 * 60], [17 * 60, 20 * 60]], every: 3000 };
+// (the morning window starts just before the gates open, so a skip can never land in the dark: nobody can flick the
+// whole lobby between day and night every 3 s)
+export const WAIT_LIMITS = { max: 16 * 60, land: [[7 * 60 + 55, 11 * 60], [17 * 60, 20 * 60]], every: 3000 };
 /** Minutes since Monday 00:00 on a clock that read `m` at time `at` (ms), now (ms). */
 export function clockNow({ m, at }, now) {
   return ((m + ((now - at) / 1000) * CLOCK_SPEED / 60) % WEEK + WEEK) % WEEK;
@@ -110,8 +113,19 @@ export function normaliseCode(input) {
   return ROOM_CODE.test(code) ? code : null;
 }
 
+// Control characters; zero-width and direction-flipping characters (they hide or reverse text: "Paddy" lookalikes,
+// a chat line that reads backwards; the emoji joiner U+200D and emoji style selectors stay); and pile-ups of accents
+// that scribble over the screen ("zalgo").
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/g;
+const ZALGO = /(\p{M}{3})\p{M}+/gu;
+
+/** Chat text: no invisible or direction-flipping characters, no accent pile-ups, at most `max` characters. */
+export function cleanText(text, max = 140) {
+  return String(text ?? '').normalize('NFC').replace(INVISIBLE, '').replace(ZALGO, '$1').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
 export function cleanName(name) {
-  const s = String(name || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+  const s = cleanText(name, 64).replace(/[<>]/g, '').trim().slice(0, NAME_MAX);
   return s || null;
 }
 
@@ -164,6 +178,7 @@ export const PLAY_ID = /^[a-z]{2,12}:\d{1,4}$/;
  *   g { a:'stop' }  host only · g { a:'quit' }  sit this one out
  *   Once Bounce: g { a:'serve' } · { a:'tap', q } · { a:'kick', p, v } · { a:'land', in, h } · { a:'fence' }
  *                · { a:'ball', p, v } (the player whose turn it is streams the ball)
+ *                · { a:'seen', in, h } | { a:'seen', fence:1 } (the other player's game: where it saw that ball land)
  *   tag: g { a:'tag', id }   race: g { a:'cp', i }   cage: g { a:'goal', g } (ball host only)
  *   hide and seek: g { a:'find', id }   a seeker found someone (touched them, or looked in the spot they're in)
  *
@@ -186,13 +201,17 @@ export const GAME = {
   arenaMargin: 4, // metres outside the tag arena before the server puts you back
   raceGridMs: 8000, // getting into the cars before the lights go green
   raceCpR: 12, // checkpoint radius (metres)
+  raceGridR: 40, // metres: once on the grid (by the start), racers stay this close to it till the lights go green
   raceAfterFirstMs: 45000, // the rest get this long after the winner finishes
   raceMaxMs: 360000,
   cageGoals: 5, // first to
   cageMs: 240000, // or most goals after this long
   cageKickoffMs: 3000,
+  ballJumpMs: 1500, // a ball that jumped further than it can fly (a teleport) can't score or land for this long
   bounceStuckMs: 10000, // a ball nobody touches this long replays the point
   bounceServeMs: 20000, // not serving this long gives the point away
+  bounceWitnessMs: 1500, // a landing that wins its reporter the point waits this long for the other game's view (seen)
+  bounceDisputes: 2, // a witness who disagrees more often than this in a match isn't asked again that match
   hideMs: 45000, // hide and seek: the seeker counts (eyes shut) while everyone else hides
   seekMs: 240000, // then has this long to find them all
   hideShoutMs: 30000, // every hider shouts "Coo-ee!" this often (the server says roughly where from)
