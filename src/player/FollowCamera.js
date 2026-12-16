@@ -65,7 +65,7 @@ export class FollowCamera {
   setVehicle(vehicle) {
     if (vehicle && !this.vehicle) {
       this.savedZoom = this.zoomGoal;
-      this.zoomGoal = Math.max(this.zoomGoal, vehicle.type?.length > 4.5 ? 11 : 9.5);
+      this.zoomGoal = Math.max(this.zoomGoal, vehicle.bike ? 7 : vehicle.type?.length > 4.5 ? 11 : 9.5);
       this.goalPitch = Math.min(this.goalPitch, 0.3);
     } else if (!vehicle && this.vehicle) {
       this.zoomGoal = this.savedZoom ?? 7.5;

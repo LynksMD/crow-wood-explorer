@@ -167,6 +167,51 @@ try {
   }, seat, 20000));
   await B.ev(() => window.game.play.leave());
 
+  // --- a bike (src/game/bikes): B gets on the one by the start, A sees them riding it, then stood up again
+  const bikeId = await B.ev(() => {
+    const g = window.game, id = g.bikes.ids[0], v = g.vehicles.live.get(id), s = v.state;
+    g.player.teleport(s.x + Math.cos(s.yaw) * 0.9, s.z - Math.sin(s.yaw) * 0.9); g.online.travelled();
+    g.vehicles.startBreakIn({ v });
+    return g.vehicles.driving?.slot.id;
+  });
+  await B.page.keyboard.down('KeyW');
+  check('the other player sees them riding the bike', await waitFor(A, (id) => {
+    const g = window.game, r = [...g.online.remotes.values()][0], v = g.vehicles.live.get(id);
+    if (!r?.character?.object.visible || v?.driver !== r.id || !(v.crank !== 0.9)) return false;
+    const V = g.camera.position.constructor, hip = r.character.object.getWorldPosition(new V());
+    return Math.hypot(hip.x - v.group.position.x, hip.z - v.group.position.z) < 0.6 && hip.y - v.group.position.y > 0.6;
+  }, bikeId, 30000), `bike ${bikeId}`);
+  await B.page.keyboard.up('KeyW');
+  await B.ev(() => window.game.vehicles.exit(true));
+  check('and off it again', await waitFor(A, (id) => {
+    const g = window.game, r = [...g.online.remotes.values()][0];
+    return r.carId === null && g.vehicles.live.get(id).driver === null && r.character.object.visible && r.character.object.position.length() < 1e-6;
+  }, bikeId, 30000));
+
+  // --- a Sur-Ron: A sees B on it facing the way it faces, and B's wheelie (the front up) too
+  const ron = await B.ev(() => {
+    const g = window.game, id = g.bikes.ids.find((i) => g.vehicles.live.get(i).type.kind === 'surron'), v = g.vehicles.live.get(id), s = v.state;
+    const k = g.world.collision.insideBuilding(s.x + Math.cos(s.yaw) * 0.9, s.z - Math.sin(s.yaw) * 0.9) ? -1 : 1;
+    g.player.teleport(s.x + Math.cos(s.yaw) * 0.9 * k, s.z - Math.sin(s.yaw) * 0.9 * k); g.online.travelled();
+    g.vehicles.startBreakIn({ v });
+    // (held up at a steady angle, the way feathering the throttle does)
+    window.__wheelie = setInterval(() => { v.wheelie.a = 0.45; v.wheelie.av = 0; }, 5);
+    return g.vehicles.driving?.slot.id;
+  });
+  check('on the Sur-Ron', ron >= 2900, `${ron}`);
+  check('the other player sees them on it, facing its way, the front up', await waitFor(A, (id) => {
+    const g = window.game, r = [...g.online.remotes.values()][0], v = g.vehicles.live.get(id);
+    if (!r?.character?.object.visible || v?.driver !== r.id || !v.chassis) return false;
+    const Q = g.camera.quaternion.constructor, V = g.camera.position.constructor;
+    const f = new V(0, 0, -1).applyQuaternion(r.character.object.getWorldQuaternion(new Q())), b = new V(0, 0, -1).applyQuaternion(v.group.quaternion);
+    return f.x * b.x + f.z * b.z > 0.9 && v.chassis.rotation.x > 0.3;
+  }, ron, 30000));
+  await B.ev(() => { clearInterval(window.__wheelie); window.game.vehicles.exit(true); });
+  check("and the front down once they're off", await waitFor(A, (id) => {
+    const g = window.game, r = [...g.online.remotes.values()][0], v = g.vehicles.live.get(id);
+    return r.carId === null && v.driver === null && Math.abs(v.chassis.rotation.x) < 0.01;
+  }, ron, 30000));
+
   // --- character change shows for the other player
   const chB0 = await A.ev(() => [...window.game.online.remotes.values()][0].characterId);
   await B.page.keyboard.press('KeyC'); await sleep(1500);

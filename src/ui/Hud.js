@@ -246,7 +246,7 @@ export class Hud {
     const el = this.$('dash');
     if (!el) return;
     // while a drift's going on, its score counts up under the speed
-    const drift = d?.drift ? `<em>Drift ${d.drift.toLocaleString()}</em>` : '';
+    const drift = d?.wheelie ? `<em>Wheelie ${d.wheelie.toFixed(1)} s</em>` : d?.drift ? `<em>Drift ${d.drift.toLocaleString()}</em>` : '';
     const text = d ? `${d.mph}<small>mph${d.reverse ? ' · R' : ''}</small>${drift}` : '';
     if (text === this.lastDash) return;
     this.lastDash = text;

@@ -62,6 +62,7 @@ export const VEHICLE_TYPES = {
 const SURFACES = {
   road: { grip: 1, rolling: 1 },
   grass: { grip: 0.6, rolling: 3.5 },
+  trail: { grip: 0.85, rolling: 2 }, // grass, on a bike's knobbly tyres
 };
 
 const G = 9.81;

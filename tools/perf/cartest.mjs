@@ -116,7 +116,7 @@ await tap('KeyF');
 await sleep(400);
 const out = await ev(() => {
   const g = window.game, p = g.player.position;
-  const v = [...g.vehicles.live.values()][0];
+  const v = [...g.vehicles.live.values()].find((v) => !v.bike);
   return { driving: !!g.vehicles.driving, visible: g.player.object.visible, free: g.world.collision.isFree(p.x, p.z, 0.38), solid: v.solid.every((c) => !c.disabled), dist: Math.hypot(p.x - v.state.x, p.z - v.state.z) };
 });
 check('got out', !out.driving && out.visible, JSON.stringify(out));
@@ -124,7 +124,7 @@ check('standing somewhere free, next to the car', out.free && out.dist < 4, `${o
 
 // 8. walking into the car you left: it's solid
 const blocked = await ev(() => {
-  const g = window.game, v = [...g.vehicles.live.values()][0], s = v.state;
+  const g = window.game, v = [...g.vehicles.live.values()].find((v) => !v.bike), s = v.state;
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
   const r = g.world.collision.resolve(s.x + fx * 0.2, s.z + fz * 0.2, 0.4);
   return Math.hypot(r.x - s.x, r.z - s.z) > 1;

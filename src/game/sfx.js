@@ -126,6 +126,101 @@ Object.assign(sfx, {
     tone({ freq: 415, dur: 0.38, type: 'square', vol: 0.18 });
     tone({ freq: 523, dur: 0.38, type: 'square', vol: 0.14 });
   },
+  /** A bicycle bell: ding-ding. */
+  bell() {
+    for (const delay of [0, 0.16]) {
+      tone({ freq: 2350, dur: 0.5, type: 'sine', vol: 0.16, delay });
+      tone({ freq: 3520, dur: 0.3, type: 'sine', vol: 0.06, delay });
+    }
+  },
+  /** A moped's or motorbike's horn: a thin, high beep. */
+  bikeHorn() {
+    tone({ freq: 620, dur: 0.26, type: 'square', vol: 0.12 });
+    tone({ freq: 740, dur: 0.26, type: 'square', vol: 0.08 });
+  },
+  /** A small petrol engine starting: a whirr of the starter, then it catches. */
+  bikeStart() {
+    for (let i = 0; i < 4; i++) tone({ freq: 140, to: 110, dur: 0.05, type: 'sawtooth', vol: 0.12, delay: i * 0.07 });
+    tone({ freq: 70, to: 120, dur: 0.25, type: 'sawtooth', vol: 0.2, delay: 0.3 });
+  },
+  /**
+   * An electric bike's motor: a whine that climbs with the speed (0..1) and bites under load. Like
+   * engine(): { set(speed, load), setPosition(pos), stop() }; with `pos` it's someone else's, out in the world.
+   */
+  motor({ pos = null } = {}) {
+    const a = audio();
+    const silent = { set() {}, setPosition() {}, stop() {} };
+    if (!a) return silent;
+    const pan = pos ? panner(pos, { ref: 4, max: 90 }) : null;
+    const o = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain();
+    o.type = 'sawtooth'; f.type = 'bandpass'; f.Q.value = 1.5; g.gain.value = 0.0001;
+    o.connect(f).connect(g).connect(pan || synthOut());
+    o.start();
+    return {
+      set(speed, load) {
+        const t = a.currentTime, hz = 90 + speed * 620;
+        o.frequency.setTargetAtTime(hz, t, 0.06);
+        f.frequency.setTargetAtTime(hz * 2, t, 0.06);
+        g.gain.setTargetAtTime(speed < 0.02 && !load ? 0.0001 : (0.03 + load * 0.07) * (pan ? SYNTH_LEVEL : 1), t, 0.08);
+      },
+      setPosition(p) { if (pan) setPannerPosition(pan, p, 0.03); },
+      stop() {
+        g.gain.setTargetAtTime(0.0001, a.currentTime, 0.05);
+        o.stop(a.currentTime + 0.4);
+        if (pan) setTimeout(() => pan.disconnect(), 1000);
+      },
+    };
+  },
+  /**
+   * A small single-cylinder petrol engine (a 125 moped or motorbike): a buzzy note that rises
+   * through the gears, a thump on each firing (a tremolo at a quarter of the note), rasping under load.
+   * { set(rpm 0..1, load 0..1), setPosition(pos), stop() }; with `pos` it's positional (someone else's).
+   */
+  moto({ pos = null } = {}) {
+    const a = audio();
+    const silent = { set() {}, setPosition() {}, stop() {} };
+    if (!a) return silent;
+    const pan = pos ? panner(pos, { ref: 5, max: 120 }) : null;
+    const level = a.createGain();
+    level.gain.value = 0.0001;
+    level.connect(pan || synthOut());
+    const lp = a.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 1200; lp.Q.value = 2;
+    lp.connect(level);
+    const o1 = a.createOscillator(), o2 = a.createOscillator();
+    o1.type = 'sawtooth'; o2.type = 'square';
+    const g2 = a.createGain(); g2.gain.value = 0.4;
+    // the firing thump: the note's loudness pulsing
+    const thump = a.createGain(); thump.gain.value = 0.6;
+    const lfo = a.createOscillator(), depth = a.createGain();
+    lfo.type = 'sine'; depth.gain.value = 0.4;
+    lfo.connect(depth).connect(thump.gain);
+    o1.connect(thump); o2.connect(g2).connect(thump); thump.connect(lp);
+    const t0 = a.currentTime + 0.35; // (after the starter)
+    o1.start(t0); o2.start(t0); lfo.start(t0);
+    level.gain.setTargetAtTime(0.09 * (pan ? SYNTH_LEVEL : 1), t0, 0.08);
+    let stopped = false;
+    return {
+      set(rpm, load) {
+        if (stopped) return;
+        const t = a.currentTime, f = 55 + rpm * 190;
+        o1.frequency.setTargetAtTime(f, t, 0.04);
+        o2.frequency.setTargetAtTime(f * 0.5, t, 0.04);
+        lfo.frequency.setTargetAtTime(f / 4, t, 0.04);
+        lp.frequency.setTargetAtTime(900 + load * 1800 + rpm * 1600, t, 0.06);
+        if (t > t0 + 0.2) level.gain.setTargetAtTime((0.06 + load * 0.06) * (pan ? SYNTH_LEVEL : 1), t, 0.08);
+      },
+      setPosition(p) { if (pan) setPannerPosition(pan, p, 0.03); },
+      stop() {
+        if (stopped) return;
+        stopped = true;
+        const t = a.currentTime;
+        level.gain.setTargetAtTime(0.0001, t, 0.1);
+        for (const n of [o1, o2, lfo]) n.stop(Math.max(t, t0) + 0.5);
+        setTimeout(() => { level.disconnect(); pan?.disconnect(); }, 1500);
+      },
+    };
+  },
   /** One wail of a car alarm (call every ~0.5 s while it's going off). */
   alarm() {
     tone({ freq: 1250, to: 1650, dur: 0.22, type: 'square', vol: 0.1 });

@@ -275,6 +275,7 @@ export class PlayKit {
     const seen = new Set();
     for (const r of this.online?.remotes?.values() || []) {
       if (!r.character) continue;
+      if (r.onBike) { r.pose = null; continue; } // (sat on it by Vehicles.seatRemote, not a pose to undo)
       const ride = r.ride;
       let pose = null;
       if (ride && /^[a-z]+:\d+\/\d$/.test(ride)) {

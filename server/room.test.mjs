@@ -236,6 +236,22 @@ test('cars: driving is relayed, one driver per car, and where a car was left is 
   assert.deepEqual(d.last('welcome').cars.find((x) => x.i === 12), { i: 12, p: [20, 0, 3], r: 0.5, k: 1 });
 });
 
+test('a wheelie on a motor bike rides with the position; nothing else does in a car', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await room.message(a, JSON.stringify({ t: 'st', p: [0, 0, 0], f: 0, s: 0 }));
+  clock.advance(1000);
+  await room.message(a, JSON.stringify({ t: 'st', p: [12, 0, 0], f: 0, s: 12, m: 'car', v: 2905, r: 'bike', ra: [0.62] }));
+  let pl = b.last('pl');
+  assert.deepEqual([pl.m, pl.v, pl.r, pl.ra], ['car', 2905, 'bike', [0.62]]);
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ t: 'st', p: [13, 0, 0], f: 0, s: 12, m: 'car', v: 2905, r: 'swing:2/1', ra: [0.4] }));
+  pl = b.last('pl');
+  assert.equal(pl.r, undefined);
+  assert.equal(pl.ra, undefined);
+});
+
 test('play equipment: what you are on rides with your position, shared state is relayed and checked', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');

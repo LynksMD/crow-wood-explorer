@@ -270,7 +270,8 @@ export class Room {
     const pl = { t: 'pl', id: p.id, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v };
     if (p.space) pl.in = p.space;
     // on play equipment (a swing seat, a pose, the skateboard) and its angles
-    const ride = mode === 'walk' ? cleanRide(msg.r) : null;
+    // (in a car, only 'bike': a wheelie on a motor bike, its angle in ra)
+    const ride = mode === 'walk' ? cleanRide(msg.r) : msg.r === 'bike' ? 'bike' : null;
     if (ride) { pl.r = ride; const ra = cleanNums(msg.ra, 3, 10); if (ra) pl.ra = ra; }
     this.broadcast(pl, p.id);
   }

@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-bikes',
+    date: '16 Dec 2026',
+    items: [
+      'Bikes! Push bikes, Sur-Rons and Talarias outside the shops and at the skate pad, delivery mopeds at the chippies and motorbikes at the pubs. F to get on (hot-wire the petrol ones), Space to hop, or hold Space and W to wheelie',
+    ],
+  },
+  {
     id: '2026-12-16-health',
     date: '16 Dec 2026',
     items: [

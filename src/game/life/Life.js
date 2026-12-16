@@ -536,9 +536,10 @@ export class Life {
     const s = myCar.state;
     for (const car of this.traffic.cars) {
       if (Math.abs(car.state.x - s.x) > 7 || Math.abs(car.state.z - s.z) > 7) continue;
-      const imp = carContact(s, myCar.type, myCar.type.label === 'van' ? 1.6 : 1, car.state, car.T, car.mass, _hit);
+      const imp = carContact(s, myCar.type, myCar.type.mass || (myCar.type.label === 'van' ? 1.6 : 1), car.state, car.T, car.mass, _hit);
       if (!imp) continue;
-      if (imp > KNOCK_MIN || car.mode !== 'drive') this.traffic.knock(car, Math.min(1, imp / 18));
+      if (myCar.bike) this.vehicles.bikeHit = imp; // (a bike doesn't shunt a car: you come off)
+      else if (imp > KNOCK_MIN || car.mode !== 'drive') this.traffic.knock(car, Math.min(1, imp / 18));
       if (imp > 2.5) {
         const k = Math.min(1, imp / 18);
         sfx.crash(k);
