@@ -11,6 +11,7 @@ import { TRAFFIC_COLOURS } from './life/traffic.js';
 import { poseRider, clearRider } from './bikes/rider.js';
 import { cadence, leanFor, tooSteep, stepWheelie, LOOP_OUT, WHEELIE_MIN } from './bikes/types.js';
 import { getSaveStore } from '../account/SaveStore.js';
+import { CAR_RESET } from '../../shared/protocol.js';
 
 /**
  * Taking and driving the parked cars and vans on the estate (roadmap Phase 5b).
@@ -688,7 +689,7 @@ export class Vehicles {
       this.hornAt = performance.now();
       if (!v.bike) sfx.horn(); else if (v.type.wheelie) sfx.bikeHorn(); else sfx.bell();
     }
-    if (input.wasPressed('KeyR')) this.backOnRoad(v);
+    if (input.wasPressed('KeyR') && !this.hold) this.resetCar(v); // (not on a race's grid: you're lined up already)
     // parked cars, loose cars and bins around me are handled here (shoved / knocked flying), not as walls
     this.gatherNear(v);
     let impact = v.drive(dt, controls);
@@ -1196,11 +1197,27 @@ export class Vehicles {
     this.combo.gap = 0;
   }
 
-  /** R: put the car back on the nearest road, pointing the way it was going. */
-  backOnRoad(v) {
+  /**
+   * R while driving. In a lobby the jump has to be one the server takes (shared/protocol.js CAR_RESET): with the car
+   * (nearly) stopped, a short way, not too often, and announced (Online.carReset), or the server would put the car
+   * straight back where it was, against the kerb it was stuck on. (A little inside the server's limits: it measures
+   * from my last update, and its clock isn't mine.)
+   */
+  resetCar(v) {
+    if (!this.online?.active) { this.backOnRoad(v); return; }
+    const s = v.state, now = performance.now();
+    if (Math.hypot(s.vx, s.vz) > CAR_RESET.maxSpeed - 1) { this.hud.toast('Stop first, then R.'); return; }
+    if (now - (this.resetAt ?? -Infinity) < CAR_RESET.every + 300) { this.hud.toast('Hang on a second before trying that again.'); return; }
+    if (!this.backOnRoad(v, CAR_RESET.reach - 1.5)) return;
+    this.resetAt = now;
+    this.online.carReset(v.slot.id, s.x, s.z, s.yaw);
+  }
+
+  /** R: put the car back on the nearest road, pointing the way it was going (no further than `reach` m). Moved it? */
+  backOnRoad(v, reach = Infinity) {
     const s = v.state, idx = this.world.roadIndex;
     const near = idx.nearest(s.x, s.z, 80, (r) => r.kind === 'minor' || r.kind === 'major' || r.kind === 'service');
-    if (!near) return;
+    if (!near) return false;
     let best = null;
     const pts = near.road.points;
     for (let i = 0; i < pts.length - 1; i++) {
@@ -1208,7 +1225,8 @@ export class Vehicles {
       const c = CollisionWorld.closest({ ax, az, bx, bz }, s.x, s.z);
       if (!best || c.d < best.c.d) best = { c, ax, az, bx, bz };
     }
-    if (!best) return;
+    if (!best) return false;
+    if (best.c.d > reach) { this.hud.toast('Too far from the road here.'); return false; }
     const len = Math.hypot(best.bx - best.ax, best.bz - best.az) || 1;
     const dx = (best.bx - best.ax) / len, dz = (best.bz - best.az) / len;
     let yaw = Math.atan2(-dx, -dz);
@@ -1217,14 +1235,16 @@ export class Vehicles {
     const col = this.world.collision;
     for (const t of [0, 3, -3, 6, -6, 10, -10, 15, -15]) {
       const x = best.c.px + dx * t, z = best.c.pz + dz * t;
+      if (Math.hypot(x - s.x, z - s.z) > reach) continue;
       if (fitsAt(col, v.type, x, z, yaw) && !this.onPlatform(x, z)) {
         Object.assign(s, { x, z, yaw, vx: 0, vz: 0, yawRate: 0, steer: 0 });
         v.ground = null;
         this.hud.toast('Back on the road.');
-        return;
+        return true;
       }
     }
     this.hud.toast('No room on the road here.');
+    return false;
   }
 
   /** Map travel while driving: the car comes too. */

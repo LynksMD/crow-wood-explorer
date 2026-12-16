@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-online-car-reset',
+    date: '16 Dec 2026',
+    items: [
+      'Online, R puts your car back on the road properly now, instead of the game pulling it back onto the kerb. Stop first, and it works once every few seconds',
+    ],
+  },
+  {
     id: '2026-12-16-guest-names',
     date: '16 Dec 2026',
     items: [

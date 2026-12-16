@@ -2,7 +2,7 @@ import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED, NAME_MAX,
   cleanText, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
-  parkClock, WEEK, WAIT_LIMITS, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS,
+  parkClock, WEEK, WAIT_LIMITS, CAR_RESET, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
@@ -37,6 +37,7 @@ const KEEPER_CHASE = KEEPER_STATES.indexOf('chase');
 const KEEPER_FIGHT = KEEPER_STATES.indexOf('fight');
 const RESET_EVERY = 3000; // ms between one player's "ball back in the cage" requests
 const SHEP_VAN_ID = 2990; // src/game/shepVan/ShepVan.js: Shep's van, placed by Shep's game, not driven there
+const STALE_MS = 1000; // after a car's reset (rs), its passengers' updates from where it was before are dropped this long (not corrected)
 const BALL_JUMP = 60; // m/s: the ball (cleanVec caps its speed here) moving further than this between updates teleported
 
 export class Room {
@@ -137,6 +138,7 @@ export class Room {
     switch (msg.t) {
       case 'st': return this.onState(p, msg);
       case 'tp': return this.onTravel(p, msg);
+      case 'rs': return this.onCarReset(p, msg);
       case 'kick': return this.onKick(p, msg);
       case 'ball': return this.onBall(p, msg);
       case 'say': return this.onSay(p, msg);
@@ -212,7 +214,7 @@ export class Room {
     const name = this.uniqueName(account ? account.username : this.guestName(), null);
     const p = {
       id: this.nextId++, token, account, name, character, conn, away: false,
-      p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
+      p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, resetAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: fairProfile(profile, null, 0, this.now()), saveAt: this.now(), dirty: false, savedAt: 0, graceTimer: null,
       joinedAt: this.now(), seen: {}, wins: 0, // what the server saw them earn here (server/fairplay.js witnessed)
     };
@@ -296,6 +298,9 @@ export class Room {
       const allowed = MODE_SPEED[mode] * dt + 1.5;
       const d = Math.hypot(pos[0] - p.p[0], pos[2] - p.p[2]);
       if (d > allowed) {
+        // sent before the car they're riding in was put back on the road (onCarReset): out of date, so dropped
+        const was = p.stale;
+        if (was && t < was.until && Math.hypot(pos[0] - was.p[0], pos[2] - was.p[2]) <= allowed) return;
         // not believable: put them back where we last saw them
         this.send(p.conn, { t: 'fix', p: p.p });
         return;
@@ -392,6 +397,46 @@ export class Room {
     p.at = t;
     p.space = null; // (the game takes them out of any shop first)
     this.broadcast({ t: 'pl', id: p.id, p: p.p, f: p.f, s: 0, m: p.m, tp: 1 }, p.id);
+  }
+
+  /**
+   * R: the driver put their car back on the nearest road (src/game/Vehicles.js backOnRoad), a jump of a few metres
+   * the speed check in onState would refuse and correct (back against the kerb it was stuck on). It's allowed on its
+   * own terms (CAR_RESET): from whoever's driving that car, with it (nearly) stopped, close to where we last saw it,
+   * not too often, and somewhere a lobby game in progress allows. The server has no map, so it can't check the spot
+   * is a road: the reach and the wait are what stop it being a teleport. Everyone else sees the car jump there once,
+   * and anyone riding in it goes with it. Refused: put back where we last saw them, like any other move.
+   */
+  onCarReset(p, msg) {
+    const pos = cleanPos(msg.p);
+    const t = this.now();
+    if (!pos || !p.p) return;
+    const i = msg.v;
+    const ok = p.m === 'car' && Number.isInteger(i) && p.v === i && !p.seat && !p.space
+      && p.s <= CAR_RESET.maxSpeed
+      && t - p.resetAt >= CAR_RESET.every
+      && Math.hypot(pos[0] - p.p[0], pos[2] - p.p[2]) <= CAR_RESET.reach
+      && this.games.allows(p, pos, 'car');
+    if (!ok) {
+      this.send(p.conn, { t: 'fix', p: p.p });
+      return;
+    }
+    p.resetAt = t;
+    p.p = pos;
+    p.f = Number.isFinite(+msg.f) ? Math.round(+msg.f * 1000) / 1000 : p.f;
+    p.s = 0;
+    p.at = t;
+    // tp: drawn there straight away, not sliding over from the kerb
+    this.broadcast({ t: 'pl', id: p.id, p: pos, f: p.f, s: 0, m: 'car', v: i, tp: 1 }, p.id);
+    for (const o of this.players.values()) {
+      if (o === p || o.away || o.m !== 'car' || o.v !== i || !o.seat) continue;
+      // their own game moves them with the car when it hears; what it sent before then is stale (onState drops it)
+      o.stale = { p: o.p, until: t + STALE_MS };
+      o.p = pos;
+      o.s = 0;
+      o.at = t;
+      this.broadcast({ t: 'pl', id: o.id, p: pos, f: o.f, s: 0, m: 'car', v: i, ps: o.seat, tp: 1 }, o.id);
+    }
   }
 
   /**

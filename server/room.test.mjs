@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { GRACE_MS, MAX_PLAYERS, makeRoomCode, normaliseCode, parkClock, ROOM_CODE, WEEK } from '../shared/protocol.js';
+import { GRACE_MS, MAX_PLAYERS, makeRoomCode, normaliseCode, parkClock, ROOM_CODE, WEEK, CAR_RESET } from '../shared/protocol.js';
 
 /** Fake clock + timers so the 30 s grace period runs instantly. */
 function harness() {
@@ -719,4 +719,117 @@ test('names: one account in two browsers at once can\'t share a name (uniqueName
   const a = await join('x', { accountId: 'u1' });
   const b = await join('y', { accountId: 'u1' });
   assert.deepEqual([a.last('welcome').name, b.last('welcome').name], ['Paddy', 'Paddy (2)']);
+});
+
+test('car reset (R): a short announced jump onto the road is taken, and the others see it once', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const send = (c, m) => room.message(c, JSON.stringify(m));
+  const aid = a.last('welcome').id;
+  // Ann's car is stuck against the kerb, her game sending 15 times a second
+  await send(a, { t: 'st', p: [10, 0, 10], f: 0, s: 1, m: 'car', v: 7 });
+  clock.advance(66);
+  await send(a, { t: 'st', p: [10.05, 0, 10], f: 0, s: 1, m: 'car', v: 7 });
+  clock.advance(66);
+  // without saying so, R's 8 m onto the road is more than the speed check believes: corrected, back to the kerb
+  a.inbox.length = 0;
+  await send(a, { t: 'st', p: [18, 0, 10], f: 1.5, s: 0, m: 'car', v: 7 });
+  assert.deepEqual(a.last('fix').p, [10.05, 0, 10]);
+  // said (rs): taken, and Ben sees her car jump there (tp: not sliding over)
+  a.inbox.length = 0;
+  await send(a, { t: 'rs', v: 7, p: [18, 0, 10], f: 1.5 });
+  assert.equal(a.last('fix'), undefined);
+  assert.deepEqual(room.players.get(aid).p, [18, 0, 10]);
+  assert.deepEqual(b.last('pl'), { t: 'pl', id: aid, p: [18, 0, 10], f: 1.5, s: 0, m: 'car', v: 7, tp: 1 });
+  // and she drives on from there without a correction
+  clock.advance(66);
+  await send(a, { t: 'st', p: [18.2, 0, 10], f: 1.5, s: 3, m: 'car', v: 7 });
+  assert.equal(a.last('fix'), undefined);
+  assert.deepEqual(b.last('pl').p, [18.2, 0, 10]);
+});
+
+test('abuse: a car reset can\'t go far, can\'t be done moving or over and over, and only by the driver', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const send = (c, m) => room.message(c, JSON.stringify(m));
+  const aid = a.last('welcome').id;
+  const at = () => room.players.get(aid).p;
+  const refused = async (msg, why) => {
+    a.inbox.length = 0;
+    const before = at();
+    await send(a, msg);
+    assert.deepEqual(a.last('fix')?.p, before, why);
+    assert.deepEqual(at(), before, why);
+  };
+  await send(a, { t: 'st', p: [0, 0, 0], f: 0, s: 0, m: 'car', v: 7 });
+  clock.advance(100);
+  // too far: a teleport, not a reset
+  await refused({ t: 'rs', v: 7, p: [CAR_RESET.reach + 5, 0, 0], f: 0 }, 'too far');
+  await refused({ t: 'rs', v: 7, p: [300, 0, 300], f: 0 }, 'across the map');
+  // moving: not while it's going (her last update said 15 m/s)
+  await send(a, { t: 'st', p: [1, 0, 0], f: 0, s: 15, m: 'car', v: 7 });
+  clock.advance(66);
+  await refused({ t: 'rs', v: 7, p: [9, 0, 0], f: 0 }, 'moving');
+  await send(a, { t: 'st', p: [1.1, 0, 0], f: 0, s: 0.5, m: 'car', v: 7 });
+  clock.advance(66);
+  // not a car she's driving (or not in a car at all)
+  await refused({ t: 'rs', v: 8, p: [9, 0, 0], f: 0 }, 'another car');
+  // stopped, close by: taken
+  await send(a, { t: 'rs', v: 7, p: [9, 0, 0], f: 0 });
+  assert.deepEqual(at(), [9, 0, 0]);
+  // again too soon: refused, again after the wait: taken
+  clock.advance(CAR_RESET.every - 500);
+  await refused({ t: 'rs', v: 7, p: [15, 0, 0], f: 0 }, 'too often');
+  clock.advance(500);
+  await send(a, { t: 'rs', v: 7, p: [15, 0, 0], f: 0 });
+  assert.deepEqual(at(), [15, 0, 0]);
+  // on foot: no reset
+  clock.advance(CAR_RESET.every);
+  await send(a, { t: 'st', p: [15, 0, 1], f: 0, s: 0 });
+  clock.advance(66);
+  await refused({ t: 'rs', v: 7, p: [20, 0, 1], f: 0 }, 'on foot');
+  // a passenger can't reset the car they're riding in
+  await send(a, { t: 'st', p: [15, 0, 1], f: 0, s: 0, m: 'car', v: 7 });
+  await send(b, { t: 'st', p: [15, 0, 1], f: 0, s: 0, m: 'car', v: 7, ps: 1 });
+  clock.advance(CAR_RESET.every);
+  b.inbox.length = 0;
+  await send(b, { t: 'rs', v: 7, p: [20, 0, 1], f: 0 });
+  const bid = [...room.players.values()].find((p) => p.conn === b).id;
+  assert.deepEqual(b.last('fix')?.p, [15, 0, 1], 'passenger');
+  assert.deepEqual(room.players.get(bid).p, [15, 0, 1]);
+  assert.deepEqual(at(), [15, 0, 1]);
+});
+
+test('car reset: passengers go with the car, and what they sent from the kerb isn\'t corrected', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cal');
+  const send = (x, m) => room.message(x, JSON.stringify(m));
+  const bid = [...room.players.values()].find((p) => p.conn === b).id;
+  await send(a, { t: 'st', p: [0, 0, 0], f: 0, s: 0, m: 'car', v: 7 });
+  await send(b, { t: 'st', p: [0, 0, 0], f: 0, s: 0, m: 'car', v: 7, ps: 1 });
+  clock.advance(66);
+  await send(a, { t: 'rs', v: 7, p: [10, 0, 0], f: 0 });
+  // Ben's moved with it on the server, and Cal sees him there at once
+  assert.deepEqual(room.players.get(bid).p, [10, 0, 0]);
+  assert.deepEqual(c.inbox.filter((m) => m.t === 'pl' && m.id === bid).at(-1), { t: 'pl', id: bid, p: [10, 0, 0], f: 0, s: 0, m: 'car', v: 7, ps: 1, tp: 1 });
+  // Ben's game sent one more from the kerb before it heard: dropped, not corrected
+  b.inbox.length = 0;
+  clock.advance(30);
+  await send(b, { t: 'st', p: [0.05, 0, 0], f: 0, s: 0, m: 'car', v: 7, ps: 1 });
+  assert.equal(b.last('fix'), undefined);
+  assert.deepEqual(room.players.get(bid).p, [10, 0, 0]);
+  // then from the road: taken
+  clock.advance(66);
+  await send(b, { t: 'st', p: [10, 0, 0], f: 0, s: 0, m: 'car', v: 7, ps: 1 });
+  assert.equal(b.last('fix'), undefined);
+  // (a moment later, an update from the kerb is just wrong again: corrected)
+  clock.advance(1100);
+  await send(b, { t: 'st', p: [10, 0, 0], f: 0, s: 0, m: 'car', v: 7, ps: 1 });
+  clock.advance(30);
+  await send(b, { t: 'st', p: [0, 0, 0], f: 0, s: 0, m: 'car', v: 7, ps: 1 });
+  assert.deepEqual(b.last('fix')?.p, [10, 0, 0]);
 });

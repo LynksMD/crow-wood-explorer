@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { GAME, parkClock } from '../shared/protocol.js';
+import { GAME, parkClock, CAR_RESET } from '../shared/protocol.js';
 import { pointInPoly, nearPoly } from '../shared/arena.js';
 
 function harness() {
@@ -647,4 +647,31 @@ test('a showdown on a laggy link or a busy server: an honest win still counts, c
   clock.advance(30000);
   await sd(a, { a: 'end', won: true });
   assert.equal(b.last('sd').won, false, 'host: fifteen kicks with the start');
+});
+
+test('car reset (R) during a lobby game: allowed (it isn\'t map travel), but only where the game allows', async () => {
+  const { clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const route = [{ p: [0, 0], n: 'Start' }, { p: [100, 0], n: 'Church' }, { p: [100, 100], n: 'Finish' }];
+  await a.g({ a: 'start', k: 'race', setup: { route } });
+  await a.say({ t: 'st', p: [0, 0, 0], f: 0, s: 0, m: 'car', v: 1 });
+  clock.advance(CAR_RESET.every);
+  // on the grid: a reset that leaves it is refused (no head start)
+  await a.say({ t: 'st', p: [GAME.raceGridR - 2, 0, 0], f: 0, s: 0, m: 'car', v: 1 });
+  clock.advance(CAR_RESET.every);
+  a.inbox.length = 0;
+  await a.say({ t: 'rs', v: 1, p: [GAME.raceGridR + 8, 0, 0], f: 0 });
+  assert.deepEqual(a.last('fix')?.p, [GAME.raceGridR - 2, 0, 0]);
+  // racing: map travel's blocked, but R still works
+  clock.advance(GAME.raceGridMs);
+  await a.say({ t: 'st', p: [40, 0, 2], f: 0, s: 0, m: 'car', v: 1 });
+  clock.advance(100);
+  a.inbox.length = 0;
+  await a.say({ t: 'tp', p: [45, 0, 0] });
+  assert.deepEqual(a.last('fix')?.p, [40, 0, 2], 'map travel in a race');
+  a.inbox.length = 0;
+  await a.say({ t: 'rs', v: 1, p: [45, 0, 0], f: 0 });
+  assert.equal(a.last('fix'), undefined);
+  assert.deepEqual(b.last('pl').p, [45, 0, 0]);
 });
