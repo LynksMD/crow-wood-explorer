@@ -228,6 +228,10 @@ It pays 20p a paper as each one lands, plus 90p if you finish before the bonus c
 
 Raj has this one as well. Four parked cars near the shop, and the catch is the elbow grease: you're **on foot**, and all four sides want doing, front and back too. Stand by the side with the orange light and press `V` (or **Scrub**); you can't move while you scrub. 60p a car, plus 80p if you finish before the bonus clock runs out: £3.20 at most. Drive one off and there's no pay for it. The numbers are in `src/game/jobs/carWashRules.js`.
 
+### Leaflets for the chippy
+
+Ask Bev at a chippy's counter. It's twelve menus for twelve front doors near by, and the catch is that it's **on foot**: walk right up to the door with the orange light and press `V` (or **Post**). 20p each, plus 60p if you finish before the bonus clock runs out: £3.00 at most. The numbers are in `src/game/jobs/leafletRules.js`.
+
 ### Adding more
 
 The paper round's numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
