@@ -293,7 +293,13 @@ async function main() {
   night.lobbyGames = lobbyGames; // (the keeper leaves anyone in a lobby game alone till it's over)
   document.getElementById('btn-night')?.addEventListener('click', (e) => { e.currentTarget.blur(); night.wait(); });
   // 20p John wanders the park in every mode, asking for change; online, everyone has their own
-  john = new John({ world, scene, player, follow, camera, pcsos });
+  // say no to him and it's the knife; too slow to fight him off and you come round at the start
+  const respawn = () => {
+    player.teleport(spawn.x, spawn.z, headingToYaw(config.spawn?.heading || 0));
+    follow.reset(player);
+    online.travelled?.(); // (a lobby's server puts you back if you just appear somewhere)
+  };
+  john = new John({ world, scene, player, follow, camera, pcsos, hud, respawn });
   await john.load();
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
@@ -441,7 +447,8 @@ async function main() {
   renderer.setAnimationLoop(() => {
     timer.update();
     const realDt = timer.getDelta();
-    const dt = Math.min(realDt, 0.05);
+    const raw = Math.min(realDt, 0.05);
+    const dt = raw * john.timeScale; // (slow motion while 20p John's knife is out)
     perf.update(realDt);
     if (!menu.isOpen) john.grabKeys(input); // in his cutscene, 1/2/3 answer him and nothing else does
 
@@ -504,7 +511,7 @@ async function main() {
       ? pavilion.update(dt, { input, fPressed, spacePressed: input.wasPressed('Space'), enabled: climbOk, busy: play.riding || !!interiors.inside })
       : '';
     if (!driving && !vehicles.active) {
-      player.update(dt, input, follow.yaw, camera);
+      player.update(raw * john.youScale, input, follow.yaw, camera);
       hud.setStamina(player.stamina, player.winded);
       if (player.peckish && !wasPeckish) hud.toast(`${player.character?.def?.name || 'You'}'s peckish. Grab something from the shop or the chippy.`, 4000);
       wasPeckish = player.peckish;
@@ -517,8 +524,10 @@ async function main() {
         && !lobbyGames.playing && !onboarding.intro && !story.busy && !pavilion.busy && !pcsos.wanted && !pcsos.held
         && !night.chasingMe() && !(night.active && night.inBush),
       paused: menu.isOpen,
+      real: raw,
     });
     follow.update(dt, player, input);
+    john.updateCamera(raw); // (his knife scene places the camera itself)
     // after the cars and the player have moved (it shunts traffic you ram); inside a shop the
     // street centres on its door
     vehicles.here = interiors.focus(player.position);
@@ -546,7 +555,7 @@ async function main() {
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
     // X kick, V punch: on foot, off the equipment, outside a match (and not mid-intro or mid-climb)
-    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
+    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
     brawl.update(dt, {
       kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV'), allowed: strikeOk,
       hittable: strikeOk && !lobbyGames.playing, // (another player's hit knocks you back, but not in a lobby game)
@@ -650,7 +659,7 @@ async function main() {
       hud.updateWhere(interiors.describe() || world.describe(here.x, here.z));
     }
     minimap.update(here.x, here.z, player.facing, follow.yaw);
-    online.update(dt, camera);
+    online.update(raw, camera); // (not slowed down: the lobby keeps real time)
     if (!menu.isOpen) pcsos.update(dt, { enabled: STORY_ON && !online.active, hidden: !!interiors.inside }); // witnesses and the PCSOs
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
