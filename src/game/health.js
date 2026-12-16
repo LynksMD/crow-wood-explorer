@@ -10,7 +10,7 @@
  *  - a flying wheelie bin (Vehicles.binHits)
  *  - a long drop on foot (src/player/Player.js; not being flung off the swings: that's a game)
  *
- * What heals: food or a drink from a counter (Player.eat), and resting: a while after the last
+ * What heals: food (Player.eat; how much is in interiors/stock.js), and resting: a while after the last
  * hit it comes back on its own.
  *
  * At 0 you're knocked out: the screen goes dark and you come round at the start, healed
@@ -38,7 +38,7 @@ export const HEALTH = {
   // getting better
   REGEN_DELAY: 8, // s after the last hit before it starts coming back
   REGEN_RATE: 3, // a second, after that (empty to full in about half a minute)
-  FOOD: 35, // food or a drink from a counter
+  FOOD: 35, // Player.eat() with no amount (the shops give each item its own: interiors/stock.js)
   LOW: 30, // at or below this the screen edge stays red and the bar pulses
   // a car or a bin hitting you over several frames is one hit: the same source can't hurt you
   // again for this long (s). Punches and kicks are each their own hit

@@ -226,6 +226,20 @@ body.touch .on-keys { display: none; }
 #money { top: 14px; right: 206px; padding: 5px 11px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd24a; }
 body.in-match #money { display: none; }
 
+/* In a shop: what's on the shelf in front of you (src/game/interiors/ShopMenu.js) */
+#shop-menu { left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 23; width: min(400px, calc(100vw - 28px)); max-height: 88vh; overflow-y: auto; padding: 14px 16px; background: rgba(20, 26, 22, 0.95); }
+#shop-menu[hidden] { display: none; }
+.shop-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.shop-cash { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd24a; }
+.shop-items { display: grid; gap: 5px; }
+.shop-items button { display: flex; align-items: center; gap: 9px; padding: 8px 11px; font-size: 14px; text-align: left; }
+.shop-items span { flex: 1; }
+.shop-items small { color: #8fd8ff; font-weight: 600; }
+.shop-items b { font-variant-numeric: tabular-nums; }
+.shop-items .dear { opacity: 0.45; }
+.shop-said { min-height: 2.6em; margin: 9px 2px 7px; font-size: 14px; line-height: 1.3; }
+.shop-close { width: 100%; padding: 8px; font-size: 14px; }
+
 /* Position */
 #position { right: 14px; bottom: 30px; text-align: right; }
 #coords { font-variant-numeric: tabular-nums; font-size: 13px; margin-bottom: 6px; }
@@ -516,10 +530,11 @@ body.touch #touch-actions { display: flex; }
 }
 
 /* Stamina (in the character panel): shows only when it isn't full */
-#stamina { display: inline-block; width: 64px; height: 6px; margin: 0 8px 1px 6px; vertical-align: middle; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; opacity: 0; transition: opacity 0.4s; }
+#stamina { position: relative; display: inline-block; width: 64px; height: 6px; margin: 0 8px 1px 6px; vertical-align: middle; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; opacity: 0; transition: opacity 0.4s; }
 #stamina.show { opacity: 1; }
 #stamina i { display: block; height: 100%; width: 100%; background: var(--accent); }
 #stamina.winded i { background: #f0a24a; }
+#stamina #stamina-extra { position: absolute; left: 0; top: 0; width: 0; background: #4fc3ff; }
 
 /* Health (src/game/health.js): always there, by your name; red and pulsing when it's low */
 #health { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 1px 6px; color: #ff6b6b; font-size: 12px; line-height: 1; }

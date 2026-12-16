@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-shop',
+    date: '16 Dec 2026',
+    items: [
+      'The corner shops are stocked: walk up to a shelf, a fridge or the counter and press F. Food puts your health back (the bigger the meal, the better) and drinks give you extra stamina',
+    ],
+  },
+  {
     id: '2026-12-16-bikes',
     date: '16 Dec 2026',
     items: [

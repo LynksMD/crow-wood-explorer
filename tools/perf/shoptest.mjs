@@ -50,9 +50,13 @@ for (const kind of ['shop', 'takeaway', 'pub']) {
   }, e.id);
   await frames(8);
   await shot(`${kind}-outside`);
-  await hold(['KeyW'], 450);
+  // (until the prompt's there: a fixed time isn't far enough on a slow machine)
+  let p = '';
+  await page.keyboard.down('KeyW');
+  for (let i = 0; i < 80 && !/^F go into /.test(p); i++) { await sleep(50); p = await prompt(); }
+  await page.keyboard.up('KeyW');
   await frames(4);
-  let p = await prompt();
+  p = await prompt();
   check(`${kind}: prompt at the door`, /^F go into /.test(p), JSON.stringify(p));
   await tap('KeyF');
   await sleep(200);
@@ -76,12 +80,68 @@ for (const kind of ['shop', 'takeaway', 'pub']) {
   p = await prompt();
   check(`${kind}: counter prompt`, /^F buy /.test(p), JSON.stringify(p));
   const cash = () => ev(() => ({ b: window.game.money.balance, shown: document.getElementById('money').textContent, saved: JSON.parse(localStorage.getItem('explorer.profile') || '{}').progress?.moneySpent || 0 }));
-  const c0 = await cash();
-  await tap('KeyF');
-  await frames(6);
-  const c1 = await cash(), priced = /\((?:£(\d+\.\d\d)|(\d+)p)\)/.exec(p) || [];
-  const price = priced[1] ? Math.round(priced[1] * 100) : +priced[2];
-  check(`${kind}: charged the price in the prompt, shown and saved`, c0.b - c1.b === price && c1.saved - c0.saved === price && c1.shown !== c0.shown, `${c0.shown} → ${c1.shown}`);
+  const buyFirst = async (what) => {
+    const c0 = await cash();
+    await tap('KeyF');
+    await frames(6);
+    const m = await ev(() => ({ open: !document.getElementById('shop-menu').hidden, n: document.querySelectorAll('.shop-items button').length, price: document.querySelector('.shop-items b')?.textContent || '', frozen: window.game.player.frozen }));
+    await shot(`${kind}-${what}`);
+    await tap('Digit1');
+    await frames(6);
+    const c1 = await cash(), price = m.price.startsWith('£') ? Math.round(m.price.slice(1) * 100) : parseInt(m.price, 10);
+    check(`${kind}, ${what}: menu opens, you stand still`, m.open && m.n > 0 && m.frozen, `${m.n} things`);
+    const refused = await ev(() => /uniform/.test(document.querySelector('.shop-said').textContent));
+    check(`${kind}, ${what}: charged the price shown, and saved`, !refused && c0.b - c1.b === price && c1.saved - c0.saved === price && c1.shown !== c0.shown, `${m.price}: ${c0.shown} → ${c1.shown}`);
+    await tap('KeyF');
+    await frames(4);
+    check(`${kind}, ${what}: F shuts it`, await ev(() => document.getElementById('shop-menu').hidden && !window.game.player.frozen));
+  };
+  await buyFirst('counter');
+  if (kind === 'shop') {
+    await ev(() => window.game.money.earn(2000));
+    const shelves = await ev(() => window.game.interiors.current.room.shelves);
+    check('shop: eight shelves and fridges', shelves.length === 8, shelves.map((s) => s.id).join(', '));
+    for (const s of shelves) {
+      // stand in front of the middle of it, facing it (the fridges from the end of an aisle)
+      await ev((s) => {
+        const g = window.game, t = { drinks: 0.16, energy: 0.8 }[s.id] ?? 0.5;
+        g.player.teleport(s.ax + (s.bx - s.ax) * t + s.nx * 0.5, s.az + (s.bz - s.az) * t + s.nz * 0.5, Math.atan2(s.nx, s.nz));
+        g.follow.reset(g.player);
+      }, s);
+      await frames(6);
+      const at = await prompt();
+      check(`shop, ${s.id}: prompt`, /^F buy /.test(at), JSON.stringify(at));
+      await buyFirst(s.id);
+    }
+    check('shop: the drinks gave extra stamina', await ev(() => window.game.player.extraStamina > 0.4 && document.getElementById('stamina').classList.contains('show')));
+    // what things do: hurt, then a bite; the counter's 18+ things change nothing
+    const buyOne = async (id, i) => {
+      const before = await ev((id, i) => {
+        const g = window.game, p = g.player;
+        g.money.earn(3000);
+        if (p.health.hp > 40) p.health.damage(p.health.hp - 40, 'test');
+        p.health.since = 0; // (not resting yet)
+        g.interiors.browse(id);
+        return { hp: p.health.hp, extra: p.extraStamina, want: g.interiors.menu.items[i], label: document.querySelectorAll('.shop-items button')[i].textContent };
+      }, id, i);
+      await tap(`Digit${i + 1}`);
+      await frames(3);
+      const after = await ev(() => { const p = window.game.player; return { hp: p.health.hp, extra: p.extraStamina, bar: document.querySelector('#health s').style.width, said: document.querySelector('.shop-said').textContent }; });
+      await shot(`shop-effect-${id}`);
+      await tap('KeyF');
+      await frames(3);
+      return { before, after };
+    };
+    const pasty = await buyOne('bakery', 1);
+    check('shop: food puts its health back, on the bar too', pasty.after.hp - pasty.before.hp === pasty.before.want.health && pasty.after.extra === pasty.before.extra && parseInt(pasty.after.bar, 10) === pasty.after.hp, `${pasty.before.label}: ${pasty.before.hp} → ${pasty.after.hp}, "${pasty.after.said}"`);
+    await ev(() => { window.game.player.extraStamina = 0; });
+    const can = await buyOne('energy', 0);
+    check('shop: an energy drink gives stamina, not health', can.after.hp === can.before.hp && Math.abs(can.after.extra - can.before.want.stamina) < 1e-6, `${can.before.label}, "${can.after.said}"`);
+    for (const i of [0, 4, 6, 7]) {
+      const r = await buyOne('counter', i);
+      check('shop: 18+ things do nothing yet', r.before.want?.over18 && r.after.hp === r.before.hp && r.after.extra === r.before.extra && !/uniform/.test(r.after.said), r.before.label);
+    }
+  }
   const said = await ev(() => document.querySelector('#speech, .speech, #say')?.textContent || document.body.innerText.slice(0, 0));
   await shot(`${kind}-counter`);
   // camera never ends up outside the room

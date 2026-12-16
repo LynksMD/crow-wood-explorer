@@ -510,6 +510,7 @@ async function main() {
     const dt = raw * john.timeScale; // (slow motion while 20p John's knife is out)
     perf.update(realDt);
     if (!menu.isOpen) john.grabKeys(input); // in his cutscene, 1/2/3 answer him and nothing else does
+    if (!menu.isOpen) interiors.menu?.grabKeys(input); // looking at a shelf: 1–9 buy, F shuts it, nothing else hears them
 
     if (input.wasPressed('KeyM')) minimap.toggle();
     if (input.wasPressed('KeyH')) hud.toggleHelp();
@@ -573,7 +574,7 @@ async function main() {
       : '';
     if (!driving && !vehicles.active) {
       player.update(raw * john.youScale, input, follow.yaw, camera);
-      hud.setStamina(player.stamina, player.winded);
+      hud.setStamina(player.stamina, player.winded, player.extraStamina);
       if (player.peckish && !wasPeckish) hud.toast(`${player.character?.def?.name || 'You'}'s peckish. Grab something from the shop or the chippy.`, 4000);
       wasPeckish = player.peckish;
       vehicles.shoveBins(player.position); // you push a wheelie bin along; it doesn't stop you dead

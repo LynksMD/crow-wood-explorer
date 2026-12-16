@@ -150,14 +150,19 @@ export class Hud {
     this.$('char-name').textContent = name;
   }
 
-  /** Stamina bar beside the name: 0–1, winded = ran out (orange until it's back to 30%). Hidden when full. */
-  setStamina(v, winded) {
-    const q = Math.round(v * 100);
-    if (q === this.lastStamina && winded === this.lastWinded) return;
+  /**
+   * Stamina bar beside the name: 0–1, winded = ran out (orange until it's back to 30%), extra = 0–1
+   * on top from a drink (blue, over the bar). Hidden when full with nothing extra.
+   */
+  setStamina(v, winded, extra = 0) {
+    const q = Math.round(v * 100), x = Math.ceil(extra * 100);
+    if (q === this.lastStamina && winded === this.lastWinded && x === this.lastExtra) return;
+    this.lastExtra = x;
+    this.$('stamina-extra').style.width = `${x}%`;
     this.lastStamina = q;
     this.lastWinded = winded;
     this.$('stamina-fill').style.width = `${q}%`;
-    this.$('stamina').classList.toggle('show', q < 100);
+    this.$('stamina').classList.toggle('show', q < 100 || x > 0);
     this.$('stamina').classList.toggle('winded', winded);
   }
 
