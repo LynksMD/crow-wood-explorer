@@ -180,11 +180,12 @@ The spec's `notes` field is committed, so keep it to a description of what the m
     "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0, "fringe": null },
         // style: short | curly | long | buzz | bald | ponytail | bun | quiff | crop | mop
         // crop: a short textured top with a fringe of locks, faded back and sides
-        // mop: a shaggy wavy mop, a heavy fringe of locks down to the brows, over the tops of the ears (Patrick)
+        // mop: a short messy cut, close sides with the ears showing, a fringe of flat locks lying forwards to just above the brows (Patrick)
         // volume 0–2: how much it stands up (curly, short, quiff)
         // fringe: "swept" (short, quiff): a heavy fringe swept from a right parting to the left brow; under a cap it hangs out below the front
-    "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...", "weight": 1.0 }
+    "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...", "weight": 1.0, "width": 1.0 }
                                //    weight 0.3–1.5: how thick the moustache line is (0.5 = thin and wispy)
+                               //    width 0.8–1.6: how far it reaches (1.3 = broad, out past the mouth corners)
     "glasses": { "color": "#2c2c31", "shape": "square" },   // or null; shape: square | round
     "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false, "patch": null, "embroidery": null }
                                //    patch: cap only, a coloured logo patch on the front of the crown (e.g. "#c8262c")
@@ -204,6 +205,9 @@ The spec's `notes` field is committed, so keep it to a description of what the m
       "hood": null,            // puffer: the hood bunched behind the neck; jacket: hood down, this colour lining the collar
       "tie": "#7e1f2e",        // or null (shirt and blazer)
       "badge": "#8a2432",      // or null: a crest on the left chest (blazer, jacket, hoodie)
+      "spaceDye": null,        // tshirt only: a space-dye marl, broken horizontal streaks in these colours over the shirt colour
+                               //   (e.g. ["#161618", "#77777a", "#b4b4b6"])
+      "tab": null,             // tshirt only: a small woven tab on the left chest (e.g. "#e8742a")
       "legs": "trousers",      // trousers | shorts
       "trousers": "#2d2f33",   // trousers or shorts colour
       "legStripe": null,       // shorts only: a reflective strip up the outside seam (e.g. "#d9dadc")
@@ -218,7 +222,7 @@ The spec's `notes` field is committed, so keep it to a description of what the m
 }
 ```
 
-The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, heavy lids, a neat moustache, a plain grey tee) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
+The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, a broad moustache with `width`, a grin, a `spaceDye` tee with an orange `tab`, navy layered runners) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
 
 ### Turning photos into a spec
 

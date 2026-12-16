@@ -206,26 +206,26 @@
       "height": 1.8,
       "color": "#d4a017",
       "look": {
-        "skin": "#efcdb9",
-        "eyes": "#6f8288",
-        "brows": "#3e2b1f",
+        "skin": "#efc9b2",
+        "eyes": "#7a8676",
+        "brows": "#3a281c",
         "hair": {
-          "style": "curly",
-          "color": "#5a3f2a",
+          "style": "short",
+          "color": "#3f2b1e",
           "volume": 1.0
         },
         "beard": {
           "style": "moustache",
-          "color": "#4a3324"
+          "color": "#5e4636"
         },
         "glasses": null,
         "hat": null,
         "outfit": {
           "top": "tshirt",
-          "shirt": "#8f8f8d",
-          "trousers": "#20242e",
+          "shirt": "#4c4c4f",
+          "trousers": "#1d2740",
           "footwear": "trainers",
-          "shoes": "#f1f0ec"
+          "shoes": "#2b3654"
         }
       }
     }

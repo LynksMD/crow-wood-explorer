@@ -51,14 +51,15 @@ on a bad spec or a failed build.
     },
     "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff | crop | mop
                                          (crop: short textured top, faded back and sides;
-                                          mop: a shaggy wavy mop, a heavy fringe of locks down to the brows,
-                                          over the tops of the ears; volume = how big and loose)
+                                          mop: a short messy cut, short sides with the ears showing, a textured
+                                          top of wavy locks pushed forwards onto the upper forehead)
                "color": "#5e3d27",
                "volume": 1.0,            0-2, how much the hair stands up (curly/quiff/short)
                "fringe": null },         "swept": a heavy fringe swept from a right parting across the
                                          forehead to the left brow (short/quiff; shows under a cap too)
     "beard": null | { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...",
-                      "weight": 1.0 },   0.3-1.5, thickness of the moustache line (0.4 = a wispy teenage one)
+                      "weight": 1.0,     0.3-1.5, thickness of the moustache line (0.4 = a wispy teenage one)
+                      "width": 1.0 },    0.8-1.6, how far the moustache reaches (1.4 = out past the mouth corners)
     "glasses": null | { "color": "#2c2c31", "shape": "square" | "round" },
     "hat":   null | { "style": "cap" | "beanie", "color": "#...", "pompom": false,
                       "patch": null | "#c8262c",     cap only: a coloured patch on the front of the crown
@@ -73,6 +74,9 @@ on a bad spec or a failed build.
       "trim":     null | "#c8262c",      jacket only: coloured piping down both sides of the zip
       "zip":      null | "#d8262e",      jacket only: a coloured zip (wide tape and a pull); default plain metal
       "openNeck": false,                 jacket only: unzipped a little, the shirt showing in a V at the throat
+      "spaceDye": null,                  tshirt only: a space-dye marl, a list of streak colours (e.g. ["#1a1a1c", "#e6e6e4"])
+                                         broken horizontal streaks all round the body and sleeves over the shirt colour
+      "tab": null,                       tshirt only: a small woven tab on the left chest (e.g. "#e8742a")
       "livery":   null | {               jacket only: team-kit graphics on the front and right sleeve
                     "panel": "#1b1e2c",    a broad diagonal band from the right shoulder to the left hip
                     "stripes": "#d8262e",  a column of speed stripes down the right front, fading towards the chest
@@ -484,6 +488,9 @@ def load_spec(cid):
                 w = v.get('weight') if key == 'beard' else None
                 if w is not None and (not isinstance(w, (int, float)) or not 0.3 <= w <= 1.5):
                     errs.append(f'look.beard.weight must be between 0.3 and 1.5, got {w!r}')
+                bwid = v.get('width') if key == 'beard' else None
+                if bwid is not None and (not isinstance(bwid, (int, float)) or not 0.8 <= bwid <= 1.6):
+                    errs.append(f'look.beard.width must be between 0.8 and 1.6, got {bwid!r}')
     g = look.get('glasses')
     if g is not None:
         if not isinstance(g, dict):
@@ -503,6 +510,11 @@ def load_spec(cid):
     choice(o, 'fit', ('regular', 'baggy'), 'look.outfit')
     if not isinstance(o.get('openNeck', False), bool):
         errs.append('look.outfit.openNeck must be true or false')
+    sd = o.get('spaceDye')
+    if sd is not None and (not isinstance(sd, list) or not 1 <= len(sd) <= 6
+                           or not all(isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c) for c in sd)):
+        errs.append('look.outfit.spaceDye must be null or a list of 1-6 "#rrggbb" colours')
+    colour(o, 'tab', 'look.outfit')
     lv = o.get('livery')
     if lv is not None:
         if not isinstance(lv, dict):
@@ -723,6 +735,24 @@ def build_mesh(spec, B):
             lettering(cx + 0.012, 1.236, 0.026, 0.011, L, 0.0052, 2, 6)
             lettering(cx, 1.216, 0.054, 0.0095, L, 0.0052, 6, 7)
 
+    if top == 'tshirt' and o.get('spaceDye'):
+        # space-dye marl: broken horizontal streaks of the dye colours all the way round the body
+        SD = rng(57)
+        dyes = o['spaceDye']
+        for k in range(190):
+            y = lerp(hem + 0.012, 1.385, SD())
+            hgt = 0.003 + 0.007 * SD()
+            a0 = SD() * 2 * math.pi
+            span = 0.25 + 0.9 * SD()
+
+            def streak(u, v, y=y, hgt=hgt, a0=a0, span=span):
+                yy = y + (v - 0.5) * hgt * (1 - 0.6 * abs(u - 0.5) * 2)  # tapered ends
+                _, rx, rz, cz = B.prof(yy)
+                a = a0 + u * span
+                return Vector((math.cos(a) * (rx + 0.0035), yy, cz + math.sin(a) * (rz + 0.0035)))
+            m.grid(streak, 3, 1, dyes[int(SD() * len(dyes))], tw, lambda c: Vector((0, c.y, B.prof(c.y)[3])))
+    if top == 'tshirt' and o.get('tab'):  # a small woven tab on the left chest
+        decal(lambda u, v: (lerp(-0.125, -0.085, u) * B.wx, lerp(1.255, 1.268, v)), 2, 1, o['tab'], 0.0055)
     if top == 'tshirt':
         ring_at(1.405, -0.008, 0.012, shade(shirt, 0.85))                                   # crew neck
         ring_at(hem, 0.004, 0.008, shade(shirt, 0.9))
@@ -859,6 +889,20 @@ def build_mesh(spec, B):
         prof = dome + [(y, rad(y), rad(y), 0.0) for y in reversed(ys)]
         m.lathe_y(prof, lambda c: outer if c.y > sleeve_end else skin, aw, seg=10,
                   caps=((x, 1.315 + r, 0), (x, 0.79, 0)), x0=x)
+        if top == 'tshirt' and o.get('spaceDye'):
+            SD = rng(71 if side == 'L' else 73)
+            for k in range(34):
+                y = lerp(sleeve_end + 0.012, 1.33, SD())
+                hgt = 0.003 + 0.006 * SD()
+                a0 = SD() * 2 * math.pi
+                span = 0.6 + 1.6 * SD()
+
+                def streak(u, v, y=y, hgt=hgt, a0=a0, span=span, x=x, r=r):
+                    yy = y + (v - 0.5) * hgt * (1 - 0.6 * abs(u - 0.5) * 2)
+                    a = a0 + u * span
+                    rr = (r if yy <= 1.315 else math.sqrt(max(0.0, r * r - (yy - 1.315) ** 2))) + 0.0035
+                    return Vector((x + math.cos(a) * rr, yy, math.sin(a) * rr))
+                m.grid(streak, 3, 1, o['spaceDye'][int(SD() * len(o['spaceDye']))], aw, lambda c, x=x: Vector((x, c.y, 0)))
         if top == 'tshirt':
             m.pipe([(x + math.cos(a) * (r + 0.006), sleeve_end + 0.002, math.sin(a) * (r + 0.006)) for a in [2 * math.pi * k / 12 for k in range(12)]],
                    0.009, shade(shirt, 0.9), aw, seg=5, closed=True)
@@ -1287,85 +1331,38 @@ def build_mesh(spec, B):
                     w0 = (0.026 + 0.006 * R()) * hs
                     m.pipe([base, mid, tip], [w0, w0 * 0.75, 0.004 * hs], shades[int(R() * 3)], hw, seg=8)
         elif hstyle == 'mop':
-            # a shaggy wavy mop: a full shell that comes down over the tops of the ears and the nape,
-            # short wavy locks all over, a few loose wave clumps on top, and a heavy fringe of locks to the brows
-            def mop_line(d):
-                az = abs(math.atan2(d.x, -d.z))
-                y = hairline(d)
-                if az > 1.0:  # over the tops of the ears and round the back
-                    y = min(y, lerp(0.1, -0.45, smooth((az - 1.0) / 1.5)))
-                return y
-            hair_cap(dark, hair_shape((0.024 + 0.01 * vol) * hs, 0.008 * hs, 0.05 * vol), line=mop_line)
+            # a short messy cut: close at the sides and back with the ears showing, a short textured
+            # top, and a fringe of flat locks lying forwards onto the upper forehead
+            hair_cap(hcol, hair_shape((0.012 + 0.005 * vol) * hs, 0.003 * hs, 0.0))
             if not hat:
                 FR = rng(31)
-                shades = [shade(hcol, 0.84), shade(hcol, 0.92), hcol, hcol, mix(hcol, '#b98a5c', 0.18)]
+                shades = [shade(hcol, 0.82), shade(hcol, 0.9), hcol, mix(hcol, '#a8784c', 0.14)]
 
-                def wavy(d0, d1, lifts, w0, side, amp, col, kink=0.0):
-                    """A chunky lock from direction d0 to d1 over the head, one S-wave sideways
-                    (side = tangent), the end kinking outwards by kink."""
-                    pts, n = [], 5
-                    for i in range(n):
-                        t = i / (n - 1)
-                        d = (d0 * (1 - t) + d1 * t).normalized() + side * (amp * math.sin(t * math.pi * 2.0))
-                        pts.append(B.head_point(d.normalized(), (lerp(lifts[0], lifts[1], t) + kink * t ** 3) * hs))
-                    m.pipe(pts, [w0 * 0.9, w0 * 1.15, w0, w0 * 0.7, w0 * 0.32], col, hw, seg=7)
+                def at(u, v):
+                    return Vector((u, v, -math.sqrt(max(0.02, 1 - u * u - v * v)))).normalized()
 
-                def curl(d, off, r, col):  # a loose wave clump lying flat on the head
-                    m.ellipsoid(B.head_point(d, off), (r * 1.3, r, r * 0.55), col, hw, seg=7, rings=4,
-                                M=frame_from_normal(B.head_normal(d)) @ rot_z(FR() * 3))
-                # all over: short wavy locks from the crown outwards, ending well above the hair's edge
-                n = int(34 + 10 * vol)
-                crown = Vector((0.06, 1.0, 0.28)).normalized()
-                lift = 0.024 + 0.01 * vol
-                for i in range(n):
-                    y = 0.95 - 1.25 * (i + 0.5) / n
-                    rad = math.sqrt(max(0.0, 1 - y * y))
-                    t = i * 2.39996323
-                    d1 = Vector((math.cos(t) * rad, y, math.sin(t) * rad))
-                    az = abs(math.atan2(d1.x, -d1.z))
-                    if az < 0.6:              # the front is the fringe's job
-                        continue
-                    d1.y = max(d1.y, mop_line(d1) + 0.12)
-                    d1 = d1.normalized()
-                    d0 = (crown * 0.55 + d1 * 0.45).normalized()
-                    side = d1.cross(Vector((0, 1, 0)))
-                    side = side.normalized() if side.length > 1e-4 else Vector((1, 0, 0))
-                    w0 = (0.026 + 0.008 * FR()) * hs
-                    col = shades[int(FR() * 5)]
-                    wavy(d0, d1, (lift + 0.004, lift - 0.004), w0, side, 0.05 + 0.04 * FR(), col, kink=0.012)
-                # curl clumps over the top for volume and a broken-up silhouette
-                n = int(14 + 6 * vol)
-                for i in range(n):
-                    y = 1 - 0.55 * (i + 0.5) / n
-                    rad = math.sqrt(max(0.0, 1 - y * y))
-                    t = i * 2.39996323 + 1.1
-                    d = Vector((math.cos(t) * rad, y, math.sin(t) * rad))
-                    if d.y < mop_line(d) + 0.08 or (abs(math.atan2(d.x, -d.z)) < 0.5 and d.y < 0.75):
-                        continue
-                    rr = (0.024 + 0.01 * FR()) * hs * (1 + 0.2 * vol * max(0.0, d.y))
-                    curl(d, (lift + 0.004 + 0.008 * vol * max(0.0, d.y)) * hs, rr, shades[int(FR() * 5)])
-                # the ragged edge over the ears and round the nape: short locks turning out
-                for k in range(18):
-                    a = lerp(1.0, 2 * math.pi - 1.0, k / 17) + (FR() - 0.5) * 0.08
-                    d_edge = Vector((math.sin(a), 0, -math.cos(a)))
-                    ye = mop_line(d_edge) + 0.04 * FR()
-                    d1 = Vector((math.sin(a), ye, -math.cos(a))).normalized()
-                    d0 = Vector((math.sin(a) * 0.9, ye + 0.32, -math.cos(a) * 0.9)).normalized()
-                    col = shades[int(FR() * 5)]
-                    wavy(d0, d1, (lift, lift * 0.6), (0.024 + 0.006 * FR()) * hs,
-                         Vector((-math.cos(a), 0, -math.sin(a))), 0.04, col, kink=0.02)
-                # the fringe: heavy wavy locks from the top of the head over the forehead to the brows,
-                # the ends kinking out into curls
+                def lock(ds, lifts, ws, col):
+                    m.pipe([B.head_point(d, l * hs) for d, l in zip(ds, lifts)], [w * hs for w in ws], col, hw, seg=6)
+                # the fringe: broad flat locks from the crown, lying close, the tips on the upper forehead,
+                # combed a little over to his right
                 for k in range(13):
                     t = k / 12
-                    u_end = lerp(-0.66, 0.64, t) + (FR() - 0.5) * 0.06
-                    v_end = 0.31 + 0.1 * abs(u_end) ** 1.5 + (FR() - 0.5) * 0.06
-                    d1 = Vector((u_end, v_end, -math.sqrt(max(0.02, 1 - u_end ** 2 - v_end ** 2)))).normalized()
-                    d0 = Vector((u_end * 0.4 - 0.04, 0.9, -0.42)).normalized()
-                    side = Vector((1, 0, 0)) if u_end > -0.08 else Vector((-1, 0, 0))
-                    w0 = (0.034 + 0.008 * FR()) * hs
-                    col = shades[int(FR() * 5)]
-                    wavy(d0, d1, (lift + 0.006, 0.014), w0, side, 0.055 + 0.03 * FR(), col, kink=0.016)
+                    u1 = lerp(-0.6, 0.58, t) + (FR() - 0.5) * 0.05
+                    v1 = 0.42 + 0.12 * abs(u1) ** 1.4 + (FR() - 0.5) * 0.05
+                    d1 = at(u1 - 0.08, v1)
+                    dm = at(u1 * 0.92 - 0.02, 0.6)
+                    d0 = Vector((u1 * 0.6 + 0.04, 0.9, -0.2)).normalized()
+                    w = 0.03 + 0.008 * FR()
+                    lock([d0, dm, d1], [0.011 + 0.003 * vol, 0.01, 0.005], [w, w * 0.95, 0.012],
+                         shades[int(FR() * 4)])
+                # texture on the top: short tufts pushed forwards
+                for k in range(12):
+                    a = lerp(-1.3, 1.3, k / 11) + (FR() - 0.5) * 0.2   # (the front half: lying forwards)
+                    d0 = Vector((math.sin(a) * 0.3, 0.95, 0.15)).normalized()
+                    d1 = Vector((math.sin(a) * 0.55, 0.8, -0.3)).normalized()
+                    w = 0.026 + 0.008 * FR()
+                    lock([d0, (d0 + d1).normalized(), d1], [0.009, 0.011 + 0.003 * vol, 0.008], [w, w, 0.01],
+                         shades[int(FR() * 4)])
         elif hstyle == 'curly':
             hair_cap(dark, hair_shape(0.014 * hs, 0.003 * hs, 0.0))
             shades = [shade(hcol, 0.8), hcol, mix(hcol, '#a0714a', 0.22)]
@@ -1442,9 +1439,10 @@ def build_mesh(spec, B):
             m.ellipsoid(B.head_point(Vector((0, -0.85, -0.53)).normalized(), 0.004 * hs), (0.035 * hs, 0.04 * hs, 0.022 * hs), bcol, hw, seg=10, rings=7)
         if bstyle in ('moustache', 'goatee', 'short', 'full'):
             pts = []
+            bwid = beard.get('width', 1.0)
             for k in range(7):
-                u = lerp(-0.3, 0.3, k / 6)
-                p, n, M = B.face_at(u, -0.41 - 0.06 * (u / 0.3) ** 2, 0.008 * hs)
+                u = lerp(-0.3, 0.3, k / 6) * bwid
+                p, n, M = B.face_at(u, -0.41 - 0.06 * (u / (0.3 * bwid)) ** 2, 0.008 * hs)
                 pts.append(p)
             bw = beard.get('weight', 1.0) * hs
             m.pipe(pts, [0.006 * bw, 0.01 * bw, 0.012 * bw, 0.012 * bw, 0.012 * bw, 0.01 * bw, 0.006 * bw], bcol, hw, seg=6)
