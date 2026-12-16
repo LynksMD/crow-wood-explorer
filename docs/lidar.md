@@ -28,7 +28,7 @@ The survey for this area post-dates the 2019 park works, because the new pavilio
   - Heights or levels from OSM tags or from `location.config.json` → `buildings` always win.
 - **Trees:** `[lat, lon, height, crown radius]`, the local maxima of the smoothed Vegetation Object Model. A peak inside a taller neighbour's crown is merged into it.
   - In `World.plantLidarTrees`, these replace the random scatter in parks, greens and gardens. The mapped woods and scrub keep their dense scatter.
-  - Trees are skipped on roads, inside or next to buildings, on pitches, courts and paved areas, next to hand-placed or OSM trees, under 4 m anywhere, and under 6 m in gardens (shrubs: about a third of the garden canopy, and most of the frame-time cost).
+  - Trees are skipped on roads, inside or next to buildings, on pitches, courts and paved areas, and next to hand-placed or OSM trees. Every other crown the survey found (3 m and up) is planted: checked against the 2025 aerial, even the 3–6 m garden ones sit on real trees, because the winter survey under-reads leafy crowns.
   - The species fits the setting and height (street, garden or park), and the model is scaled to the measured height.
 
 ## Regenerating

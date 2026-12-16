@@ -414,9 +414,6 @@ export class World {
       if (blocked(x, z, height < 6 ? 0.6 : 0.9) || nearPlaced(x, z, Math.max(3, crown * 0.8))) continue;
       const setting = this.roadIndex.isNear(x, z, 4) ? 'street'
         : residential.some((a) => pointInPolygon(x, z, a.rings)) ? 'garden' : 'park';
-      // garden shrubs and small conifers under 6 m are left out (hedges and the garden planting
-      // stand in for them): about a third of the garden canopy, and most of the cost
-      if (height < 4 || (setting === 'garden' && height < 6)) continue;
       const { species, scale } = lidarTree(setting, height, rnd(), pickSpecies);
       trees.push({ x, z, species, scale, lidar: true });
       n++;
