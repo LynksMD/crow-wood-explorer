@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-car-washing',
+    date: '16 Dec 2026',
+    items: [
+      'Another job from Raj: washing cars. Four of them, all four sides, on foot with a bucket. Don\'t drive one off or you won\'t get paid for it',
+    ],
+  },
+  {
     id: '2026-12-16-paper-round',
     date: '16 Dec 2026',
     items: [

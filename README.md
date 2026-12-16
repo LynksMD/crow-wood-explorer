@@ -223,7 +223,13 @@ The catch: it's **pedal bikes only**. You can't throw papers on foot, in a car, 
 
 It pays 20p a paper as each one lands, plus 90p if you finish before the bonus clock runs out. The clock starts when you get on the bike, and map travel loses you the bonus. ✕ on the panel (or telling Raj) packs it in, and you keep what you've earned. Online, everyone has their own round.
 
-The numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
+### Washing cars
+
+Raj has this one as well. Four parked cars near the shop, and the catch is the elbow grease: you're **on foot**, and all four sides want doing, front and back too. Stand by the side with the orange light and press `V` (or **Scrub**); you can't move while you scrub. 60p a car, plus 80p if you finish before the bonus clock runs out: £3.20 at most. Drive one off and there's no pay for it. The numbers are in `src/game/jobs/carWashRules.js`.
+
+### Adding more
+
+The paper round's numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
 
 ## Challenges, hidden crows and things to wear
 
