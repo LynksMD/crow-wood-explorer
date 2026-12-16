@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { PAPER, bonusTime, frontDoors, inReach, pickRound, roundPay } from './paperRules.js';
+import { PAPER, roundPay } from './paperRules.js';
+import { bonusTime, inReach, pickRound, streetDoors } from './doors.js';
 import { sfx } from '../sfx.js';
 
 const FLIGHT = 0.55; // s from your hand to the doorstep
-const MARK = '#ff9d2e';
 
 /**
  * The paper round: a bag of papers from Raj, eight houses round the estate, and V lobs one at the
@@ -17,21 +17,15 @@ export class PaperRound {
     this.name = 'paper round';
     this.hint = 'Get on a pedal bike (the orange light), then V throws a paper at each door';
     this.unable = 'Papers: pedal bike only';
-    this.doors = null; // every front door you could get to (worked out the first time)
-    // what it's drawn with, made once: the papers, and the column and ring on the next house
+    this.act = 'throw the paper';
+    this.button = 'Throw';
+    // what it's drawn with, made once
     const roll = new THREE.CylinderGeometry(0.045, 0.045, 0.3, 8).rotateZ(Math.PI / 2);
-    this.papers = new THREE.InstancedMesh(roll, new THREE.MeshStandardMaterial({ color: '#e8e4d8', roughness: 0.9 }), PAPER.papers);
+    this.papers = new THREE.InstancedMesh(roll, new THREE.MeshStandardMaterial({ color: '#e8e4d8', roughness: 0.9 }), PAPER.houses);
     this.papers.frustumCulled = false; // (they're spread over the estate)
     this.papers.castShadow = true;
-    const glow = (opacity) => new THREE.MeshBasicMaterial({ color: MARK, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 40, 24, 1, true).translate(0, 20, 0), glow(0.22));
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 32).rotateX(-Math.PI / 2), glow(0.85));
-    for (const [m, n] of [[this.papers, 'job-papers'], [this.beam, 'job-marker'], [this.ring, 'job-marker']]) {
-      m.name = n;
-      m.visible = false;
-      jobs.scene.add(m);
-    }
-    this.beam.renderOrder = this.ring.renderOrder = 4;
+    this.papers.name = 'job-papers';
+    jobs.scene.add(this.papers);
     this.end();
   }
 
@@ -39,7 +33,7 @@ export class PaperRound {
   offer(from) {
     return this.round(from) && {
       name: 'Paper round', pay: roundPay(),
-      brief: `${PAPER.papers} papers for ${PAPER.papers} houses. ${PAPER.perPaper}p each, and ${PAPER.bonus}p on top if you're quick. Here's the catch: it's pedal bikes only. Not on foot, and no Sur-Rons, no mopeds, nothing with a motor. There's normally a bike outside.`,
+      brief: `${PAPER.houses} papers for ${PAPER.houses} houses. ${PAPER.perPaper}p each, and ${PAPER.bonus}p on top if you're quick. Here's the catch: it's pedal bikes only. Not on foot, and no Sur-Rons, no mopeds, nothing with a motor. There's normally a bike outside.`,
     };
   }
 
@@ -62,14 +56,7 @@ export class PaperRound {
 
   /** A round from this shop's door, or null: some shops are off the edge of the map, with no houses to go to, or have no pedal bike by them. */
   round(from) {
-    const { world } = this.jobs;
-    if (!this.bike(from, true, PAPER.bike)) return null;
-    this.doors ||= frontDoors(world.features.buildings, (x, z, nx, nz) => {
-      const b = world.bounds;
-      return x > b.minX + 10 && x < b.maxX - 10 && z > b.minZ + 10 && z < b.maxZ - 10
-        && !!world.roadIndex.nearest(x + nx * 5, z + nz * 5, 6); // (a street or a path out the front)
-    });
-    return pickRound(this.doors, from);
+    return this.bike(from, true, PAPER.bike) && pickRound(streetDoors(this.jobs.world), from, PAPER);
   }
 
   /** from: the shop's door. Returns what Raj says, or null if there's no round to be had. */
@@ -81,11 +68,11 @@ export class PaperRound {
     this.earned = 0;
     this.t = 0;
     this.riding = false; // (the clock's not running till you've got a bike)
-    this.time = bonusTime(round, from);
+    this.time = bonusTime(round, from, PAPER);
     this.flying = [];
     this.next = this.goal = round[0];
     this.papers.count = 0;
-    this.papers.visible = this.beam.visible = this.ring.visible = true;
+    this.papers.visible = true;
     return 'Sound. Here\'s your bag. Pedal bike, remember. And mind the windows.';
   }
 
@@ -93,7 +80,7 @@ export class PaperRound {
     this.left = [];
     this.flying = [];
     this.next = this.goal = null;
-    this.papers.visible = this.beam.visible = this.ring.visible = false;
+    this.papers.visible = false;
   }
 
   get on() {
@@ -107,10 +94,10 @@ export class PaperRound {
 
   /** Can you throw one from here? (A door that wants it, close enough.) */
   target(p) {
-    return this.left.length ? inReach(this.left, p.x, p.z) : null;
+    return this.left.length ? inReach(this.left, p.x, p.z, PAPER.reach) : null;
   }
 
-  throwTo(door, p) {
+  use(door, p) {
     this.left = this.left.filter((d) => d !== door);
     const y = this.jobs.world.heightAt(door.x, door.z) + 0.05;
     this.flying.push({ i: this.papers.count++, t: 0, from: [p.x, p.y + 1.3, p.z], to: [door.x, y, door.z], yaw: Math.random() * 6 });
@@ -128,7 +115,7 @@ export class PaperRound {
 
   /** Returns true when the round's over. running: false with a menu open, indoors… (the clock stops). */
   update(dt, { p, running }) {
-    const { money, hud, world } = this.jobs;
+    const { money, hud } = this.jobs;
     const { able } = this;
     this.riding ||= able;
     if (running && this.riding && this.left.length) this.t += dt;
@@ -151,12 +138,7 @@ export class PaperRound {
     // the nearest one left is next; the marker's on that, or on a bike if you need one
     let bd = Infinity;
     for (const d of this.left) { const r = Math.hypot(d.x - p.x, d.z - p.z) + (d === this.next ? -8 : 0); if (r < bd) { bd = r; this.next = d; } }
-    this.beam.visible = this.ring.visible = this.left.length > 0;
     this.goal = this.left.length ? (!able && this.bike(p)) || this.next : null;
-    if (this.goal) {
-      const { x, z } = this.goal, y = world.heightAt(x, z) + 0.08;
-      for (const m of [this.beam, this.ring]) { m.position.set(x, y, z); m.updateMatrixWorld(); }
-    }
     return false;
   }
 

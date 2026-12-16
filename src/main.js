@@ -641,7 +641,7 @@ async function main() {
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
     // X kick, V punch: on foot, off the equipment, outside a match (and not mid-intro or mid-climb)
     const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing && !player.health.down; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
-    // a job on: V throws a paper at the door you're riding past
+    // a job on: V does it (throws a paper at the door you're riding past…)
     const jobRes = jobs.update(dt, {
       paused: menu.isOpen, vPressed: input.wasPressed('KeyV'),
       ready: !menu.isOpen && !interiors.inside && !interiors.busy && !inMatch && !riding && !pavilion.busy && !lobbyGames.playing && !hideSeek.active
@@ -722,7 +722,7 @@ async function main() {
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
         touchBtn('touch-l', ''); // (L does nothing while driving)
-        touchBtn('touch-punch', jobRes.can ? 'Throw' : '');
+        touchBtn('touch-punch', jobRes.can ? jobRes.button : '');
         touchBtn('touch-kick', '');
       } else if (vehicles.riding) {
         touchBtn('touch-f', 'Get out'); // (a passenger: nothing else to do but enjoy the ride)
@@ -736,7 +736,7 @@ async function main() {
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
         touchBtn('touch-k', online.active || mode === 'story' ? '' : hideSeek.active ? 'Stop hide & seek' : lano && !night.active && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
         touchBtn('touch-r', '');
-        touchBtn('touch-punch', jobRes.can ? 'Throw' : strikeOk ? 'Punch' : '');
+        touchBtn('touch-punch', jobRes.can ? jobRes.button : strikeOk ? 'Punch' : '');
         touchBtn('touch-kick', strikeOk && !ballInReach ? 'Kick' : ''); // (next to the ball, F says Kick)
       }
     }

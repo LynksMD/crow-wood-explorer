@@ -1,5 +1,6 @@
 import { formatMoney } from '../money.js';
 import { sfx } from '../sfx.js';
+import { Marker } from './Marker.js';
 import { PaperRound } from './PaperRound.js';
 
 /**
@@ -7,7 +8,8 @@ import { PaperRound } from './PaperRound.js';
  * ask), do one at a time, and can pack it in from the panel or at the counter.
  * Online, everyone has their own.
  *
- * To add a job: write a class like PaperRound and list it in `at` below, under the kind of room
+ * To add a job: write a class like PaperRound (they don't know about each other: what they share is
+ * doors.js, the houses, and Marker.js, the light) and list it in `at` below, under the kind of room
  * you get it in ('shop', 'takeaway', 'pub'). It needs:
  *   offer(from)    { name, pay, brief }: its line when you ask for work (pay: the most it can earn,
  *                  pence) and what you're told about it before you say yes, or null if it can't be done
@@ -15,7 +17,8 @@ import { PaperRound } from './PaperRound.js';
  *   hint           what to do first, once you've said yes
  *   start(from)    Returns what they say, or null if it can't be done now
  *   update(dt, { p, running }) → true when it's finished (call jobs.done(title, earned, sub) first)
- *   target(p), throwTo(target, p)   what V does from here, if anything
+ *   target(p), use(target, p)   what V does from here, if anything; act, button: what that's called, in
+ *                  the prompt and on a phone
  *   able, unable   whether you can do it as you are (on the right bike…), and the prompt if not
  *   status, stops, goal   the panel's [title, how far, clock], the places to show on the map, and the next one
  *   cheated(), end()
@@ -23,8 +26,8 @@ import { PaperRound } from './PaperRound.js';
 export class Jobs {
   constructor({ world, scene, player, hud, money, minimap, vehicles, bikes }) {
     Object.assign(this, { world, scene, player, hud, money, vehicles, bikes });
-    const paper = new PaperRound(this);
-    this.at = { shop: paper };
+    this.at = { shop: [new PaperRound(this)] };
+    this.marker = new Marker(scene, world); // (on the job's `goal`)
     this.active = null;
     this.el = document.getElementById('job');
     this.el.querySelector('button').addEventListener('click', (e) => { e.currentTarget.blur(); this.quit(); });
@@ -34,8 +37,10 @@ export class Jobs {
 
   /** What work there is at this counter: a job, or handing back the one you're on. */
   offers(kind, from) {
-    const job = this.at[kind];
-    if (!job) return [];
+    return (this.at[kind] || []).flatMap((job) => this.offer(job, from));
+  }
+
+  offer(job, from) {
     if (this.active === job) return [{ job, name: `Pack in the ${job.name}`, brief: 'Had enough? You keep what you\'ve earned.', yes: 'Pack it in' }];
     const offer = job.offer(from);
     return offer ? [{ job, yes: 'I\'ll do it', ...offer }] : [];
@@ -43,10 +48,10 @@ export class Jobs {
 
   /** You've said yes. Returns what they say. */
   take(job, from) {
-    if (this.active === job) { this.quit(); return 'Right you are. Leave the bag there, then.'; }
+    if (this.active === job) { this.quit(); return 'Right you are. Leave your stuff there, then.'; }
     if (this.active) return 'Finish the job you\'re on first.';
     const said = job.start(from);
-    if (!said) return 'No rounds going right now, sorry.';
+    if (!said) return 'Nothing going right now, sorry.';
     this.active = job;
     this.hud.toast(job.hint, 7000);
     return said;
@@ -65,8 +70,8 @@ export class Jobs {
   }
 
   /**
-   * ready: out and about with nothing else on. Returns { prompt, can, used }: the prompt, whether V
-   * would do something, and whether it just did.
+   * ready: out and about with nothing else on. Returns { prompt, can, used, button }: the prompt,
+   * whether V would do something, whether it just did, and what a phone's button calls it.
    */
   update(dt, { ready, paused, vPressed }) {
     const job = this.active, out = { prompt: '', can: false, used: false };
@@ -75,14 +80,16 @@ export class Jobs {
       if (to && !job.able) out.prompt = job.unable;
       else if (to) {
         out.can = true;
-        out.prompt = 'V throw the paper';
+        out.prompt = `V ${job.act}`;
         if (vPressed) {
           out.used = true;
-          job.throwTo(to, p);
+          job.use(to, p);
         }
       }
       if (!paused && job.update(dt, { p, running: ready })) { job.end(); this.active = null; }
     }
+    out.button = this.active?.button;
+    this.marker.show(this.active?.goal);
     this.draw(!paused && this.active);
     return out;
   }

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { Room } from './room.js';
 import { fairProgress, fairEquipped, maxStars, maxEarned, MONEY_BANK_MIN, MONEY_EARN_PER_MIN, OPENED_MS, RECORD_CEILING } from './fairplay.js';
 import { START_POUNDS } from '../src/game/money.js';
-import { PAPER, bonusTime, roundPay } from '../src/game/jobs/paperRules.js';
+import { PAPER, roundPay } from '../src/game/jobs/paperRules.js';
+import { bonusTime } from '../src/game/jobs/doors.js';
 
 const NOW = OPENED_MS + 10 * 86400000;
 
@@ -20,8 +21,8 @@ test('money: more than anyone could have earned is refused', () => {
 
 test('money: wages from a paper round are kept, saved and loaded again', async () => {
   // eight houses as close as they come: nobody's quicker than that flat out
-  const round = Array.from({ length: PAPER.papers }, (_, i) => ({ x: PAPER.first[0] + i * PAPER.next[0] * 2, z: 0 }));
-  assert.ok(MONEY_EARN_PER_MIN * bonusTime(round, { x: 0, z: 0 }) / 60 >= roundPay());
+  const round = Array.from({ length: PAPER.houses }, (_, i) => ({ x: PAPER.first[0] + i * PAPER.next[0] * 2, z: 0 }));
+  assert.ok(MONEY_EARN_PER_MIN * bonusTime(round, { x: 0, z: 0 }, PAPER) / 60 >= roundPay());
   const { room, join, tick } = lobby();
   const token = 'b'.repeat(32);
   const c = await join('Ann', { token });
@@ -39,7 +40,7 @@ test('money: a whole round is kept however often it saves, and the limit still h
   const save = (moneyEarned) => room.message(c, JSON.stringify({ t: 'save', progress: { moneyEarned } }));
   const kept = () => [...room.players.values()][0].profile.progress.moneyEarned;
   let earned = 0;
-  for (let i = 0; i < PAPER.papers; i++) { tick(12000); earned += PAPER.perPaper; await save(earned); }
+  for (let i = 0; i < PAPER.houses; i++) { tick(12000); earned += PAPER.perPaper; await save(earned); }
   earned += PAPER.bonus; // (at the same moment as the last paper)
   await save(earned);
   assert.equal(kept(), roundPay());

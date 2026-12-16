@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PAPER, bonusTime, frontDoors, inReach, pickRound, roundPay } from './jobs/paperRules.js';
+import { PAPER, roundPay } from './jobs/paperRules.js';
+import { bonusTime, frontDoors, inReach, pickRound } from './jobs/doors.js';
 import { STOCK } from './interiors/stock.js';
 
 // a street of 3-home terraces either side of a road along x, the shop at the origin
@@ -22,26 +23,26 @@ test('doors are on the fronts of houses, a step out from the wall; nothing else 
 
 test('a round is the right number of different houses, near the shop and each other', () => {
   for (let s = 1; s < 60; s++) {
-    const r = pickRound(doors, { x: 0, z: 0 }, rng(s * 7919));
-    assert.equal(r.length, PAPER.papers);
+    const r = pickRound(doors, { x: 0, z: 0 }, PAPER, rng(s * 7919));
+    assert.equal(r.length, PAPER.houses);
     assert.equal(new Set(r).size, r.length);
     for (let i = 0; i < r.length; i++) {
       assert.ok(Math.hypot(r[i].x, r[i].z) < PAPER.away);
       if (i) assert.ok(Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z) <= PAPER.next[1]);
     }
-    const t = bonusTime(r, { x: 0, z: 0 });
+    const t = bonusTime(r, { x: 0, z: 0 }, PAPER);
     assert.ok(t >= 45 && t < 300, `${t} s`);
   }
-  assert.equal(pickRound(doors.slice(0, 4), { x: -200, z: 0 }, rng(5)), null, 'not enough houses');
-  assert.equal(pickRound([], { x: 0, z: 0 }), null);
+  assert.equal(pickRound(doors.slice(0, 4), { x: -200, z: 0 }, PAPER, rng(5)), null, 'not enough houses');
+  assert.equal(pickRound([], { x: 0, z: 0 }, PAPER), null);
 });
 
 test('you can throw from the street or the path, not from too far off or round the back', () => {
   const [d] = frontDoors([terrace(0, 1)]);
-  assert.equal(inReach([d], 3, 0), d);
-  assert.equal(inReach([d], 3, d.z - PAPER.reach - 1), null);
-  assert.equal(inReach([d], 3, 16), null);
-  assert.equal(inReach([], 3, 0), null);
+  assert.equal(inReach([d], 3, 0, PAPER.reach), d);
+  assert.equal(inReach([d], 3, d.z - PAPER.reach - 1, PAPER.reach), null);
+  assert.equal(inReach([d], 3, 16, PAPER.reach), null);
+  assert.equal(inReach([], 3, 0, PAPER.reach), null);
 });
 
 test('a round buys a few things, not the whole shop', () => {
