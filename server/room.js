@@ -385,21 +385,22 @@ export class Room {
   }
 
   /**
-   * Someone skipped the night (Z at night, src/game/DayNight.js wait): this lobby's clock jumps on to the
-   * morning for everyone in it. Only forwards, only into the morning, at most once every 10 s.
+   * Someone skipped the night or the day (Z, src/game/DayNight.js wait): this lobby's clock jumps on to the
+   * morning or the early evening for everyone in it. Only forwards, only into those (WAIT_LIMITS.land),
+   * at most once every 3 s.
    */
   onWait(p, msg) {
     const m = Number(msg.m), t = this.now();
     if (!Number.isFinite(m) || m <= 0 || m > WAIT_LIMITS.max) return;
     if (t - (this.waitAt ?? -Infinity) < WAIT_LIMITS.every) return;
     const day = (this.parkClock() + m) % 1440;
-    if (day < WAIT_LIMITS.from || day > WAIT_LIMITS.to) return;
+    if (!WAIT_LIMITS.land.some(([from, to]) => day >= from && day < to)) return;
     this.waitAt = t;
     this.clockShift += m;
     this.broadcast({ t: 'clock', clock: Math.round(this.parkClock() * 100) / 100, id: p.id });
   }
 
-  /** The park's clock now (everyone's: shared/protocol.js parkClock, plus any night skipped in this lobby). */
+  /** The park's clock now (everyone's: shared/protocol.js parkClock, plus any time skipped in this lobby). */
   parkClock() {
     return (((parkClock(this.now()) + this.clockShift) % WEEK) + WEEK) % WEEK;
   }

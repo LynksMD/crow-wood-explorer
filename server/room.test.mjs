@@ -451,7 +451,7 @@ test('a showdown with the keeper: only just after he caught you; won, he is out 
   assert.equal(b.last('sd').a, 'start');
 });
 
-test('skipping the night online: anyone can, the whole lobby jumps to the morning, once', async () => {
+test('skipping time online: anyone can skip the night or the day, the whole lobby jumps, once every 3 s', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');
   const b = await join('Ben');
@@ -465,15 +465,27 @@ test('skipping the night online: anyone can, the whole lobby jumps to the mornin
   assert.equal(got.id, b.last('welcome').id);
   assert.ok(Math.abs(got.clock % 1440 - 6 * 60) < 0.05, `now ${got.clock % 1440}`);
   assert.ok(b.last('clock'), 'the one who waited too');
-  // a second press straight after doesn't skip another night
+  // a second press straight after doesn't skip again (nor one 2.5 s later)
   await room.message(a, JSON.stringify({ t: 'wait', m: 60 }));
-  assert.ok(Math.abs(day() - 6 * 60) < 0.05);
-  // not the day: a wait that doesn't land in the morning, backwards, or too long is ignored
-  clock.advance(11000);
+  clock.advance(2500);
+  await room.message(a, JSON.stringify({ t: 'wait', m: 60 }));
+  assert.ok(Math.abs(day() - 6 * 60) < 0.3, `at ${day()}`); // (2.5 real s: a quarter of a park minute)
+  // 3 s on: the day can be skipped too, to just before 8 pm (by the host this time)
+  clock.advance(500);
+  const toDusk = 19 * 60 + 55 - day();
+  await room.message(a, JSON.stringify({ t: 'wait', m: toDusk }));
+  assert.ok(Math.abs(day() - (19 * 60 + 55)) < 0.05, `at ${day()}`);
+  assert.equal(b.last('clock').id, a.last('welcome').id);
+  // a wait that lands in neither the morning nor the early evening, backwards, or too long is ignored
+  clock.advance(3000);
   const before = room.parkClock();
-  for (const m of [12 * 60, -60, 20 * 60, 'x']) await room.message(a, JSON.stringify({ t: 'wait', m }));
-  assert.ok(Math.abs(room.parkClock() - before) < 0.01);
-  // someone joining afterwards gets the lobby's clock, skip included
+  for (const m of [6 * 60, -60, 20 * 60, 'x', 1]) await room.message(a, JSON.stringify({ t: 'wait', m })); // (1: 19:56 → 19:57 is fine...)
+  assert.ok(Math.abs(room.parkClock() - before - 1) < 0.02, 'only the one-minute wait, which still lands before 8 pm');
+  clock.advance(3000);
+  const later = room.parkClock();
+  await room.message(a, JSON.stringify({ t: 'wait', m: 10 })); // (…but not past 8 pm into the night)
+  assert.ok(Math.abs(room.parkClock() - later) < 0.01);
+  // someone joining afterwards gets the lobby's clock, skips included
   const c = await join('Cat');
   assert.ok(Math.abs(c.last('welcome').clock - room.parkClock()) < 0.02);
 });
