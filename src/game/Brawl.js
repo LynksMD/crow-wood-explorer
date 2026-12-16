@@ -1,4 +1,4 @@
-import { STRIKES, pickTarget, aimYaw, comboCount, strikeOutcome, ballKickYaw, STRUCK_SHOUTS, FLOORED_SHOUTS, UP_SHOUTS, LANO_SHOUTS, HANDBALL } from './strike.js';
+import { STRIKES, COMBO_DOWN, pickTarget, aimYaw, comboCount, strikeOutcome, ballKickYaw, STRUCK_SHOUTS, FLOORED_SHOUTS, UP_SHOUTS, LANO_SHOUTS, HANDBALL } from './strike.js';
 import { BALL_RADIUS } from './Ball.js';
 import { sfx } from './sfx.js';
 import { feel } from './feel.js';
@@ -142,11 +142,13 @@ export class Brawl {
       this.last = 'miss';
       return null;
     }
-    const t = hit.target, power = this.player.mods?.kick ?? 1, now = performance.now() / 1000;
+    const t = hit.target, now = performance.now() / 1000;
+    // the Brawling stat (src/characters/stats.js): how hard it lands, and how many punches floor them
+    const power = this.player.mods?.hit ?? 1, downAt = this.player.mods?.knockdown ?? COMBO_DOWN;
     let floored = false;
     if (t.npc) {
       const n = t.npc;
-      const o = strikeOutcome(kind, hit.yaw, { power, combo: kind === 'punch' ? comboCount(n.combo, now) : 0 });
+      const o = strikeOutcome(kind, hit.yaw, { power, downAt, combo: kind === 'punch' ? comboCount(n.combo, now) : 0 });
       if (o.down && n.knockDown(o.vx, o.vz)) {
         floored = true;
         n.combo.n = 0;
@@ -158,14 +160,14 @@ export class Brawl {
     } else if (t.walker) {
       const w = t.walker;
       w.combo ||= { n: 0, at: 0 };
-      const o = strikeOutcome(kind, hit.yaw, { power, combo: kind === 'punch' ? comboCount(w.combo, now) : 0 });
+      const o = strikeOutcome(kind, hit.yaw, { power, downAt, combo: kind === 'punch' ? comboCount(w.combo, now) : 0 });
       this.life.hitWalker(w, o.vx, o.vz, o.down);
       floored = o.down;
       if (o.down) w.combo.n = 0;
       this.last = 'walker';
     } else if (t.extra) {
       const e = t.extra, combo = kind === 'punch' ? comboCount(e.combo, now) : 0;
-      const o = strikeOutcome(kind, hit.yaw, { power, combo });
+      const o = strikeOutcome(kind, hit.yaw, { power, downAt, combo });
       if (o.down) e.combo.n = 0;
       e.onHit?.(kind, { ...o, combo });
       floored = o.down;

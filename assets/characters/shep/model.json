@@ -1,0 +1,58 @@
+{
+  "id": "shep",
+  "name": "Shep",
+  "height": 1.8,
+  "build": "broad",
+  "headScale": 1.0,
+  "look": {
+    "skin": "#ecbea0",
+    "eyes": "#5b3a24",
+    "brows": "#5e412c",
+    "lips": "#c9786c",
+    "cheeks": "#dc7a68",
+    "freckles": true,
+    "face": {
+      "jaw": 1.06,
+      "eyes": 0.95,
+      "lids": 0.12,
+      "brow": {
+        "arch": 0.25,
+        "weight": 1.05
+      },
+      "nose": 1.12,
+      "ears": 1.1,
+      "earsOut": 0.3,
+      "smile": "grin"
+    },
+    "hair": {
+      "style": "short",
+      "color": "#6e4c33",
+      "volume": 1.35
+    },
+    "beard": {
+      "style": "moustache",
+      "color": "#6a4a33",
+      "weight": 0.5
+    },
+    "glasses": null,
+    "hat": {
+      "style": "cap",
+      "color": "#17171a",
+      "patch": "#c8262c"
+    },
+    "outfit": {
+      "top": "jacket",
+      "jacket": "#1e2340",
+      "shirt": "#d9475c",
+      "badge": "#c8262c",
+      "legs": "shorts",
+      "trousers": "#76777a",
+      "socks": "#1a1a1c",
+      "footwear": "trainers",
+      "shoes": "#9a9da3",
+      "soles": "#eceae6",
+      "trim": "#d42a32"
+    }
+  },
+  "notes": "Mid-brown hair, messy swept fringe; brown eyes; freckles and rosy cheeks; a thin wispy moustache. Navy zip jacket with red trim over a pinky-red tee, grey shorts, black socks, grey trainers. Often in a black cap with a red patch."
+}

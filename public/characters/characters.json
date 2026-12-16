@@ -11,7 +11,9 @@
         "stamina": 6,
         "hops": 6,
         "touch": 6,
-        "power": 6
+        "power": 6,
+        "brawl": 6,
+        "hunger": 6
       },
       "portrait": "explorer/portrait.png",
       "model": "explorer/model.glb",
@@ -30,7 +32,9 @@
         "stamina": 6,
         "hops": 5,
         "touch": 8,
-        "power": 6
+        "power": 6,
+        "brawl": 5,
+        "hunger": 6
       },
       "portrait": "friend/portrait.png",
       "model": "friend/model.glb",
@@ -58,6 +62,85 @@
           "badge": "#8a2432",
           "trousers": "#2d2f33",
           "shoes": "#18181a"
+        }
+      }
+    },
+    {
+      "id": "bobby",
+      "name": "Bobby",
+      "tagline": "Maxed out",
+      "bio": "Lives at Bobs House on Dykin Road and treats the park like his own back garden. Never stops grinning, never runs out of puff, and nobody in Crow Wood wants to be on the wrong end of him.",
+      "legend": true,
+      "stats": {
+        "pace": 10,
+        "stamina": 10,
+        "hops": 7,
+        "touch": 6,
+        "power": 10,
+        "brawl": 10,
+        "hunger": 6
+      },
+      "portrait": "bobby/portrait.png",
+      "model": "bobby/model.glb",
+      "photo": null,
+      "style": "cartoon",
+      "height": 1.78,
+      "color": "#26375a",
+      "look": {
+        "skin": "#f1c6aa",
+        "eyes": "#86a8c4",
+        "brows": "#a8845c",
+        "lips": "#d0857a",
+        "hair": {
+          "style": "short",
+          "color": "#8c6a45",
+          "volume": 0.8
+        },
+        "outfit": {
+          "top": "jacket",
+          "jacket": "#26375a",
+          "shirt": "#1f86dc",
+          "trousers": "#1c1c1f",
+          "shoes": "#1d1d20"
+        }
+      }
+    },
+    {
+      "id": "shep",
+      "name": "Shep",
+      "tagline": "Strong as an ox, always starving",
+      "bio": "The strongest lad in Crow Wood and never not hungry. Happiest tearing round the woods on a dirt bike or halfway through a curry. Can't kick a ball to save his life, but whatever he hits stays hit.",
+      "stats": {
+        "pace": 4,
+        "stamina": 7,
+        "hops": 3,
+        "touch": 0,
+        "power": 10,
+        "brawl": 8,
+        "hunger": 10
+      },
+      "portrait": "shep/portrait.png",
+      "model": "shep/model.glb",
+      "photo": null,
+      "style": "cartoon",
+      "height": 1.8,
+      "color": "#1e2340",
+      "look": {
+        "skin": "#ecbea0",
+        "eyes": "#5b3a24",
+        "brows": "#5e412c",
+        "lips": "#c9786c",
+        "hair": {
+          "style": "short",
+          "color": "#6e4c33",
+          "volume": 1.35
+        },
+        "outfit": {
+          "top": "jacket",
+          "jacket": "#1e2340",
+          "shirt": "#d9475c",
+          "trousers": "#76777a",
+          "shoes": "#9a9da3"
         }
       }
     }

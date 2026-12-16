@@ -1,0 +1,45 @@
+{
+  "id": "bobby",
+  "name": "Bobby",
+  "height": 1.78,
+  "build": "broad",
+  "headScale": 1.05,
+  "look": {
+    "skin": "#f1c6aa",
+    "eyes": "#86a8c4",
+    "brows": "#a8845c",
+    "lips": "#d0857a",
+    "cheeks": "#e0695c",
+    "freckles": true,
+    "face": {
+      "jaw": 1.22,
+      "eyes": 0.86,
+      "lids": 0.2,
+      "brow": { "arch": 0.55, "weight": 0.75 },
+      "nose": 1.05,
+      "ears": 1.15,
+      "earsOut": 0.45,
+      "smile": "grin",
+      "braces": true
+    },
+    "hair": { "style": "crop", "color": "#8c6a45", "volume": 1.0 },
+    "beard": null,
+    "glasses": null,
+    "hat": null,
+    "outfit": {
+      "top": "puffer",
+      "jacket": "#26375a",
+      "shirt": "#1f86dc",
+      "lining": "#ec7a24",
+      "hood": "#8f9397",
+      "badge": null,
+      "legs": "shorts",
+      "trousers": "#1c1c1f",
+      "socks": "#f2f2f2",
+      "footwear": "trainers",
+      "shoes": "#1d1d20",
+      "soles": "#f4f4f2"
+    }
+  },
+  "notes": "Short light-brown crop, faded at the sides; blue-grey eyes; round face, rosy cheeks, freckles; big toothy grin with braces; ears stick out a little. Navy puffer jacket with an orange lining and grey hood over a bright blue zip top, black shorts, dark trainers."
+}

@@ -35,6 +35,8 @@ export class Player {
     this.noJump = false; // mini-games that use Space for something else (no jumping or climbing)
     this.stamina = 1; // 0–1: sprinting uses it up, it refills when you're not sprinting
     this.winded = false; // ran out: no sprinting until it's back to WINDED_UNTIL
+    this.sinceFood = 0; // seconds since you last ate; past mods.peckishAfter you're peckish (Hunger stat)
+    this.peckish = false; // peckish: sprints are shorter (mods.peckish) until you eat
     this.sprinting = false;
     this.attached = null; // { pose, pitch, roll, hands, speed } while on play equipment: the PlayKit moves us
     this.launched = null; // { onLand } flung off a swing or roundabout: keep the momentum until we land
@@ -123,11 +125,21 @@ export class Player {
     this.mods = modifiers(stats);
   }
 
+  /** Food or a drink from a counter: no longer peckish, and some stamina back (Hunger stat). */
+  eat() {
+    this.sinceFood = 0;
+    this.peckish = false;
+    this.stamina = Math.min(1, this.stamina + this.mods.feed);
+    if (this.winded && this.stamina >= WINDED_UNTIL) this.winded = false;
+  }
+
   /** Sprinting drains stamina; anything else refills it. */
   updateStamina(dt, wantsToRun, moving) {
+    this.sinceFood += dt;
+    this.peckish = this.sinceFood > this.mods.peckishAfter;
     this.sprinting = wantsToRun && moving && !this.winded && this.grounded;
     if (this.sprinting) {
-      this.stamina = Math.max(0, this.stamina - dt / this.mods.sprintTime);
+      this.stamina = Math.max(0, this.stamina - dt / (this.mods.sprintTime * (this.peckish ? this.mods.peckish : 1)));
       if (this.stamina === 0) this.winded = true;
     } else if (this.grounded || !wantsToRun) {
       this.stamina = Math.min(1, this.stamina + dt / this.mods.recoverTime);

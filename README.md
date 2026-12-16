@@ -279,15 +279,17 @@ What keeps it fast:
 
 Opening the game shows the **mode select**: **Free Roam**, **Story Mode** (see [Story Mode](#story-mode-and-the-pavilion-roof)) and **Online**. After picking a mode you **choose a character**: a grid of everyone in `characters.json`, a 3D model you can drag to turn, their bio and their **stats**. `C` (or **Change** in the bottom-left panel) brings the character screen back mid-game.
 
-Each character has five stats from 1 to 10. 6 is average and plays exactly as the game did before stats; the five must add up to 30 or less, so a strength costs a weakness somewhere else.
+Each character has seven stats from 0 to 10. 6 is average and plays exactly as the game did before stats; the seven must add up to 42 or less, so a strength costs a weakness somewhere else. The one exception is **Bobby**, a `"legend"`, who is maxed out on purpose.
 
 | Stat | What it changes |
 |---|---|
-| **Pace** | Walking and sprinting speed (−17% at 1, +14% at 10) |
-| **Stamina** | How long you can sprint (6 s at 1, 16 s at 6, 24 s at 10) and how fast you get your breath back |
+| **Pace** | Walking and sprinting speed (−21% at 0, +14% at 10) |
+| **Stamina** | How long you can sprint (4 s at 0, 16 s at 6, 24 s at 10) and how fast you get your breath back |
 | **Hops** | Jump height and how quickly you climb over fences |
 | **Touch** | Once Bounce: a wider "Perfect" timing window and more accurate returns; kick the ball from a little further away |
-| **Power** | How hard you kick the ball |
+| **Strength** | How hard you kick the ball (`power` in `characters.json`) |
+| **Brawling** | How hard your punches and kicks land on people, and how few punches it takes to floor them |
+| **Hunger** | Above 6 you get peckish after a while (shorter sprints) until you buy something at a counter; food refills more stamina the hungrier you are |
 
 Characters can also have a rigged, animated **3D model made in Blender** (walk, run, jump, climb and kick animations) and a **portrait** for the character screen. The full pipeline, from your photos to a playable character, is in **[docs/characters.md](docs/characters.md)**.
 
@@ -356,7 +358,7 @@ Each character uses one of two styles. Pick the one that suits the photo:
 | `id` | Short unique name, no spaces |
 | `name` | Shown in the HUD and on name tags |
 | `tagline`, `bio` | *(optional)* A short line and a few sentences for the character screen |
-| `stats` | *(optional)* `{ "pace", "stamina", "hops", "touch", "power" }`, each 1–10, adding up to 30 or less. Missing stats are 6 (average). See *Game modes and characters* above |
+| `stats` | *(optional)* `{ "pace", "stamina", "hops", "touch", "power", "brawl", "hunger" }`, each 0–10, adding up to 42 or less (unless `"legend": true`). Missing stats are 6 (average). See *Game modes and characters* above |
 | `portrait` | *(optional)* Picture for the character screen, relative to `public/characters/` (e.g. `"paddy/portrait.png"`). Without one, the game renders the character itself |
 | `model` | *(optional)* A rigged GLB made with `npm run characters` (e.g. `"paddy/model.glb"`). `style` is then only used if the model can't load. See [docs/characters.md](docs/characters.md) |
 | `photo` | Path relative to `public/characters/`. Use `null` for a placeholder |

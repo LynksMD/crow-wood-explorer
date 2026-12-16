@@ -150,6 +150,7 @@ export class Interiors {
     this.buyIndex[k] = i + 1;
     this.hud.say(room.staffName, line);
     this.hud.pop(`${item}!`, 'good');
+    this.player.eat?.(); // a bite or a drink: stamina back, and not peckish any more
     this.player.character?.trigger?.('Use'); // hand it over the counter
     this.waveAt = performance.now();
   }
