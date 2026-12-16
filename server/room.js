@@ -1,6 +1,6 @@
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED, NAME_MAX,
-  cleanName, cleanText, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
+  cleanText, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
   parkClock, WEEK, WAIT_LIMITS, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS,
 } from '../shared/protocol.js';
@@ -158,7 +158,7 @@ export class Room {
 
   async hello(conn, c, msg) {
     if (c.player || c.joining) return;
-    let name = cleanName(msg.name) || 'Player';
+    // (names are the server's, not the client's: msg.name is ignored. See guestName and below.)
     const character = cleanCharacter(msg.character) || 'explorer';
     let token = typeof msg.token === 'string' && /^[a-f0-9]{32}$/.test(msg.token) ? msg.token : randomToken();
     // (a token only gets back into a slot signed in as the same account, or as a guest for a guest's)
@@ -167,7 +167,8 @@ export class Room {
     // Coming back (dropped connection, reload, second tab): same slot, same id.
     const existing = [...this.players.values()].find((p) => p.token === token);
     if (existing) {
-      name = this.uniqueName(name, existing.id);
+      // back into their slot: same name as before (a guest stays "Guest 2" across a reconnect)
+      const { name } = existing;
       this.timers.clearTimeout(c.helloTimer);
       this.timers.clearTimeout(existing.graceTimer);
       if (existing.conn && existing.conn !== conn) {
@@ -178,7 +179,6 @@ export class Room {
       }
       existing.conn = conn;
       existing.away = false;
-      existing.name = name;
       existing.character = character;
       c.player = existing;
       if (this.hostId === null) this.pickHost();
@@ -207,7 +207,9 @@ export class Room {
       this.send(conn, { t: 'full', max: MAX_PLAYERS });
       return this.drop(conn, 4003, 'lobby full');
     }
-    name = this.uniqueName(name, null);
+    // signed in: their account's username; otherwise "Guest 1", "Guest 2"… (the lowest number free here).
+    // uniqueName still covers one account in two browsers at once ("Crow_King (2)")
+    const name = this.uniqueName(account ? account.username : this.guestName(), null);
     const p = {
       id: this.nextId++, token, account, name, character, conn, away: false,
       p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
@@ -225,6 +227,14 @@ export class Room {
     this.log(`[${this.code}] ${name} joined (${this.players.size}/${MAX_PLAYERS})`);
   }
 
+  /** "Guest N" with the lowest N nobody in this lobby has (usernames can't look like it: "guest" is reserved, no spaces). */
+  guestName() {
+    const taken = new Set([...this.players.values()].map((o) => o.name.toLowerCase()));
+    let n = 1;
+    while (taken.has(`guest ${n}`)) n++;
+    return `Guest ${n}`;
+  }
+
   /** Two people can't go by the same name in one lobby (nobody else can be "Paddy" while Paddy's here). */
   uniqueName(name, selfId) {
     const taken = (n) => [...this.players.values()].some((o) => o.id !== selfId && o.name.toLowerCase() === n.toLowerCase());
@@ -235,7 +245,7 @@ export class Room {
 
   welcome(p) {
     return {
-      t: 'welcome', v: PROTOCOL_VERSION, id: p.id, token: p.token, code: this.code, max: MAX_PLAYERS, host: this.hostId,
+      t: 'welcome', v: PROTOCOL_VERSION, id: p.id, name: p.name, token: p.token, code: this.code, max: MAX_PLAYERS, host: this.hostId,
       players: [...this.players.values()].filter((o) => o.id !== p.id).map((o) => this.summary(o)),
       profile: p.profile, you: p.p,
       cars: [...this.cars].map(([i, c]) => ({ i, ...c })),

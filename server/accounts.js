@@ -42,10 +42,10 @@ export const LIMITS = {
 
 export const USERNAME_RE = /^[a-zA-Z0-9_]{3,16}$/;
 
-/** The character ids in public/characters/characters.json (a test checks this list against it). */
-export const CHARACTER_IDS = ['explorer', 'friend', 'bobby', 'shep', 'ben'];
+// (The characters' names aren't reserved: the friends they're drawn from can take them as usernames, Paddy 2026-12-16.
+// Lobbies show your username; without an account you're "Guest 1", "Guest 2"…, which is why "guest" stays reserved.)
 const RESERVED = ['admin', 'administrator', 'mod', 'moderator', 'system', 'server', 'keeper', 'support', 'root', 'null', 'undefined',
-  'staff', 'owner', 'official', 'crowwood', 'guest', 'player', 'anonymous', 'yusuf', ...CHARACTER_IDS];
+  'staff', 'owner', 'official', 'crowwood', 'guest', 'player', 'anonymous', 'yusuf'];
 // refused anywhere inside a name (after lookalikes are folded: see skeleton)
 const BAD_ANYWHERE = ['fuck', 'shit', 'cunt', 'nigg', 'nlgg', 'wank', 'twat', 'whore', 'retard', 'bitch', 'bastard', 'nazi', 'hitler',
   'faggot', 'tranny', 'kike', 'slut', 'rapist', 'paedo', 'pedo', 'molest', 'porn', 'penis', 'vagina', 'dildo', 'jizz', 'spastic'];

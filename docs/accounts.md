@@ -33,7 +33,7 @@ All JSON. Errors are `{ "error": "<code>", "message": "<human text>" }`. Every r
 
 ## Usernames and passwords
 
-- **Username**: 3–16 of `a-z A-Z 0-9 _`. Anything else is refused, so there are no unicode lookalikes (Cyrillic "а", full-width letters, zero-width spaces). The display case is kept. Uniqueness is checked on a **skeleton**: lower case with `0→o`, `1/i→l`, `3→e`, `4→a`, `5→s`, `7→t`, `8→b` and no underscores. Once `CrowKing` exists, `crowking`, `Cr0wK1ng` and `crow_king` are all taken. Reserved: admin, administrator, mod, moderator, system, server, keeper, support, root, null, undefined, a few more staff-like names, and every character id in `public/characters/characters.json` (a test checks the list). A short profanity list is refused. Unambiguous words are refused anywhere in a name. Short ones that also occur inside ordinary words are refused only as the whole name, so "Dickson" and "Peacock_7" are fine. Lookalikes count here too.
+- **Username**: 3–16 of `a-z A-Z 0-9 _`. Anything else is refused, so there are no unicode lookalikes (Cyrillic "а", full-width letters, zero-width spaces). The display case is kept. Uniqueness is checked on a **skeleton**: lower case with `0→o`, `1/i→l`, `3→e`, `4→a`, `5→s`, `7→t`, `8→b` and no underscores. Once `CrowKing` exists, `crowking`, `Cr0wK1ng` and `crow_king` are all taken. Reserved: admin, administrator, mod, moderator, system, server, keeper, support, root, null, undefined, a few more staff-like names, and **guest** (lobbies call people without an account "Guest 1", "Guest 2"…, so no username can look like one: `Guest1` and `guest_2` are refused too). The characters' names (bobby, ben, shep…) are **not** reserved: the friends they're drawn from can take them, once each, since lookalikes still count as taken (`b0bby` once `Bobby` exists). A short profanity list is refused. Unambiguous words are refused anywhere in a name. Short ones that also occur inside ordinary words are refused only as the whole name, so "Dickson" and "Peacock_7" are fine. Lookalikes count here too.
 - **Password**: 8–128 characters. Not the username (in any case), and not one of the ~150 most common passwords.
 - **Hashing**: PBKDF2-SHA256, 100,000 iterations (the Workers maximum), a 16-byte random salt per user. It's stored as `pbkdf2$100000$<salt>$<hash>` and compared in constant time. A log-in for an unknown username is checked against a dummy hash, so it takes as long as a wrong password and gets the same `bad_credentials`.
 - **Recovery code**: `XXXX-XXXX-XXXX-XXXX` from 32 characters (no 0/O/1/I). Case, spaces and dashes don't matter when it's typed. Only its SHA-256 is stored. Using it sets a new password, ends every session and gives a **new** code. The old one never works again, even if two recoveries race.
@@ -67,7 +67,7 @@ In front of that, the Worker has `AUTH_LIMIT`, a Workers rate-limit binding (nam
 The server keeps only what it understands:
 
 - `profile` always goes through `fairProfile` (server/room.js + [`server/fairplay.js`](../server/fairplay.js)). That means no money nobody could earn, unbelievable records dropped, stars capped, only the 24 crows, and only cosmetics the progress has unlocked. Money spent never goes down, even if a save leaves it out.
-- `character` must be a character id. `name` goes through the lobby's `cleanName`.
+- `character` must be a character id. `name` goes through the lobby's `cleanName`. It's no longer shown anywhere (lobbies use your username) and is only kept so older saves still load.
 - `story` (≤ 24 KiB) and `friends` (≤ 16 KiB) must be plain JSON: depth ≤ 6, ≤ 200 keys per object, ≤ 500 items per array, strings ≤ 500 characters. Keys like `__proto__` and `constructor` are dropped.
 - `records`: numbers only, at most 32, each under its ceiling.
 - Unknown top-level keys are dropped. A section over its cap, or a save over 48 KiB, is refused with 400 `bad_save`.
@@ -92,7 +92,7 @@ On `/room/<code>` the Worker:
 2. sets `X-Account-Id` to the user's id if the `cw_session` cookie resolves to a live session **and** the handshake's `Origin` is this site (so another site can't open a signed-in socket with a visitor's cookie);
 3. forwards the handshake to the lobby. (This is `lobbyHeaders` in server/accounts.js; `npm run server` does the same.)
 
-The lobby (`Room.connect(conn, { accountId })`) loads a signed-in player's profile from the account (`verified`) and saves back to it. Guests keep the token path exactly as before. A token gets a player back into their slot only when they're signed in as the same account, or are a guest for a guest's slot. `welcome` has `account: { username }` or `null`.
+The lobby (`Room.connect(conn, { accountId })`) loads a signed-in player's profile from the account (`verified`) and saves back to it. Guests keep the token path exactly as before. A token gets a player back into their slot only when they're signed in as the same account, or are a guest for a guest's slot. `welcome` has `account: { username }` or `null`, and `name`: what the lobby calls you. In a lobby a signed-in player **is** their username, and a guest is "Guest 1", "Guest 2"… (the lowest number free there). The name a browser sends in `hello` is ignored.
 
 **Guest claim**: sign-up can carry the browser's `explorer.token`. If the Profiles DO has a profile for it, that's copied into the new account's `data.profile` (through `fairProfile`) and deleted from the token, so it can't be claimed twice.
 
@@ -131,7 +131,7 @@ Delete `server/.data/accounts.json` (dev) or `.wrangler/state` (wrangler dev) to
 
 ## Known limits
 
-- **Locking someone out**: 10 wrong passwords for a username in 15 minutes blocks that username's log-in and recovery for a while, even for its owner. That's the price of stopping password guessing.
+- **Locking someone out**: 10 wrong passwords for a username from one address in 15 minutes blocks that address only. Only 100 failures from everywhere block the owner too, for a while. That's the price of stopping password guessing spread over many addresses.
 - **One Durable Object**: every account request goes through one object, and each password hash takes tens of milliseconds of its CPU. That's plenty for a friends' game, and the per-address limits stop anyone filling its queue.
 - **A lost recovery code plus a forgotten password** means the account is gone. There's no email, by design.
 - **Claim race**: if a guest is in a lobby while they sign up, the lobby can save their token profile again when they leave, so another new account could claim it once more. It's their own progress, and it only reaches their own copy, never `verified`.

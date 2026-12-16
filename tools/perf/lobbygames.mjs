@@ -79,8 +79,8 @@ try {
   await A.page.click('#btn-online');
   await A.page.waitForSelector('#btn-pick', { visible: true });
   await A.page.click('#btn-pick');
-  await A.page.waitForSelector('#online-name', { visible: true });
-  await A.page.type('#online-name', 'Alice');
+  // (no accounts here, so the lobby names them itself: A, who makes the lobby, is "Guest 1" and B is "Guest 2")
+  await A.page.waitForSelector('#btn-create', { visible: true });
   await A.page.click('#btn-create');
   if (!(await waitFor(A, () => window.game.online.myId !== null && !window.game.menu.isOpen))) throw new Error('A never got into a lobby');
   const code = await A.ev(() => window.game.online.code);
@@ -88,15 +88,14 @@ try {
   await B.page.click('#btn-online');
   await B.page.waitForSelector('#btn-pick', { visible: true });
   await B.page.click('#btn-pick');
-  await B.page.waitForSelector('#online-name', { visible: true });
-  await B.page.type('#online-name', 'Bob');
+  await B.page.waitForSelector('#btn-join', { visible: true });
   await B.page.type('#online-code', code);
   await B.page.click('#btn-join');
   if (!(await waitFor(B, () => window.game.online.myId !== null && !window.game.menu.isOpen))) throw new Error('B never got into the lobby');
   await waitFor(A, () => window.game.online.remotes.size === 1);
   check('with 2 players, all five can be started; the guest sees who can start them',
     (await A.ev(() => document.querySelectorAll('#lobby-games [data-start]:not(:disabled)').length === 5))
-    && (await B.ev(() => document.querySelector('#lobby-games .lg-hint')?.textContent.includes('Alice'))));
+    && (await B.ev(() => document.querySelector('#lobby-games .lg-hint')?.textContent.includes('Guest 1'))));
   const [idA, idB] = [await A.ev(() => window.game.online.myId), await B.ev(() => window.game.online.myId)];
 
   /* ------------------------------------------------------------ Once Bounce */
@@ -106,7 +105,7 @@ try {
     const inA = await waitFor(A, () => window.game.football.link?.seat === 0);
     const inB = await waitFor(B, () => window.game.football.link?.seat === 1);
     check('both are in an online Once Bounce match, at opposite ends', inA && inB && (await A.ev(() => window.game.football.youSide)) === -(await B.ev(() => window.game.football.youSide)));
-    check('the scoreboard has their names', await A.ev(() => document.querySelector('#game-side-cpu .game-name').textContent === 'Bob') && await B.ev(() => document.querySelector('#game-side-cpu .game-name').textContent === 'Alice'));
+    check('the scoreboard has their names', await A.ev(() => document.querySelector('#game-side-cpu .game-name').textContent === 'Guest 2') && await B.ev(() => document.querySelector('#game-side-cpu .game-name').textContent === 'Guest 1'));
     const serving = await waitFor(A, () => window.game.football.m?.phase === 'serve' && window.game.football.m.server === 0, null, 30000);
     check('Alice serves first (her end, her ball)', serving);
     await A.ev(() => window.game.input.press('KeyF')); // drop the ball… and don't touch it

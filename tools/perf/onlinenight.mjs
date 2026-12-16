@@ -57,8 +57,8 @@ try {
   await A.page.click('#btn-online');
   await A.page.waitForSelector('#btn-pick', { visible: true });
   await A.page.click('#btn-pick');
-  await A.page.waitForSelector('#online-name', { visible: true });
-  await A.page.type('#online-name', 'Alice');
+  // (no accounts here, so the lobby names them itself: A, who makes the lobby, is "Guest 1" and B is "Guest 2")
+  await A.page.waitForSelector('#btn-create', { visible: true });
   await A.page.click('#btn-create');
   const aIn = await waitFor(A, () => window.game.online.myId !== null && !window.game.menu.isOpen);
   const code = await A.ev(() => window.game.online.code);
@@ -67,8 +67,7 @@ try {
   await B.page.goto(invite.href, { waitUntil: 'load' });
   await B.page.waitForFunction(() => window.game && document.getElementById('menu')?.classList.contains('ready'), { timeout: LOAD_MS, polling: 500 });
   await B.page.click('#btn-pick');
-  await B.page.waitForSelector('#online-name', { visible: true });
-  await B.page.type('#online-name', 'Bob');
+  await B.page.waitForSelector('#btn-join', { visible: true });
   await B.page.click('#btn-join');
   const bIn = await waitFor(B, () => window.game.online.myId !== null && !window.game.menu.isOpen);
   if (!bIn) throw new Error('B never got into the lobby');
@@ -202,7 +201,7 @@ try {
     a: await A.ev(() => { const n = window.game.night; return { down: n.keeperDown, state: n.kp.state, open: n.gates.every((g) => !g.locked), seen: n.keeper.object.visible, toast: document.getElementById('toast').textContent }; }),
     b: await B.ev(() => { const n = window.game.night; return { down: n.keeperDown, state: n.kp.state, open: n.gates.every((g) => !g.locked), seen: n.keeper.object.visible, won: n.showdown.won }; }),
   };
-  check('B wins the showdown: he\'s gone for everyone, the gates open on A and B, and A hears who did it', again && beat && doneB && after.b.won && after.a.down && after.b.down && after.a.state === 'off' && after.b.state === 'off' && after.a.open && after.b.open && !after.a.seen && !after.b.seen && /Bob knocked/.test(after.a.toast), JSON.stringify({ again, beat, doneB, ...after }));
+  check('B wins the showdown: he\'s gone for everyone, the gates open on A and B, and A hears who did it', again && beat && doneB && after.b.won && after.a.down && after.b.down && after.a.state === 'off' && after.b.state === 'off' && after.a.open && after.b.open && !after.a.seen && !after.b.seen && /Guest 2 knocked/.test(after.a.toast), JSON.stringify({ again, beat, doneB, ...after }));
 
   // anyone can skip the night: B (not the host) presses Z, and the lobby's clock jumps to the morning for both
   const dayOf = (P) => P.ev(() => window.game.night.minutes);
@@ -225,7 +224,7 @@ try {
   const dusk = await waitFor(B, () => window.game.night.minutes > 19 * 60 + 50 && window.game.night.minutes < 20 * 60, null, 15000);
   await sleep(300);
   const dk = { A: +(await dayOf(A)).toFixed(1), B: +(await dayOf(B)).toFixed(1), toastB: await toast(B) };
-  check('A skips the day online: just before 8 pm on both screens, and B hears who did it', dusk && Math.abs(dk.A - dk.B) < 1 && /Alice skipped the day/.test(dk.toastB), JSON.stringify(dk));
+  check('A skips the day online: just before 8 pm on both screens, and B hears who did it', dusk && Math.abs(dk.A - dk.B) < 1 && /Guest 1 skipped the day/.test(dk.toastB), JSON.stringify(dk));
 
   // B leaves: on its own again it carries on from the lobby's time (not back to its own ?time=08:00)
   await B.ev(() => window.game.online.leave());

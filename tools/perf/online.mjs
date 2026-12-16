@@ -75,8 +75,8 @@ try {
   await A.page.click('#btn-online');
   await A.page.waitForSelector('#btn-pick', { visible: true });
   await A.page.click('#btn-pick');
-  await A.page.waitForSelector('#online-name', { visible: true });
-  await A.page.type('#online-name', 'Alice');
+  // (no accounts here, so the lobby names them itself: A, who makes the lobby, is "Guest 1" and B is "Guest 2")
+  await A.page.waitForSelector('#btn-create', { visible: true });
   await A.page.click('#btn-create');
   const aIn = await waitFor(A, () => window.game.online.myId !== null && !window.game.menu.isOpen);
   code = await A.ev(() => window.game.online.code);
@@ -91,22 +91,21 @@ try {
   const note = await B.ev(() => document.getElementById('chars-note').textContent);
   check('invite link shows the invite', note.includes(code), JSON.stringify(note));
   await B.page.click('#btn-pick');
-  await B.page.waitForSelector('#online-name', { visible: true });
+  await B.page.waitForSelector('#btn-join', { visible: true });
   check('invite fills in the code', (await B.ev(() => document.getElementById('online-code').value)) === code);
-  await B.page.type('#online-name', 'Bob');
   await B.page.click('#btn-join');
   const bIn = await waitFor(B, () => window.game.online.myId !== null && !window.game.menu.isOpen);
   check('B joins by invite link', bIn, bIn ? '' : await B.ev(() => document.getElementById('online-status').textContent));
   if (!bIn) throw new Error('B never got into the lobby');
 
   // --- each sees the other, drawn with a character and a name label
-  check('A sees B', await waitFor(A, () => [...window.game.online.remotes.values()].some((r) => r.name === 'Bob' && r.ready)));
-  check('B sees A', await waitFor(B, () => [...window.game.online.remotes.values()].some((r) => r.name === 'Alice' && r.ready)));
+  check('A sees B', await waitFor(A, () => [...window.game.online.remotes.values()].some((r) => r.name === 'Guest 2' && r.ready)));
+  check('B sees A', await waitFor(B, () => [...window.game.online.remotes.values()].some((r) => r.name === 'Guest 1' && r.ready)));
   check('lobby panel shows 2/4', await waitFor(B, () => document.getElementById('lobby-count')?.textContent === '2/4'));
   check('A is the ball host', (await A.ev(() => window.game.online.hostId === window.game.online.myId)) && (await B.ev(() => window.game.online.hostId !== window.game.online.myId)));
 
   // --- movement: A walks forward, B sees A's character move
-  const remoteA = () => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r ? [r.object.position.x, r.object.position.z] : null; };
+  const remoteA = () => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Guest 1'); return r ? [r.object.position.x, r.object.position.z] : null; };
   const before = await B.ev(remoteA);
   const aBefore = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   // hold W until A has covered some ground (CI renders in software at a few frames a second, and the
@@ -124,7 +123,7 @@ try {
   // --- map travel (teleport) is accepted and shown
   const tp = await A.ev(() => { const g = window.game, p = g.player.position; g.player.teleport(p.x + 40, p.z + 10, 0); g.online.travelled(); return [g.player.position.x, g.player.position.z]; });
   // (polling, not a fixed sleep: CI renders in software at about a frame a second)
-  await waitFor(B, (t) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r && Math.hypot(r.object.position.x - t[0], r.object.position.z - t[1]) < 1.5; }, tp, 30000);
+  await waitFor(B, (t) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Guest 1'); return r && Math.hypot(r.object.position.x - t[0], r.object.position.z - t[1]) < 1.5; }, tp, 30000);
   const afterTp = await B.ev(remoteA);
   const aNow = await A.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   check('teleport is shared, not corrected', Math.hypot(afterTp[0] - tp[0], afterTp[1] - tp[1]) < 1.5 && Math.hypot(aNow[0] - tp[0], aNow[1] - tp[1]) < 3, `B sees ${afterTp.map((n) => n.toFixed(1))}, A at ${aNow.map((n) => n.toFixed(1))}`);
@@ -147,13 +146,13 @@ try {
   // --- a punch (src/game/Brawl.js): A steps up to B and presses V; B sees it and is knocked back
   const bAt = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   await A.ev((b) => { const g = window.game; g.player.teleport(b[0], b[1] + 1, 0); g.online.travelled(); }, bAt); // (facing north, at B)
-  await waitFor(B, (b) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r && Math.hypot(r.object.position.x - b[0], r.object.position.z - b[1] - 1) < 1.2; }, bAt, 30000);
+  await waitFor(B, (b) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Guest 1'); return r && Math.hypot(r.object.position.x - b[0], r.object.position.z - b[1] - 1) < 1.2; }, bAt, 30000);
   await waitFor(A, () => window.game.online.strikeTargets().length > 0, null, 30000);
   const bBefore = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
   // (every toast B shows, so a short one isn't missed between polls on a slow CI machine)
   await B.ev(() => { const h = window.game.brawl.hud, t = h.toast.bind(h); window.__toasts = []; h.toast = (m, ...a) => { window.__toasts.push(m); return t(m, ...a); }; });
   await A.page.keyboard.press('KeyV');
-  const punched = await waitFor(B, () => window.__toasts.some((m) => m.includes('Alice punched you')), null, 30000);
+  const punched = await waitFor(B, () => window.__toasts.some((m) => m.includes('Guest 1 punched you')), null, 30000);
   // (polling: the knock-back plays out over frames, and CI renders about one a second)
   await waitFor(B, (b0) => window.game.player.position.z < b0[1] - 0.15, bBefore, 15000);
   const bAfter = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
@@ -260,13 +259,13 @@ try {
     const spot = g.world.collision.findFreeSpot(s.x - Math.cos(s.yaw) * 1.6, s.z + Math.sin(s.yaw) * 1.6, 0.42);
     g.player.teleport(spot.x, spot.z); g.online.travelled();
   }, carId);
-  const offer = await waitFor(B, () => /^F get in with Alice/.test(window.game.vehicles.interact(false)), null, 20000);
+  const offer = await waitFor(B, () => /^F get in with Guest 1/.test(window.game.vehicles.interact(false)), null, 20000);
   check('B is offered the passenger seat', offer, await B.ev(() => window.game.vehicles.interact(false)));
   await B.page.keyboard.press('KeyF');
   check('B gets in as a passenger', await waitFor(B, (id) => window.game.vehicles.riding?.v.slot.id === id && window.game.vehicles.riding.seat === 1 && !window.game.player.object.visible, carId, 20000));
   check('A sees B get in (seat 1, hidden in the car)', await waitFor(A, (id) => {
     const r = [...window.game.online.remotes.values()][0];
-    return r.carId === id && r.seat === 1 && !r.character.object.visible && window.__toasts.includes('Bob got in');
+    return r.carId === id && r.seat === 1 && !r.character.object.visible && window.__toasts.includes('Guest 2 got in');
   }, carId, 30000));
   // A drives off: B's game carries B along with the car, and the server doesn't pull B back
   const car0 = await A.ev(() => { const s = window.game.vehicles.driving.state; return [s.x, s.z]; });
@@ -291,7 +290,7 @@ try {
   check('B gets out', await waitFor(B, () => !window.game.vehicles.riding && window.game.player.object.visible, null, 20000));
   check('A sees B get out, on foot by the car', await waitFor(A, () => {
     const g = window.game, r = [...g.online.remotes.values()][0], s = g.vehicles.driving.state;
-    return r.carId === null && r.character.object.visible && window.__toasts.includes('Bob got out') && Math.hypot(r.object.position.x - s.x, r.object.position.z - s.z) < 4;
+    return r.carId === null && r.character.object.visible && window.__toasts.includes('Guest 2 got out') && Math.hypot(r.object.position.x - s.x, r.object.position.z - s.z) < 4;
   }, null, 30000));
   await A.ev(() => window.game.vehicles.exit(true));
 

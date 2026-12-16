@@ -3,7 +3,8 @@
  * Messages are small JSON objects with a `t` (type) field. See docs/online.md.
  *
  * client → server
- *   hello  { name, character, token?, create }       join (create: make the lobby if it's empty)
+ *   hello  { character, token?, create }             join (create: make the lobby if it's empty). Any `name` sent is ignored:
+ *                                                     the server names you (your account's username, or "Guest N")
  *   st     { p:[x,y,z], f, s, m?, v? }               my position, facing, speed, mode ('car' + v: the car's id while driving)
  *   car    { i, p:[x,y,z], r, u?:[vx,vz], k? }       I left car i here, facing r (u: still rolling; sent again when it stops; k:1 still locked: a parked car I shunted)
  *   tp     { p:[x,y,z] }                             I travelled (map click); rate-limited
@@ -27,7 +28,7 @@
  *   in     { s, p:[x,y,z] }                          I went into building s ('pub:w350342616'; a shop, takeaway, pub or a friend's house) and am now at p in its room, or (s null) came back out onto the street at p
  *
  * server → client
- *   welcome { id, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null, account }
+ *   welcome { id, name: what you're called here, token, code, max, host, players:[…], profile, cars:[{ i, p, r }], clock: the park clock now (parkClock), keeper: last kp or null, account }
  *   (welcome.account: { username } when this connection is signed in to an account, else null. The server alone decides
  *    that, from the session cookie on the WebSocket handshake (server/worker.js, docs/accounts.md); nothing in hello can
  *    claim it. A signed-in player's profile is the account's lobby-verified progress, and their saves go back there;

@@ -9,7 +9,7 @@ Online play is a private lobby for up to 4 people, joined by link or code. One s
 
 The server is a referee, not a simulator. Movement is predicted by each player's browser. The server:
 
-- handles who's in the lobby (4 max), nicknames and characters;
+- handles who's in the lobby (4 max), their names and characters. The **server** names everyone: a signed-in player shows as their account username ([accounts.md](accounts.md)), and anyone without an account is "Guest 1", "Guest 2", "Guest 3"… (the lowest number free in that lobby, kept if they drop out and reconnect into their slot). Whatever name a browser sends is ignored;
 - picks the **ball host**, the player whose browser simulates the cage ball (the lobby creator, then the longest-standing player if they leave). The others predict their own kicks and ease towards the host's ball;
 - checks speed and map bounds and sends a correction if a position isn't possible. It allows one map-travel teleport every 3 s;
 - rate-limits everything (about 40 messages/s per player; kicks, chat, gates and saves have their own limits) and drops a connection that keeps flooding;
@@ -37,9 +37,9 @@ A browser can be made to send anything, so the server assumes some player is run
 - **Ball**: a ball that moves further than it can fly between updates was teleported, so it can't score in the cage, and a Once Bounce landing doesn't count, for 1.5 s.
 - **Once Bounce landings**: the other player's game watches the same ball and says where it saw it land (`seen`). A landing that would win the reporter the point waits up to 1.5 s for that. If the two games disagree, the point is played again. A witness who disagrees more than twice in a match isn't asked again that match. With no word at all (an older game), the report stands.
 - **Cars**: only a car you drove in the last 2 minutes (within 60 m), one you shunted while driving (within 30 m, still locked), or Shep's van if you're Shep, can be reported parked.
-- **Names**: two people can't share a name in a lobby (case ignored). The second is "Name (2)".
+- **Names**: the server picks them (above), so nobody can call themselves "Paddy" or "Admin". The same account signed in from two browsers at once is "Name" and "Name (2)".
 - **Ball reset**: one "ball back in the cage" request per player every 3 s.
-- **Text**: names and chat lose control, zero-width and direction-flipping characters (so nobody can pass as "Paddy" with a hidden character, or reverse a chat line), and a letter keeps at most 3 accents (no "zalgo" smears). The game shows all of it as plain text, never HTML.
+- **Text**: chat loses control, zero-width and direction-flipping characters (so nobody can pass as "Paddy" with a hidden character, or reverse a chat line), and a letter keeps at most 3 accents (no "zalgo" smears). The game shows all of it as plain text, never HTML.
 - **Saves**: `__proto__`, `constructor` and `prototype` keys are dropped.
 - **Requests**: the game's files are served by Cloudflare without running the Worker (free and unlimited). Anything else that reaches the Worker (`/health`, missing paths) is limited to 120 a minute per address (`SITE_LIMIT`).
 

@@ -20,19 +20,25 @@ function harness() {
   };
   const store = new Map();
   const profiles = { load: async (k) => store.get(k) ?? null, save: async (k, d) => { store.set(k, structuredClone(d)); } };
-  const room = new Room('CROW-TEST2', { profiles, now: clock.now, timers: clock });
-  const conn = () => {
+  // signed-in players (the Worker resolves the cookie to an accountId: server/accounts.js): id → { username, profile }
+  const accounts = new Map();
+  const room = new Room('CROW-TEST2', {
+    profiles, now: clock.now, timers: clock,
+    accounts: { load: async (id) => accounts.get(id) ?? null, save: async () => {} },
+  });
+  const conn = (accountId = null) => {
     const c = { inbox: [], closed: null, send: (s) => c.inbox.push(JSON.parse(s)), close: (code) => { c.closed = code; } };
     c.last = (type) => [...c.inbox].reverse().find((m) => m.t === type);
-    room.connect(c);
+    room.connect(c, { accountId });
     return c;
   };
-  const join = async (name, extra = {}) => {
-    const c = conn();
+  /** extra.accountId: join signed in as that account (put it in `accounts` first). */
+  const join = async (name, { accountId = null, ...extra } = {}) => {
+    const c = conn(accountId);
     await room.message(c, JSON.stringify({ t: 'hello', name, character: 'paddy', create: true, ...extra }));
     return c;
   };
-  return { room, clock, store, conn, join };
+  return { room, clock, store, accounts, conn, join };
 }
 
 test('room codes', () => {
@@ -49,8 +55,11 @@ test('players see each other join and move', async () => {
   const b = await join('Ben');
   const wa = a.last('welcome'), wb = b.last('welcome');
   assert.equal(wa.host, wa.id);
-  assert.deepEqual(wb.players.map((p) => p.name), ['Ann']);
-  assert.equal(a.last('join').player.name, 'Ben');
+  // (no accounts here: the server calls them Guest 1 and Guest 2, whatever names they sent)
+  assert.equal(wa.name, 'Guest 1');
+  assert.equal(wb.name, 'Guest 2');
+  assert.deepEqual(wb.players.map((p) => p.name), ['Guest 1']);
+  assert.equal(a.last('join').player.name, 'Guest 2');
 });
 
 test('movement is relayed, impossible moves are corrected', async () => {
@@ -267,8 +276,8 @@ test('passengers: friends ride along in a seat, one per seat, and the driver kee
   // a late joiner sees who's sat where
   const d = await join('Dee');
   const seen = d.last('welcome').players;
-  assert.equal(seen.find((p) => p.name === 'Cat').ps, 2);
-  assert.equal(seen.find((p) => p.name === 'Ann').ps, undefined);
+  assert.equal(seen.find((p) => p.name === 'Guest 3').ps, 2); // (Cat)
+  assert.equal(seen.find((p) => p.name === 'Guest 1').ps, undefined); // (Ann)
   // seats out of range are just riding nowhere: no passenger seat 4
   clock.advance(100);
   await room.message(d, JSON.stringify({ t: 'st', p: [6, 0, 0], f: 0, s: 1, m: 'car', v: 9, ps: 4 }));
@@ -326,7 +335,7 @@ test('records and cosmetics reach the others (friends leaderboard), only when th
   await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 4.2, crowBits: 0b111, stars: 3, day: '2026-12-14|1,0,0' }, equipped: ['cap'] }));
   clock.advance(100);
   const b = await join('Ben');
-  const ann = b.last('welcome').players.find((p) => p.name === 'Ann');
+  const ann = b.last('welcome').players.find((p) => p.name === 'Guest 1');
   assert.deepEqual(ann.rec, { swingJump: 4.2, crows: 3, stars: 3 });
   assert.deepEqual(ann.eq, ['cap']);
   await onSwing();
@@ -380,7 +389,7 @@ test('going into a shop or pub and coming back out', async () => {
   clock.advance(300);
   await say(a, { t: 'in', s: 'takeaway:w1354519470-1', p: [600, 0, 2] });
   const c = await join('Cat');
-  assert.equal(c.last('welcome').players.find((p) => p.name === 'Ann').in, 'takeaway:w1354519470-1');
+  assert.equal(c.last('welcome').players.find((p) => p.name === 'Guest 1').in, 'takeaway:w1354519470-1');
   // map travel takes you out
   clock.advance(3500);
   await say(a, { t: 'tp', p: [0, 0, 0] });
@@ -641,11 +650,13 @@ test('abuse: asking for the ball back over and over only reaches the host once e
   assert.equal(a.inbox.filter((m) => m.t === 'kick').length, 2);
 });
 
-test('abuse: invisible, backwards and zalgo text is cleaned out of names and chat', async () => {
+test('abuse: the name a client sends is ignored; invisible, backwards and zalgo text is cleaned out of chat', async () => {
   const { room, join } = harness();
   const a = await join('Pa\u200bdd\u202ey\u0301\u0301\u0301\u0301\u0301\u0301');
-  const b = await join('Ben');
-  assert.equal(b.last('welcome').players[0].name, 'Pad' + 'dy\u0301'.normalize('NFC') + '\u0301\u0301\u0301', 'at most 3 accents on a letter');
+  const b = await join('Admin');
+  assert.equal(a.last('welcome').name, 'Guest 1');
+  assert.equal(b.last('welcome').players[0].name, 'Guest 1', 'nobody can call themselves anything: the server names guests');
+  assert.equal(a.last('join').player.name, 'Guest 2');
   await room.message(a, JSON.stringify({ t: 'say', text: '\u202egg ez\u2066  hi\ufeff \u{1f468}\u200d\u{1f469}\u200d\u{1f467}' }));
   assert.equal(b.last('say').text, 'gg ez hi \u{1f468}\u200d\u{1f469}\u200d\u{1f467}');
   await room.message(a, JSON.stringify({ t: 'say', text: '\u200b\u200b\u200b' })); // nothing left: not sent
@@ -682,12 +693,30 @@ test('abuse: nobody can drag cars about on foot, only ones they drove or just sh
   assert.equal(b.last('car').i, 41);
 });
 
-test('abuse: two people can\'t share a name in a lobby', async () => {
-  const { join } = harness();
-  await join('Paddy');
-  const b = await join('paddy');
-  const c = await join('Ben');
-  const names = c.last('welcome').players.map((p) => p.name);
-  assert.deepEqual(names, ['Paddy', 'paddy (2)']);
-  assert.ok(b);
+test('names: your username when signed in, otherwise the lowest free "Guest N", kept across a reconnect', async () => {
+  const { room, clock, accounts, join } = harness();
+  accounts.set('u1', { username: 'Bobby', profile: null });
+  const g1 = await join('whatever');
+  const bob = await join('Not Bobby', { accountId: 'u1' });
+  const g2 = await join('Paddy');
+  assert.deepEqual([g1, bob, g2].map((c) => c.last('welcome').name), ['Guest 1', 'Bobby', 'Guest 2']);
+  // Guest 1 drops out and comes back into the same slot (same token): still Guest 1, even with another name sent
+  const token = g1.last('welcome').token;
+  room.disconnect(g1);
+  const back = await join('Someone Else', { token });
+  assert.equal(back.last('welcome').name, 'Guest 1');
+  assert.equal(g2.last('back').name, 'Guest 1');
+  // Guest 1 leaves for good: the next guest takes the lowest free number
+  room.remove(room.players.get(back.last('welcome').id), 'left');
+  clock.advance(100);
+  assert.equal((await join('Newbie')).last('welcome').name, 'Guest 1');
+  assert.equal((await join('Another')).last('welcome').name, 'Guest 3');
+});
+
+test('names: one account in two browsers at once can\'t share a name (uniqueName)', async () => {
+  const { accounts, join } = harness();
+  accounts.set('u1', { username: 'Paddy', profile: null });
+  const a = await join('x', { accountId: 'u1' });
+  const b = await join('y', { accountId: 'u1' });
+  assert.deepEqual([a.last('welcome').name, b.last('welcome').name], ['Paddy', 'Paddy (2)']);
 });

@@ -69,7 +69,7 @@ export class LobbyGames {
   }
 
   name(id) {
-    if (id === this.myId) return this.online.savedName || 'You';
+    if (id === this.myId) return this.online.myName || 'You';
     return this.online.remotes.get(id)?.name || 'Someone';
   }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  AccountService, MemoryStore, SqlStore, LIMITS, SESSION_MS, PBKDF2_ITERATIONS, CHARACTER_IDS,
+  AccountService, MemoryStore, SqlStore, LIMITS, SESSION_MS, PBKDF2_ITERATIONS,
   hashPassword, verifyPassword, checkUsername, checkPassword, canonicalRecovery, sanitiseSave, lobbyHeaders,
 } from './accounts.js';
 import { Room } from './room.js';
@@ -129,15 +129,16 @@ test('usernames: shape, reserved names, profanity', async () => {
   for (const ok of ['Dickson', 'Cockburn', 'Peacock_7', 'classy', 'grapes']) assert.equal((await h.signup(ok)).status, 201, ok);
 });
 
-test('every character id is reserved (checked against public/characters/characters.json)', async () => {
+test('the friends can take their own names (character ids aren’t reserved), once each; guest names stay blocked', async () => {
   const raw = JSON.parse(fs.readFileSync(new URL('../public/characters/characters.json', import.meta.url), 'utf8'));
   const ids = (Array.isArray(raw) ? raw : raw.characters || Object.values(raw)).map((c) => c.id);
-  assert.ok(ids.length >= 5);
-  for (const id of ids) {
-    assert.ok(CHARACTER_IDS.includes(id), `${id} missing from CHARACTER_IDS`);
-    assert.ok(checkUsername(id.length >= 3 ? id : `${id}_x`).error || id.length < 3, id);
-    assert.ok(checkUsername(id.toUpperCase()).error, id);
-  }
+  for (const id of ['bobby', 'ben', 'shep']) assert.ok(ids.includes(id), `${id} is a character`);
+  const h = harness();
+  for (const [i, name] of ['Bobby', 'ben', 'SHEP'].entries()) assert.equal((await h.signup(name, PW, { ip: `198.51.100.${i}` })).status, 201, name);
+  // still one each: a lookalike of a taken name is a duplicate
+  for (const [i, copy] of ['b0bby', 'BOBBY', 'Sh3p'].entries()) assert.equal((await h.signup(copy, PW, { ip: `198.51.100.${10 + i}` })).status, 409, copy);
+  // lobbies call people without an account "Guest 1", "Guest 2"…: no account can look like one
+  for (const g of ['guest', 'Guest1', 'guest_2', 'GUEST_12', 'gu3st']) assert.equal(checkUsername(g).error ? 'refused' : 'allowed', 'refused', g);
 });
 
 test('unicode lookalikes are refused outright', async () => {
@@ -635,7 +636,7 @@ test('lobby: a signed-in player is welcomed by account and loads verified progre
   // …and another player sees none of them
   const b = await join('Other');
   assert.equal(b.last('welcome').account, null);
-  const seen = b.last('welcome').players.find((p) => p.name === 'Lob');
+  const seen = b.last('welcome').players.find((p) => p.name === 'Lobbyist'); // (signed in: the lobby shows the username, not the name sent)
   assert.deepEqual(seen.rec, {});
 });
 

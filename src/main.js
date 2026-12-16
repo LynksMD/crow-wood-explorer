@@ -127,7 +127,7 @@ async function main() {
     // an invite link: pick a character, then the lobby form is filled in
     menu.showCharacters('online', `You've been invited to lobby ${invited}. Pick who you'll play as, then join.`);
     document.getElementById('online-code').value = invited;
-    document.getElementById('online-status').textContent = `You've been invited to lobby ${invited}. Enter your name and press Join.`;
+    document.getElementById('online-status').textContent = `You've been invited to lobby ${invited}. Press Join.`;
   }
 
   // Post-processing first (G cycles High / Medium / Low), so each part of the world has its
@@ -449,18 +449,16 @@ async function main() {
   const showOnlinePanel = (open) => {
     if (!open) return menu.show(online.active ? 'modes' : 'characters');
     menu.show('online');
-    $('online-name').value ||= online.savedName;
+    // what you'll be called: your username, or "Guest 1", "Guest 2"… (the lobby server decides)
+    $('online-as').textContent = account.user
+      ? `You'll show as ${account.user.username}.`
+      : "You'll show as Guest 1, 2, 3… Make an account to play under your own name.";
     const inLobby = online.active;
     $('online-forms').hidden = inLobby;
     $('online-in').hidden = !inLobby;
     if (inLobby) $('online-in-code').textContent = online.code;
     onlineStatus('');
-    (inLobby ? $('btn-online-resume') : $('online-name').value ? $('btn-create') : $('online-name')).focus();
-  };
-  const nameOrComplain = () => {
-    const name = $('online-name').value.trim();
-    if (!name) { onlineStatus('Pick a name first, so your friends know who you are.', true); $('online-name').focus(); return null; }
-    return name;
+    (inLobby ? $('btn-online-resume') : $('online-code').value ? $('btn-join') : $('btn-create')).focus();
   };
   online.onStatus = (state, why) => {
     if (state === 'online' && hideSeek.active) hideSeek.stop(); // (in a lobby, hide and seek is everyone's: the host starts it)
@@ -475,19 +473,13 @@ async function main() {
   $('btn-online-back').addEventListener('click', () => showOnlinePanel(false));
   $('btn-online-resume').addEventListener('click', () => startPlaying('online'));
   $('btn-online-leave').addEventListener('click', () => { online.leave(); showOnlinePanel(true); });
-  $('btn-create').addEventListener('click', () => {
-    const name = nameOrComplain();
-    if (name) online.create(name);
-  });
+  $('btn-create').addEventListener('click', () => online.create());
   const joinFromForm = () => {
-    const name = nameOrComplain();
-    if (!name) return;
-    const res = online.join($('online-code').value, name);
+    const res = online.join($('online-code').value);
     if (res.error) onlineStatus(res.error, true);
   };
   $('btn-join').addEventListener('click', joinFromForm);
   $('online-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinFromForm(); });
-  $('online-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') ($('online-code').value ? joinFromForm() : online.create($('online-name').value.trim() || 'Player')); });
 
   // Chat (online): T to type, Enter to send
   const chat = $('chat');

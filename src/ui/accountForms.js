@@ -9,8 +9,12 @@ export const USERNAME_MAX = 16;
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 
-/** From the contract. The character ids are added by the caller (they come from characters.json). */
-export const RESERVED_NAMES = ['admin', 'administrator', 'mod', 'moderator', 'system', 'server', 'keeper', 'support', 'root', 'null', 'undefined'];
+/**
+ * The server's reserved names (server/accounts.js RESERVED). The characters' names aren't on it: the friends
+ * they're drawn from can have them. "guest" is, because lobbies call people without an account "Guest 1", "Guest 2"…
+ */
+export const RESERVED_NAMES = ['admin', 'administrator', 'mod', 'moderator', 'system', 'server', 'keeper', 'support', 'root', 'null', 'undefined',
+  'staff', 'owner', 'official', 'crowwood', 'guest', 'player', 'anonymous', 'yusuf'];
 
 /** The most common ones, so most of them get caught before the round trip (the server has the full list). */
 const COMMON_PASSWORDS = new Set([
@@ -28,7 +32,8 @@ export function usernameProblem(name, reserved = []) {
   if (/\s/.test(name)) return 'No spaces. Try an underscore instead, like crow_king.';
   if (!/^[a-zA-Z0-9_]+$/.test(name)) return 'Letters, numbers and underscores only.';
   const lower = name.toLowerCase();
-  if (RESERVED_NAMES.includes(lower) || reserved.some((r) => r.toLowerCase() === lower)) return 'That name is taken by the game. Try another.';
+  const bare = lower.replace(/[0-9_]+$/, ''); // ("guest_2" is "guest", as on the server)
+  if (RESERVED_NAMES.includes(lower) || RESERVED_NAMES.includes(bare) || reserved.some((r) => r.toLowerCase() === lower)) return 'That name is taken by the game. Try another.';
   return null;
 }
 
