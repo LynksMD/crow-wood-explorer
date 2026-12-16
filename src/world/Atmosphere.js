@@ -42,8 +42,8 @@ export class Atmosphere {
     u.mieDirectionalG.value = 0.84;
     u.sunPosition.value.copy(this.sunDir);
     // built-in drifting cloud layer: a typical "sunny spells" north-west England sky
-    u.cloudCoverage.value = 0.32;
-    u.cloudDensity.value = 0.55;
+    u.cloudCoverage.value = 0.42; // (realism pass: fuller fair-weather cumulus)
+    u.cloudDensity.value = 0.62;
     u.cloudScale.value = 0.00022;
     u.cloudSpeed.value = 0.00003;
     // The physical sky is very bright next to the sunlit ground once tone-mapped; scale it
@@ -76,7 +76,7 @@ export class Atmosphere {
     // cool sky fill in the shade, warm sun: the colour contrast that reads as "late afternoon"
     this.hemi = new THREE.HemisphereLight('#b4c9ef', '#55602f', 0.08); // cool sky fill; leaves room for warm sun/shade contrast
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight('#ffe7c7', 4.0);
+    this.sun = new THREE.DirectionalLight('#ffdfb6', 4.3); // golden late-afternoon sun
     this.sun.castShadow = true;
     this.shadowRange = 75;
     // where the shadow box is centred (light-space coordinates) and what that was computed for

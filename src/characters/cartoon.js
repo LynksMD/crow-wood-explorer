@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { realPeople, SURF } from './realism.js';
 
 /**
  * A modelled cartoon person (style "cartoon" in characters.json): the same simple capsule
@@ -80,7 +81,7 @@ function curlyHair(head, color, volume = 1) {
     const a = -0.75 + (1.5 * k) / 8, d = new THREE.Vector3(Math.sin(a) * 0.62, 0.5 + Math.abs(a) * 0.1, -Math.cos(a) * 0.78).normalize();
     add(d, 0.015 + rand() * 0.012, 0.038 + rand() * 0.01);
   }
-  const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  const mesh = new THREE.Mesh(mergeGeometries(geos), realPeople(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), SURF.hair));
   // a solid cap under the curls so no scalp shows between them
   const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, 1.25), STD(base.clone().multiplyScalar(0.7), 0.95));
   cap.scale.set(rx + 0.02, ry + 0.02, rz + 0.02);
@@ -92,7 +93,7 @@ function curlyHair(head, color, volume = 1) {
 
 function shortHair(head, color) {
   const { cx, cy, cz, rx, ry, rz } = head;
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, 1.3), STD(color, 0.9));
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, 1.3), realPeople(STD(color, 0.9), SURF.hair));
   cap.scale.set(rx + 0.015, ry + 0.015, rz + 0.015);
   cap.position.set(cx, cy + 0.01, cz);
   return cap;
@@ -130,10 +131,10 @@ function glasses(head, color) {
 /** Returns { body, legs, arms } in the same layout as the "head" style (unit height 1.75). */
 export function buildCartoon(look = {}, fallbackColor = '#3a86c8') {
   const o = look.outfit || {};
-  const skin = STD(look.skin || '#efc8ad', 0.65);
-  const jacket = STD(o.jacket || o.shirt || fallbackColor, 0.85);
-  const shirt = STD(o.shirt || '#ffffff', 0.75);
-  const trousers = STD(o.trousers || '#2f3b52', 0.9);
+  const skin = realPeople(STD(look.skin || '#efc8ad', 0.65), SURF.skin);
+  const jacket = realPeople(STD(o.jacket || o.shirt || fallbackColor, 0.85), SURF.cloth);
+  const shirt = realPeople(STD(o.shirt || '#ffffff', 0.75), SURF.cloth);
+  const trousers = realPeople(STD(o.trousers || '#2f3b52', 0.9), SURF.cloth);
   const shoes = STD(o.shoes || '#1b1b1d', 0.45);
   const blazer = o.top === 'blazer';
   const body = new THREE.Group();

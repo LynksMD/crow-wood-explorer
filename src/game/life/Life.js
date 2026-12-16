@@ -3,7 +3,7 @@ import { Network, laneAt } from './network.js';
 import { TrafficSim, KNOCK_MIN, TRAFFIC_COLOURS } from './traffic.js';
 import { WalkerSim } from './walkers.js';
 import { CrowSim } from './crows.js';
-import { Crowd, personGeometry, dogGeometry, crowGeometry } from './meshes.js';
+import { Crowd, personGeometry, dogGeometry, crowGeometry, HAIR_STYLES } from './meshes.js';
 import { carModel } from '../../world/estate.js';
 import { sidewalks } from '../../world/roads.js';
 import { pointInRing } from '../../world/osm.js';
@@ -118,7 +118,7 @@ export class Life {
   buildMeshes() {
     this.group = new THREE.Group();
     this.group.name = 'life';
-    this.people = new Crowd(personGeometry(), MAX.walkers, { name: 'life-people' });
+    this.people = new Crowd(personGeometry(), MAX.walkers, { name: 'life-people', person: true });
     this.dogs = new Crowd(dogGeometry(), MAX.dogs, { name: 'life-dogs' });
     this.birds = new Crowd(crowGeometry(), MAX.crows, { name: 'life-crows', castShadow: false });
     for (let i = 0; i < MAX.crows; i++) this.birds.setColor(i, 1, i % 3 ? '#16171a' : '#1d1f26');
@@ -348,6 +348,11 @@ export class Life {
     this.people.setColor(slot, 1, pick(TOPS));
     this.people.setColor(slot, 2, pick(LEGS));
     this.people.setColor(slot, 3, pick(HAIR));
+    // hair style, shorts, a hood, white trainers: from their own little hash, so the life
+    // simulation's random sequence (and everything that follows from it) is unchanged
+    let hs = Math.imul((this.spawned = (this.spawned || 0) + 1), 2654435761) >>> 0;
+    const r = () => ((hs = Math.imul(hs ^ (hs >>> 15), 2246822519) >>> 0) / 4294967296);
+    this.people.setVar(slot, Math.min(HAIR_STYLES - 1, Math.floor(r() * HAIR_STYLES)), r() < 0.18 ? 1 : 0, r() < 0.3 ? 1 : 0, r() < 0.45 ? 1 : 0);
     if (dog) {
       w.dog.slot = dslot;
       w.dog.scale = 0.72 + this.rand() * 0.45;
