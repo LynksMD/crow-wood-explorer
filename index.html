@@ -187,6 +187,7 @@
     <!-- What's on the shelf, in the fridge or behind the counter (src/game/interiors/ShopMenu.js) -->
     <div id="shop-menu" class="panel" role="dialog" aria-label="Shop" hidden>
       <div class="shop-head"><span class="game-title"></span><span class="shop-cash"></span></div>
+      <div class="shop-brief"></div>
       <div class="shop-items"></div>
       <div class="shop-said" role="status"></div>
       <button type="button" class="shop-close"><span class="on-keys"><kbd>F</kbd> </span>Done</button>
@@ -201,6 +202,8 @@
     <canvas id="minimap" width="180" height="180" title="Click (or press M) for the full map"></canvas>
     <!-- Left of the minimap: what's in your pocket (src/game/money.js) -->
     <div id="money" class="panel" title="Your money" aria-live="polite"></div>
+    <!-- Under that: the job you're on (src/game/jobs/Jobs.js) -->
+    <div id="job" class="panel" hidden><b></b><span></span><small></small><button type="button" title="Pack it in (you keep what you've earned)">✕</button></div>
 
     <!-- Real-world position + Google Maps reference: shown with the full map (M) -->
     <div id="position" class="panel">
@@ -269,6 +272,7 @@
         <tr><td>In a car</td><td><kbd>W</kbd>/<kbd>S</kbd> accelerate / brake and reverse · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> handbrake · <kbd>X</kbd> horn · <kbd>R</kbd> back onto the road · <kbd>F</kbd> get out (slow down first)</td></tr>
         <tr><td>Passenger (online)</td><td>Walk up to a car a friend is driving and press <kbd>F</kbd> to ride along · <kbd>F</kbd> get out (once it slows down)</td></tr>
         <tr><td>On a bike</td><td><kbd>F</kbd> get on one outside the shops, the chippies and the pubs or at the skate pad (a moped or motorbike: hot-wire it), or get off (slow down first) · <kbd>W</kbd>/<kbd>S</kbd> go / brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>Space</kbd> hop on a push bike; on a Sur-Ron, Talaria, moped or motorbike hold it and feather <kbd>W</kbd> to wheelie · <kbd>X</kbd> bell / horn. Hit something hard (or loop a wheelie) and you come off</td></tr>
+        <tr><td>Paper round</td><td>Ask Raj at the corner shop's counter if he's got any jobs · on a pedal bike (nothing else will do), <kbd>V</kbd> throws a paper at the door with the orange light</td></tr>
         <tr><td>Drifting</td><td>At speed, tap <kbd>Space</kbd> while steering into a corner, then hold <kbd>W</kbd> to keep the tail out (steer the other way to straighten up). Slides score drift points; crash and you lose them. Hit a mound in the park fast to get air.</td></tr>
         <tr><td><kbd>M</kbd></td><td>Full map (click to travel)</td></tr>
         <tr><td><kbd>C</kbd></td><td>Change character (each one has different stats)</td></tr>

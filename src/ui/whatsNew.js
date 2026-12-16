@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-paper-round',
+    date: '16 Dec 2026',
+    items: [
+      'You can earn money now: ask Raj at the corner shop if he\'s got any jobs going. The paper round\'s eight houses: follow the orange light and press V to lob a paper at the door as you ride past. The catch is it\'s pedal bikes only. Be quick for the bonus',
+    ],
+  },
+  {
     id: '2026-12-16-passengers',
     date: '16 Dec 2026',
     items: [

@@ -215,6 +215,16 @@ Walk up to a shelf, a fridge or the counter, face it and press `F` to see what's
 
 Everything on sale, with its price, is in `src/game/interiors/stock.js`.
 
+## Jobs: the paper round
+
+`F` at a corner shop's counter talks to Raj: **Buy something**, or **Got any jobs going?** Pick the paper round and he tells you what it pays and what the catch is before you say yes.
+
+The catch: it's **pedal bikes only**. You can't throw papers on foot, in a car, or on anything with a motor. There's a pedal bike outside the shops that have a round, and the orange light shows you to it. Then it's eight papers for eight houses on the estate: the light moves to the nearest one, they're all on the map, and any order will do. Press `V` (or **Throw**) within about 11 m of the front door as you ride past.
+
+It pays 20p a paper as each one lands, plus 90p if you finish before the bonus clock runs out. The clock starts when you get on the bike, and map travel loses you the bonus. ✕ on the panel (or telling Raj) packs it in, and you keep what you've earned. Online, everyone has their own round.
+
+The numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
+
 ## Challenges, hidden crows and things to wear
 
 Press `J` (or **★ Challenges**) for the challenge board. There are three **daily** challenges (new at midnight) and three **weekly** ones (new on Monday), built from the records the game already keeps: swing jumps, slide speed, roundabout spins, monkey bars, skateboard air and spins, drifts, Once Bounce, and the crows. Everyone gets the same challenges on the same day. Today's list sits under the minimap. Challenges earn **stars**, and a daily challenge done keeps your **streak** going.

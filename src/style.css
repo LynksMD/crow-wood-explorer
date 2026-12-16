@@ -227,12 +227,19 @@ body.touch .on-keys { display: none; }
 /* Your money, left of the minimap (src/game/money.js) */
 #money { top: 14px; right: 206px; padding: 5px 11px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd24a; }
 body.in-match #money { display: none; }
+#job { top: 54px; right: 206px; display: flex; align-items: center; gap: 8px; padding: 4px 5px 4px 11px; font-size: 13px; font-variant-numeric: tabular-nums; }
+#job[hidden], body.in-match #job { display: none; }
+#job span { font-weight: 800; color: #ff9d2e; }
+#job small { color: var(--muted); }
+#job button { padding: 2px 7px; font-size: 12px; }
 
 /* In a shop: what's on the shelf in front of you (src/game/interiors/ShopMenu.js) */
 #shop-menu { left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 23; width: min(400px, calc(100vw - 28px)); max-height: 88vh; overflow-y: auto; padding: 14px 16px; background: rgba(20, 26, 22, 0.95); }
 #shop-menu[hidden] { display: none; }
 .shop-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
 .shop-cash { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd24a; }
+.shop-brief { margin: 2px 2px 11px; font-size: 14px; line-height: 1.4; }
+.shop-brief:empty { display: none; }
 .shop-items { display: grid; gap: 5px; }
 .shop-items button { display: flex; align-items: center; gap: 9px; padding: 8px 11px; font-size: 14px; text-align: left; }
 .shop-items span { flex: 1; }
@@ -390,6 +397,7 @@ body.in-match #guide, body.in-match #coach { display: none; }
 @media (max-width: 640px) {
   #minimap { width: 120px; height: 120px; }
   #money { right: 142px; padding: 4px 8px; font-size: 14px; }
+  #job { top: 46px; right: 142px; font-size: 12px; gap: 6px; }
   #place { max-width: calc(100vw - 236px); padding: 8px 10px; }
   #position { bottom: 28px; padding: 8px 10px; }
   #position .buttons button { font-size: 11px; padding: 4px 7px; }
