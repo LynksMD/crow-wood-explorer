@@ -478,6 +478,33 @@
       ]
     },
     {
+      "type": "park_gate",
+      "width": 3,
+      "wings": [
+        0.7,
+        0.7
+      ],
+      "rotation": 90,
+      "note": "Bancroft Road entrance at the end of the alley: brick piers and tall dark-green gates like the Bongs entrance, open by day, locked by the keeper at night (issue #73; layout estimated, not from Street View)",
+      "lat": 53.3779131,
+      "lon": -2.7125002
+    },
+    {
+      "type": "bollards",
+      "spacing": 1.1,
+      "note": "Two bollards just inside the Bancroft Road gate: people and bikes get through, cars and vans can't (issue #73)",
+      "points": [
+        [
+          53.377918,
+          -2.7125123
+        ],
+        [
+          53.3779081,
+          -2.7125123
+        ]
+      ]
+    },
+    {
       "type": "surface",
       "note": "Paved forecourt in front of the shop parade on Bancroft Road",
       "points": [
