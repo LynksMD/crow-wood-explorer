@@ -40,6 +40,13 @@ export const NEWS = [
     ],
   },
   {
+    id: '2026-12-16-mega-loops',
+    date: '16 Dec 2026',
+    items: [
+      'Mega swing loops: keep pumping W and the swing goes right over the bar, faster every loop. Build as much power as you dare, then Space to let go.',
+    ],
+  },
+  {
     id: '2026-12-16-john-knife',
     date: '16 Dec 2026',
     items: [

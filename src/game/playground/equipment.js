@@ -101,12 +101,17 @@ export class Item {
  *
  * Mega swing (the mini-game): sat still, hold S to dig your heels in and walk the swing right
  * back. Let go from far enough back and it's a mega swing: wilder, higher, and Space flings
- * you off in a backflip (flip.js). Furthest fling is kept.
+ * you off in a backflip (flip.js). Furthest fling is kept. A mega swing has no top: keep
+ * pumping W and it goes right over the bar, loop after loop, faster each time, so you can
+ * build as much power as you dare before you let go.
  */
 const PULL_MAX = -1.45; // rad: as far back as you can walk the seat
 const MEGA_FROM = -0.75; // let go from further back than this: a mega swing
-const MEGA_MAX = 1.62; // rad: a mega swing goes past level before the chains go slack
 const MEGA_BOOST = 1.9; // you push off the seat with everything you've got
+const MEGA_LAUNCH = 30; // m/s: the hardest you can be flung off; the swing tops out spinning that fast
+const megaWMax = (s) => MEGA_LAUNCH / (s.l * MEGA_BOOST); // rad/s
+const TAU = Math.PI * 2;
+const wrap = (a) => a - TAU * Math.round(a / TAU); // to -π..π
 export class SwingSet extends Item {
   constructor(kit, def, id) {
     super(kit, def, id);
@@ -129,21 +134,34 @@ export class SwingSet extends Item {
       if (who?.startsWith('r:') && s.target !== null) {
         // someone else's swing: follow the angle their game sends
         const prev = s.th;
-        s.th += (s.target - s.th) * (1 - Math.exp(-14 * dt));
-        s.w = dt > 0 ? (s.th - prev) / dt : 0;
+        s.th = wrap(s.th + wrap(s.target - s.th) * (1 - Math.exp(-14 * dt))); // the short way round, so loops follow
+        s.w = dt > 0 ? wrap(s.th - prev) / dt : 0;
       } else if (s.pull && who === 'me') {
         s.w = 0; // heels in: held where you've walked it to
       } else if (s.th !== 0 || s.w !== 0 || s.drive !== 0) {
         if (!who) s.mega = s.pull = false;
-        const damp = !who ? 0.35 : s.mega ? 0.025 : 0.1, cap = s.mega ? MEGA_MAX : 1.35;
-        const n = 3, h = dt / n;
+        const damp = !who ? 0.35 : s.mega ? 0.025 : 0.1;
+        const n = 3, h = dt / n, th0 = s.th;
         for (let k = 0; k < n; k++) {
           const a = -(G / s.l) * Math.sin(s.th) - damp * s.w + s.drive;
           s.w += a * h;
           s.th += s.w * h;
         }
         s.drive = 0;
-        if (Math.abs(s.th) > cap) { s.th = Math.sign(s.th) * cap; s.w *= -0.25; if (s.mega) sfx.clank?.(); } // the chains go slack: clunk
+        if (s.mega) {
+          // no top to a mega swing: over the bar and round again
+          const wm = megaWMax(s);
+          s.w = Math.max(-wm, Math.min(wm, s.w));
+          if (Math.abs(s.th) > Math.PI) {
+            s.th = wrap(s.th);
+            if (who === 'me') {
+              s.loops = (s.loops || 0) + 1;
+              this.kit.hud.pop(s.loops === 1 ? 'LOOP!' : `${s.loops}× LOOP!`, 'perfect');
+              sfx.whoosh?.();
+            }
+          }
+        } else if (Math.abs(th0) <= 1.35 && Math.abs(s.th) > 1.35) { s.th = Math.sign(s.th) * 1.35; s.w *= -0.25; } // the chains go slack
+        else s.th = wrap(s.th); // left up high after a loop: it falls back down round the bar
         if (!who && Math.abs(s.th) < 0.003 && Math.abs(s.w) < 0.02) { s.th = 0; s.w = 0; }
       }
       // a creak at each end of a big swing
@@ -180,13 +198,14 @@ export class SwingSet extends Item {
       s.pull = false;
       if (s.th <= MEGA_FROM) {
         s.mega = true;
-        this.kit.hud.banner('MEGA SWING!', 'Pump with W · Space at the top to backflip off', 'you', 2200);
+        s.loops = 0;
+        this.kit.hud.banner('MEGA SWING!', 'Keep pumping W to loop the bar and build power · Space to let go', 'you', 2600);
         sfx.whoosh?.();
       }
     }
-    if (s.mega && Math.abs(s.th) < 0.6 && Math.abs(s.w) < 1.2) s.mega = false; // died down: just a swing again
+    if (s.mega && Math.abs(s.th) < 0.6 && Math.abs(s.w) < 1.2) s.mega = s.loops = 0; // died down: just a swing again
     // swing your legs in time with the swing: forwards on the way forwards, tucked on the way back
-    if (pump > 0.2) s.drive = (Math.abs(s.w) < 0.15 ? 1 : Math.sign(s.w)) * (s.mega ? 3 : 1.8) * pump;
+    if (pump > 0.2) s.drive = (Math.abs(s.w) < 0.15 ? 1 : Math.sign(s.w)) * (s.mega ? (s.loops ? 1.4 : 3) : 1.8) * pump; // once it's looping, power builds loop by loop
     else if (pump < -0.2) s.drive = -s.w * 1.6;
     if (ctx.space) { this.jumpOff(i); return ''; }
     if (ctx.f) {
@@ -194,7 +213,14 @@ export class SwingSet extends Item {
       else this.jumpOff(i);
       return '';
     }
-    if (s.mega) return s.w > 0.3 && s.th > 0.5 && s.th < 1.0 ? 'MEGA SWING · Space NOW!' : 'MEGA SWING · W pump · Space at the top to backflip off · F get off';
+    if (s.mega) {
+      // power: how fast you'd be going at the bottom, so the bar fills steadily loop by loop
+      const wb = Math.sqrt(s.w * s.w + 2 * (G / s.l) * (1 - Math.cos(s.th)));
+      const k = Math.min(1, wb / megaWMax(s)), n = Math.round(k * 10);
+      const bar = `Power ${'▮'.repeat(n)}${'▯'.repeat(10 - n)}${s.loops ? ` · ${s.loops} loop${s.loops > 1 ? 's' : ''}` : ''}`;
+      const now = s.w > 0.3 && s.th > 0.4 && s.th < 1.1; // on the way up the front: the launch window
+      return now ? `${bar} · Space NOW!` : `MEGA SWING · ${bar} · hold W to loop and build power · Space let go · F get off`;
+    }
     if (Math.abs(s.th) > 0.5) return 'W higher · Space let go and fly! · F get off';
     return Math.abs(s.w) < 0.4 ? 'W swing · hold S pull back for a mega swing · F get off' : 'W swing · S slow down · Space jump off · F get off';
   }
@@ -218,12 +244,14 @@ export class SwingSet extends Item {
   megaJump(i) {
     const s = this.seats[i];
     s.mega = false;
+    s.loops = 0;
+    // flung along the way the seat's going: the faster it's looping, the harder
     const vz = -s.l * Math.cos(s.th) * s.w * MEGA_BOOST, vy = s.l * Math.sin(s.th) * s.w * MEGA_BOOST + 1.2;
     const at = this.anchor(i, {});
     const [fx, fz] = this.w(s.lx, s.lz);
     this.kit.start(new FlipRide(this.kit, {
       x: at.x, y: at.y, z: at.z, vx: vz * this.s, vy, vz: vz * this.c,
-      facing: this.rot, pitch: s.th, spin: s.w * 1.5, from: [fx, fz], forward: vz < -1.2,
+      facing: this.rot, pitch: s.th, spin: Math.max(-14, Math.min(14, s.w * 1.5)), from: [fx, fz], forward: vz < -1.2,
     }));
     sfx.whoosh?.();
   }
@@ -256,7 +284,7 @@ export class SwingSet extends Item {
   }
 
   applyRide(i, ra) {
-    if (Array.isArray(ra) && Number.isFinite(ra[0])) this.seats[i].target = Math.max(-MEGA_MAX, Math.min(MEGA_MAX, ra[0]));
+    if (Array.isArray(ra) && Number.isFinite(ra[0])) this.seats[i].target = wrap(ra[0]);
   }
 }
 
