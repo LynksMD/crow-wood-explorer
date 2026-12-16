@@ -49,8 +49,10 @@ on a bad spec or a failed build.
                                          | "smirk" (closed, lopsided: the right corner pulled up)
       "braces":  false                   train-track braces on a grin
     },
-    "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff | crop
-                                         (crop: short textured top, faded back and sides)
+    "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff | crop | mop
+                                         (crop: short textured top, faded back and sides;
+                                          mop: a shaggy wavy mop, a heavy fringe of locks down to the brows,
+                                          over the tops of the ears; volume = how big and loose)
                "color": "#5e3d27",
                "volume": 1.0,            0-2, how much the hair stands up (curly/quiff/short)
                "fringe": null },         "swept": a heavy fringe swept from a right parting across the
@@ -131,7 +133,7 @@ OUT = os.path.join(ROOT, 'public', 'characters')
 FPS = 30
 WALK_SPEED, RUN_SPEED = 4.2, 8.5
 
-HAIR_STYLES = ('short', 'curly', 'long', 'buzz', 'bald', 'ponytail', 'bun', 'quiff', 'crop')
+HAIR_STYLES = ('short', 'curly', 'long', 'buzz', 'bald', 'ponytail', 'bun', 'quiff', 'crop', 'mop')
 TOPS = ('tshirt', 'hoodie', 'shirt', 'blazer', 'jacket', 'puffer')
 LEGS = ('trousers', 'shorts')
 FOOTWEAR = ('shoes', 'trainers', 'boots')
@@ -1284,6 +1286,86 @@ def build_mesh(spec, B):
                     mid = B.head_point((d0 + d1).normalized(), (0.019 + 0.008 * vol) * hs)
                     w0 = (0.026 + 0.006 * R()) * hs
                     m.pipe([base, mid, tip], [w0, w0 * 0.75, 0.004 * hs], shades[int(R() * 3)], hw, seg=8)
+        elif hstyle == 'mop':
+            # a shaggy wavy mop: a full shell that comes down over the tops of the ears and the nape,
+            # short wavy locks all over, a few loose wave clumps on top, and a heavy fringe of locks to the brows
+            def mop_line(d):
+                az = abs(math.atan2(d.x, -d.z))
+                y = hairline(d)
+                if az > 1.0:  # over the tops of the ears and round the back
+                    y = min(y, lerp(0.1, -0.45, smooth((az - 1.0) / 1.5)))
+                return y
+            hair_cap(dark, hair_shape((0.024 + 0.01 * vol) * hs, 0.008 * hs, 0.05 * vol), line=mop_line)
+            if not hat:
+                FR = rng(31)
+                shades = [shade(hcol, 0.84), shade(hcol, 0.92), hcol, hcol, mix(hcol, '#b98a5c', 0.18)]
+
+                def wavy(d0, d1, lifts, w0, side, amp, col, kink=0.0):
+                    """A chunky lock from direction d0 to d1 over the head, one S-wave sideways
+                    (side = tangent), the end kinking outwards by kink."""
+                    pts, n = [], 5
+                    for i in range(n):
+                        t = i / (n - 1)
+                        d = (d0 * (1 - t) + d1 * t).normalized() + side * (amp * math.sin(t * math.pi * 2.0))
+                        pts.append(B.head_point(d.normalized(), (lerp(lifts[0], lifts[1], t) + kink * t ** 3) * hs))
+                    m.pipe(pts, [w0 * 0.9, w0 * 1.15, w0, w0 * 0.7, w0 * 0.32], col, hw, seg=7)
+
+                def curl(d, off, r, col):  # a loose wave clump lying flat on the head
+                    m.ellipsoid(B.head_point(d, off), (r * 1.3, r, r * 0.55), col, hw, seg=7, rings=4,
+                                M=frame_from_normal(B.head_normal(d)) @ rot_z(FR() * 3))
+                # all over: short wavy locks from the crown outwards, ending well above the hair's edge
+                n = int(34 + 10 * vol)
+                crown = Vector((0.06, 1.0, 0.28)).normalized()
+                lift = 0.024 + 0.01 * vol
+                for i in range(n):
+                    y = 0.95 - 1.25 * (i + 0.5) / n
+                    rad = math.sqrt(max(0.0, 1 - y * y))
+                    t = i * 2.39996323
+                    d1 = Vector((math.cos(t) * rad, y, math.sin(t) * rad))
+                    az = abs(math.atan2(d1.x, -d1.z))
+                    if az < 0.6:              # the front is the fringe's job
+                        continue
+                    d1.y = max(d1.y, mop_line(d1) + 0.12)
+                    d1 = d1.normalized()
+                    d0 = (crown * 0.55 + d1 * 0.45).normalized()
+                    side = d1.cross(Vector((0, 1, 0)))
+                    side = side.normalized() if side.length > 1e-4 else Vector((1, 0, 0))
+                    w0 = (0.026 + 0.008 * FR()) * hs
+                    col = shades[int(FR() * 5)]
+                    wavy(d0, d1, (lift + 0.004, lift - 0.004), w0, side, 0.05 + 0.04 * FR(), col, kink=0.012)
+                # curl clumps over the top for volume and a broken-up silhouette
+                n = int(14 + 6 * vol)
+                for i in range(n):
+                    y = 1 - 0.55 * (i + 0.5) / n
+                    rad = math.sqrt(max(0.0, 1 - y * y))
+                    t = i * 2.39996323 + 1.1
+                    d = Vector((math.cos(t) * rad, y, math.sin(t) * rad))
+                    if d.y < mop_line(d) + 0.08 or (abs(math.atan2(d.x, -d.z)) < 0.5 and d.y < 0.75):
+                        continue
+                    rr = (0.024 + 0.01 * FR()) * hs * (1 + 0.2 * vol * max(0.0, d.y))
+                    curl(d, (lift + 0.004 + 0.008 * vol * max(0.0, d.y)) * hs, rr, shades[int(FR() * 5)])
+                # the ragged edge over the ears and round the nape: short locks turning out
+                for k in range(18):
+                    a = lerp(1.0, 2 * math.pi - 1.0, k / 17) + (FR() - 0.5) * 0.08
+                    d_edge = Vector((math.sin(a), 0, -math.cos(a)))
+                    ye = mop_line(d_edge) + 0.04 * FR()
+                    d1 = Vector((math.sin(a), ye, -math.cos(a))).normalized()
+                    d0 = Vector((math.sin(a) * 0.9, ye + 0.32, -math.cos(a) * 0.9)).normalized()
+                    col = shades[int(FR() * 5)]
+                    wavy(d0, d1, (lift, lift * 0.6), (0.024 + 0.006 * FR()) * hs,
+                         Vector((-math.cos(a), 0, -math.sin(a))), 0.04, col, kink=0.02)
+                # the fringe: heavy wavy locks from the top of the head over the forehead to the brows,
+                # the ends kinking out into curls
+                for k in range(13):
+                    t = k / 12
+                    u_end = lerp(-0.66, 0.64, t) + (FR() - 0.5) * 0.06
+                    v_end = 0.31 + 0.1 * abs(u_end) ** 1.5 + (FR() - 0.5) * 0.06
+                    d1 = Vector((u_end, v_end, -math.sqrt(max(0.02, 1 - u_end ** 2 - v_end ** 2)))).normalized()
+                    d0 = Vector((u_end * 0.4 - 0.04, 0.9, -0.42)).normalized()
+                    side = Vector((1, 0, 0)) if u_end > -0.08 else Vector((-1, 0, 0))
+                    w0 = (0.034 + 0.008 * FR()) * hs
+                    col = shades[int(FR() * 5)]
+                    wavy(d0, d1, (lift + 0.006, 0.014), w0, side, 0.055 + 0.03 * FR(), col, kink=0.016)
         elif hstyle == 'curly':
             hair_cap(dark, hair_shape(0.014 * hs, 0.003 * hs, 0.0))
             shades = [shade(hcol, 0.8), hcol, mix(hcol, '#a0714a', 0.22)]

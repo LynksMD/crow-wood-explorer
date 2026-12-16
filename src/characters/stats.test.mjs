@@ -103,3 +103,16 @@ test('Ben: quick and light on his feet, not a fighter, and within budget', () =>
   assert.ok(!ben.legend && statTotal(ben.stats) <= STAT_BUDGET);
   assert.equal(ben.model, 'ben/model.glb');
 });
+
+test('Patrick: the admin, a legend buffed across the board, and the only admin', () => {
+  const pat = data.characters.find((c) => c.id === 'patrick');
+  assert.ok(pat, 'patrick is in characters.json');
+  assert.equal(pat.admin, true);
+  assert.equal(pat.legend, true);
+  assert.equal(pat.bio, 'gigachad');
+  for (const k of ['pace', 'stamina', 'hops', 'touch', 'power', 'brawl']) assert.equal(pat.stats[k], STAT_MAX, k);
+  const m = modifiers(pat.stats);
+  assert.equal(m.peckishAfter, Infinity, 'hunger stays at 6: never peckish');
+  assert.deepEqual(data.characters.filter((c) => c.admin).map((c) => c.id), ['patrick']);
+  assert.ok(validateCharacters({ characters: [{ id: 'z', name: 'Z', admin: 'yes' }] }).errors.some((e) => e.includes('"admin"')));
+});

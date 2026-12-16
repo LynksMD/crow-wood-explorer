@@ -197,7 +197,7 @@ async function main() {
     },
   });
 
-  hud.setCharacterName(library.get(playerCharId).name);
+  hud.setCharacterName(library.get(playerCharId).name, library.get(playerCharId).admin);
   /** Play as another character: its look and its stats (see characters/stats.js). */
   const useCharacter = async (id) => {
     if (id === playerCharId || !library.get(id)) return;
@@ -205,7 +205,7 @@ async function main() {
     player.setCharacter(await getCharacter(id));
     shepVan?.setCharacter(id); // (playing as Shep: his van turns up nearby)
     online?.characterChanged();
-    hud.setCharacterName(library.get(id).name);
+    hud.setCharacterName(library.get(id).name, library.get(id).admin);
     saveStore.set('character', id);
   };
   // signed in or out: play as the character that save had

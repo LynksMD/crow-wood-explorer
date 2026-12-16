@@ -36,7 +36,9 @@ Every character has seven stats from 0 to 10, in `characters.json`:
 
 **6 is average** and plays exactly as the game did before stats existed. The seven may add up to **42 or less** (`STAT_BUDGET`), so a 9 somewhere costs points elsewhere. `npm test` rejects a character over budget or out of range. Missing stats count as 6.
 
-**Legends** skip the budget: `"legend": true` on a character lets its stats add up to anything (still 0–10 each). Bobby is the only one, with Pace, Stamina, Strength and Brawling all at 10. Keep it rare, or the budget stops meaning anything.
+**Legends** skip the budget: `"legend": true` on a character lets its stats add up to anything (still 0–10 each). Bobby has Pace, Stamina, Strength and Brawling at 10. Patrick, the game's admin, has every stat at 10 except Hunger, which stays at 6 (above 6 is a drawback: you get peckish). Keep it rare, or the budget stops meaning anything.
+
+**The admin:** `"admin": true` (Patrick only) makes the character's name glow gold wherever it shows: the character card and detail panel, your name on the HUD, your name tag over your head online and in the lobby list. It's cosmetic and goes with the character, so anyone who picks Patrick gets the gold name (`.admin-name` and `.label-admin` in `src/style.css`).
 
 | Stat | Changes | At 0 | At 6 | At 10 |
 |---|---|---|---|---|
@@ -176,8 +178,9 @@ The spec's `notes` field is committed, so keep it to a description of what the m
       "braces": false          // braces on a grin
     },
     "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0, "fringe": null },
-        // style: short | curly | long | buzz | bald | ponytail | bun | quiff | crop
+        // style: short | curly | long | buzz | bald | ponytail | bun | quiff | crop | mop
         // crop: a short textured top with a fringe of locks, faded back and sides
+        // mop: a shaggy wavy mop, a heavy fringe of locks down to the brows, over the tops of the ears (Patrick)
         // volume 0–2: how much it stands up (curly, short, quiff)
         // fringe: "swept" (short, quiff): a heavy fringe swept from a right parting to the left brow; under a cap it hangs out below the front
     "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...", "weight": 1.0 }
@@ -215,7 +218,7 @@ The spec's `notes` field is committed, so keep it to a description of what the m
 }
 ```
 
-The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
+The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, heavy lids, a neat moustache, a plain grey tee) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
 
 ### Turning photos into a spec
 
