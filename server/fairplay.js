@@ -8,9 +8,9 @@ import { STARS, PER_SET } from '../src/game/challenges.js';
  * server can't see the playing, but it can refuse progress no one could have earned, so that
  * cheated numbers never reach the save, the friends leaderboard or what other players see you wear:
  *
- *  - money: nothing in the game pays you yet (src/game/money.js: only spending is recorded), so
- *    your balance can't be more than you started with. When jobs or rewards arrive, raise
- *    MONEY_EARN_PER_MIN to the most a player could earn a minute.
+ *  - money: what you've earned can only go up as fast as the jobs pay (src/game/jobs), MONEY_EARN_PER_MIN,
+ *    and a save being loaded can't have more than MONEY_EARN_PER_DAY for every day there's been work.
+ *    A new job that pays better: raise them.
  *  - records: each one has a ceiling well past anything seen in play; past it, the record is dropped.
  *  - stars: at most what every daily and weekly challenge since the park opened would have paid.
  *  - crows: only the 24 that exist.
@@ -20,8 +20,17 @@ import { STARS, PER_SET } from '../src/game/challenges.js';
  * and it only changes your own game. This keeps it out of everyone else's.
  */
 
-/** The most money (pence) a player can earn per minute of play. Nothing pays yet. */
-export const MONEY_EARN_PER_MIN = 0;
+/** The most money (pence) a player can earn per minute of play: a quick paper round's £2.50 in about a minute. */
+export const MONEY_EARN_PER_MIN = 300;
+
+/** …and a day, on average, in a save being loaded (there's no telling how long they played): eight rounds. */
+export const MONEY_EARN_PER_DAY = 2000;
+
+/** The day the first job (the paper round) came in. */
+export const JOBS_MS = Date.UTC(2026, 11, 16);
+
+/** The most anyone could have earned by `now`. */
+export const maxEarned = (now) => Math.max(0, Math.floor((now - JOBS_MS) / 86400000) + 1) * MONEY_EARN_PER_DAY;
 
 /** Records past these aren't believable (each is several times the best seen in play). */
 export const RECORD_CEILING = {
@@ -64,7 +73,7 @@ export function fairProgress(progress, { now, before = null, minutes = 0 } = {})
   if ('moneyEarned' in out || 'moneySpent' in out) {
     const spent = Math.max(pence(out.moneySpent), pence(before?.moneySpent));
     const topUp = Math.max(0, spent - START_POUNDS * 100);
-    const paid = pence(before?.moneyEarned) + Math.max(0, minutes) * MONEY_EARN_PER_MIN;
+    const paid = before ? pence(before.moneyEarned) + Math.floor(Math.max(0, minutes) * MONEY_EARN_PER_MIN) : maxEarned(now);
     out.moneySpent = spent;
     out.moneyEarned = Math.min(pence(out.moneyEarned), Math.max(topUp, paid));
   }

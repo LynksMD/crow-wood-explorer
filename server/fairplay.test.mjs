@@ -2,17 +2,35 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { fairProgress, fairEquipped, maxStars, OPENED_MS, RECORD_CEILING } from './fairplay.js';
+import { fairProgress, fairEquipped, maxStars, maxEarned, MONEY_EARN_PER_MIN, OPENED_MS, RECORD_CEILING } from './fairplay.js';
 import { START_POUNDS } from '../src/game/money.js';
+import { PAPER, bonusTime, roundPay } from '../src/game/jobs/paperRules.js';
 
 const NOW = OPENED_MS + 10 * 86400000;
 
-test('money: a balance above the starting amount is refused', () => {
+test('money: more than anyone could have earned is refused', () => {
   const out = fairProgress({ moneyEarned: 100000000, moneySpent: 0 }, { now: NOW });
-  assert.equal(out.moneyEarned, 0);
+  assert.equal(out.moneyEarned, maxEarned(NOW));
+  assert.equal(maxEarned(OPENED_MS), 0); // (no jobs yet)
+  assert.equal(fairProgress({ moneyEarned: 5000 }, { now: NOW, before: { moneyEarned: 700 }, minutes: 0 }).moneyEarned, 700);
   // spending is kept, and can't be wound back to get money again
   const spent = fairProgress({ moneySpent: 300 }, { now: NOW, before: { moneySpent: 900 } });
   assert.equal(spent.moneySpent, 900);
+});
+
+test('money: wages from a paper round are kept, saved and loaded again', async () => {
+  // eight houses as close as they come: nobody's quicker than that flat out
+  const round = Array.from({ length: PAPER.papers }, (_, i) => ({ x: PAPER.first[0] + i * PAPER.next[0] * 2, z: 0 }));
+  assert.ok(MONEY_EARN_PER_MIN * bonusTime(round, { x: 0, z: 0 }) / 60 >= roundPay());
+  const { room, join, tick } = lobby();
+  const token = 'b'.repeat(32);
+  const c = await join('Ann', { token });
+  tick(120000);
+  await room.message(c, JSON.stringify({ t: 'save', progress: { moneyEarned: roundPay(), moneySpent: 120 } }));
+  assert.equal([...room.players.values()][0].profile.progress.moneyEarned, roundPay());
+  const again = lobby();
+  again.store.set(token, { progress: { moneyEarned: roundPay(), moneySpent: 120 } });
+  assert.equal((await again.join('Ann', { token })).last('welcome').profile.progress.moneyEarned, roundPay());
 });
 
 test('money: the top-up for a cut starting amount still works', () => {
@@ -79,7 +97,7 @@ test('a cheated profile already in storage is cleaned when it loads', async () =
   store.set(token, { progress: { moneyEarned: 5e6, skateAir: 300 }, equipped: ['crown'] });
   const c = await join('Ann', { token });
   const w = c.last('welcome');
-  assert.equal(w.profile.progress.moneyEarned, 0);
+  assert.equal(w.profile.progress.moneyEarned, maxEarned(NOW)); // £50,000 → what a few days' work could pay
   assert.equal(w.profile.progress.skateAir, undefined);
   assert.deepEqual(w.profile.equipped, []);
 });
