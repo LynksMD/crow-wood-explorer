@@ -266,6 +266,7 @@ export class Showdown {
     const facingYou = Math.abs(angleDiff(facingTo(kp.x, kp.z, p.x, p.z), kp.facing)) < 1.0;
     const blocked = !this.swing && this.stun <= 0 && facingYou && Math.random() < SHOWDOWN.BLOCK;
     this.him = Math.max(0, this.him - hitOnHim(kind, blocked));
+    n.online?.send({ t: 'sd', a: 'hit', k: kind, b: blocked ? 1 : 0 }); // (online the server adds up the hits before a win counts)
     this.flash('him');
     if (blocked) { this.pop('Blocked!'); return; }
     this.shake = Math.max(this.shake, kind === 'kick' ? 0.2 : 0.12);

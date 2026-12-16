@@ -201,10 +201,19 @@ try {
     check('Bob sees Alice labelled Red', await B.ev(() => [...window.game.online.remotes.values()][0]?.badge === 'Red'));
     await waitFor(A, () => window.game.lobbyGames.g?.phase === 'play', null, 30000);
     // Alice (the ball host) puts it in the far goal (goal 1)
+    // (the server won't count a goal from a ball that just jumped further than it can fly, GAME.ballJumpMs:
+    // so it's put down 10 m out rolling slowly at the goal, then, a few seconds later, knocked in from wherever it got to)
     await A.ev(() => {
       const g = window.game, gl = g.world.cage.goals[1], b = g.football.ball;
-      b.position.set(gl.x + gl.nx * 1.5, g.world.heightAt(gl.x, gl.z) + 0.3, gl.z + gl.nz * 1.5);
-      b.velocity.set(-gl.nx * 8, 0.5, -gl.nz * 8);
+      b.position.set(gl.x + gl.nx * 10, g.world.heightAt(gl.x, gl.z) + 0.3, gl.z + gl.nz * 10);
+      b.velocity.set(-gl.nx * 2, 0.5, -gl.nz * 2);
+      b.airborne = true;
+    });
+    await sleep(2500);
+    await A.ev(() => {
+      const g = window.game, gl = g.world.cage.goals[1], b = g.football.ball;
+      const dx = gl.x - b.position.x, dz = gl.z - b.position.z, d = Math.hypot(dx, dz) || 1;
+      b.velocity.set((dx / d) * 10, 0.5, (dz / d) * 10);
       b.airborne = true;
     });
     const goal = await waitFor(B, () => window.game.lobbyGames.g?.score?.[0] === 1, null, 15000);

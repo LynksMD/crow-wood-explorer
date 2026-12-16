@@ -1,6 +1,7 @@
 import { START_POUNDS } from '../src/game/money.js';
 import { CROW_COUNT, cleanEquipped, unlocked } from '../src/game/cosmetics.js';
 import { STARS, PER_SET } from '../src/game/challenges.js';
+import { popCount } from '../shared/records.js';
 
 /**
  * Fair play for saved progress (Room.onSave). A player's browser does the playing, so anyone can
@@ -18,6 +19,14 @@ import { STARS, PER_SET } from '../src/game/challenges.js';
  *
  * In single-player, whatever runs in your own browser is yours to change: that can't be stopped,
  * and it only changes your own game. This keeps it out of everyone else's.
+ *
+ * Online it goes further (`witnessed`): progress only goes up past what the server already kept
+ * for you when the server saw you earn it. A record needs you to have just been on the thing it's
+ * for (a swing for a swing jump, the slide, the roundabout, the skateboard, the driver's seat for
+ * a drift); stars, crows and Once Bounce wins can only come as fast as anyone could earn them in
+ * the time you've been in the lobby; a keeper win needs a showdown the server saw you win. So
+ * progress made offline stays in your own browser (and counts there) but only reaches the
+ * leaderboard once it's been earned again online.
  */
 
 /** The most money (pence) a player can earn per minute of play: a quick paper round's £2.50 in about a minute. */
@@ -96,4 +105,57 @@ export function fairProgress(progress, { now, before = null, minutes = 0 } = {})
 export function fairEquipped(equipped, progress) {
   const have = unlocked(progress);
   return cleanEquipped(equipped).filter((id) => have.has(id));
+}
+
+/** What each record needs the server to have seen you on (Room: p.seen, from the `r` in your position updates). */
+export const RECORD_EVIDENCE = {
+  swingJump: 'swing', slideSpeed: 'slide', roundaboutSpins: 'roundabout', skateAir: 'skate', skateSpin: 'skate', driftBest: 'drive',
+};
+/** How recently (ms) you must have been on it: you jump off a swing, then the record is set and saved. */
+export const EVIDENCE_MS = 30000;
+/** The fastest anyone earns these, per minute in a lobby (generous: a challenge can take seconds). */
+export const RATE_PER_MIN = { stars: 4, crows: 2, onceBounceWins: 1, onceBounceGames: 1 };
+
+/** Which kind of evidence a ride (`st.r`) or mode is: 'swing:2/1' → 'swing', 'p:Slide' → 'slide', 'skate'. */
+export function evidenceOf(ride, driving) {
+  if (driving) return 'drive';
+  if (typeof ride !== 'string') return null;
+  if (/^(?:swing|arch):/.test(ride) || ride === 'p:Flip' || ride === 'p:Fall') return 'swing'; // (a flip off a swing)
+  if (ride === 'p:Slide') return 'slide';
+  if (/^roundabout:/.test(ride)) return 'roundabout';
+  if (ride === 'skate') return 'skate';
+  return null;
+}
+
+/**
+ * Progress limited to what the server saw being earned (a new object). `base`: what the server
+ * kept for this player when they joined, `before`: what it kept at their last save, `seen`:
+ * { swing: ms, … } when it last saw them on each, `minutes`: how long they've been in the lobby,
+ * `wins`: showdowns with the keeper the server saw them win since they joined.
+ */
+export function witnessed(progress, { now, base = {}, before = {}, seen = {}, minutes = 0, wins = 0 }) {
+  const out = { ...progress };
+  base ||= {};
+  before ||= {};
+  const keep = (key) => { if (typeof before[key] === 'number') out[key] = before[key]; else delete out[key]; };
+  for (const [key, kind] of Object.entries(RECORD_EVIDENCE)) {
+    if (typeof out[key] !== 'number' || out[key] <= (before[key] || 0)) continue;
+    if (!(now - (seen[kind] ?? -Infinity) <= EVIDENCE_MS)) keep(key);
+  }
+  const m = Math.max(0, minutes);
+  const capAt = (key, max) => { if (typeof out[key] === 'number' && out[key] > max) out[key] = Math.max(max, before[key] || 0); };
+  capAt('stars', (base.stars || 0) + Math.floor(m * RATE_PER_MIN.stars));
+  capAt('onceBounceGames', (base.onceBounceGames || 0) + Math.floor(m * RATE_PER_MIN.onceBounceGames));
+  capAt('onceBounceWins', Math.min((base.onceBounceWins || 0) + Math.floor(m * RATE_PER_MIN.onceBounceWins), out.onceBounceGames ?? Infinity));
+  capAt('keeperBeaten', (base.keeperBeaten || 0) + wins);
+  if (typeof out.crowBits === 'number') {
+    // the crows you had when you joined, plus new ones (lowest first) no faster than anyone could find them
+    const had = ((base.crowBits || 0) | (before.crowBits || 0)) >>> 0;
+    const fresh = (out.crowBits & ~had) >>> 0;
+    let room = Math.floor(m * RATE_PER_MIN.crows) - popCount(had & ~(base.crowBits || 0));
+    let bits = had;
+    for (let i = 0; i < 32 && room > 0; i++) if (fresh & (1 << i)) { bits |= 1 << i; room--; }
+    out.crowBits = bits >>> 0;
+  }
+  return out;
 }
