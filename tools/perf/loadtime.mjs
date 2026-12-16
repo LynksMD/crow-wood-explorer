@@ -2,6 +2,7 @@
 // total to menu-ready, on a fresh cache each run (a first visit).
 //   node loadtime.mjs [url] [runs=3]
 //   node loadtime.mjs <urlA>,<urlB> [rounds=3]   A/B in ABBA order, then medians per build
+//   MBPS=80 …   download speed of a home connection (20 ms latency), so downloads count too
 import puppeteer from 'puppeteer-core';
 
 const [urlArg = 'http://localhost:5191/', runsArg = '3'] = process.argv.slice(2);
@@ -13,6 +14,10 @@ async function measure(url) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
+  if (+process.env.MBPS) { // a home connection instead of localhost: MBPS=80 node loadtime.mjs …
+    const cdp = await page.createCDPSession();
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: (process.env.MBPS * 1e6) / 8, uploadThroughput: 10e6 / 8 });
+  }
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem('explorer.drs', '0');
     // every shader program ever linked (a recompile shows up here, not in renderer.info.programs)
@@ -29,7 +34,7 @@ async function measure(url) {
   });
   await page.goto(url, { waitUntil: 'load', timeout: 0 }); // a busy machine can take minutes
   await page.waitForFunction(() => window.game && window.game.world && !document.getElementById('btn-freeroam')?.disabled, { timeout: 600000, polling: 50 });
-  const r = await page.evaluate(() => ({ ready: Math.round(performance.now()), steps: window.__steps, world: window.game.world.timings, programs: window.game.renderer.info.programs.length, linked: window.__linked }));
+  const r = await page.evaluate(() => ({ ready: Math.round(performance.now()), steps: window.__steps, world: window.game.world.timings, programs: window.game.renderer.info.programs.length, linked: window.__linked, marks: window.__loadMarks || [], warmUp: window.game.graphics.warmUpStats }));
   await ctx.close();
   // duration of each step = start of the next one
   r.durations = {};
@@ -37,7 +42,7 @@ async function measure(url) {
   return r;
 }
 
-const print = (label, r) => console.log(`--- ${label}: ready at ${r.ready} ms, ${r.programs} programs (${r.linked} linked)\n${Object.entries(r.durations).map(([t, ms]) => `${String(ms).padStart(6)} ms  ${t}`).join('\n')}\nworld.timings ${JSON.stringify(r.world)}`);
+const print = (label, r) => console.log(`--- ${label}: ready at ${r.ready} ms, ${r.programs} programs (${r.linked} linked)\n${Object.entries(r.durations).map(([t, ms]) => `${String(ms).padStart(6)} ms  ${t}`).join('\n')}\nworld.timings ${JSON.stringify(r.world)}\nmarks (ms since page open, +step) ${r.marks.map(([n, t], i) => `${n} ${t} (+${t - (r.marks[i - 1]?.[1] ?? 0)})`).join(', ')}\nwarmUp ${JSON.stringify(r.warmUp)}`);
 
 if (urls.length === 1) {
   for (let i = 0; i < +runsArg; i++) print(`run ${i + 1}`, await measure(urls[0]));

@@ -185,9 +185,10 @@ export class World {
   }
 
   async build() {
-    // hand-made landmark models (Blender → public/models); anything missing falls back to the built-in version
-    this.onProgress('Loading park models', 0);
-    await models.load();
+    // hand-made landmark models (Blender → public/models); anything missing falls back to the built-in
+    // version. Still downloading (main.js starts them at page load): the ground, roads and buildings
+    // don't use them, so those are built meanwhile and the models are waited for at the landmarks.
+    const modelsReady = models.load();
     this.models = models;
     const steps = [
       ['Shaping the ground', () => this.buildGround()],
@@ -214,7 +215,13 @@ export class World {
       if (fresh.length) this.onBuilt(fresh);
       built = this.group.children.length;
     };
+    // (and every step after it; if it's ever renamed, wait before the first step as before)
+    const firstModelStep = Math.max(0, steps.findIndex(([name]) => name === 'Adding local landmarks'));
     for (let i = 0; i < steps.length; i++) {
+      if (i === firstModelStep) {
+        this.onProgress('Loading park models', i / steps.length);
+        await modelsReady;
+      }
       this.onProgress(steps[i][0], i / steps.length);
       await new Promise((r) => setTimeout(r, 0)); // let the loading screen repaint
       const t0 = performance.now();

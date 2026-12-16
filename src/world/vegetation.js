@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mulberry32 } from './geometryUtils.js';
+import { mulberry32, FloatList } from './geometryUtils.js';
 import { SPECIES, VARIANTS } from './trees/species.js';
 import { buildLibrary, makeTierMaterials, makeDepthMaterials } from './trees/render.js';
 import { makeSprigAtlas } from './trees/sprites.js';
@@ -332,7 +332,11 @@ export function pickSpecies(setting, r) {
 /** Dense leafy hedges along barrier=hedge lines, as one static mesh. */
 export function buildHedges(barriers, leafMat) {
   // dense privet: plenty of leaf cards per metre so the box core never shows through
-  const pos = [], nor = [], uv = [];
+  // (about 100,000 cards: plain numbers into typed arrays, no vectors per card; same cards as ever)
+  const P = new FloatList(1 << 18), N = new FloatList(1 << 18), T = new FloatList(1 << 17);
+  const vx = [0, 0, 0, 0], vy = [0, 0, 0, 0], vz = [0, 0, 0, 0], nx = [0, 0, 0, 0], ny = [0, 0, 0, 0], nz = [0, 0, 0, 0];
+  const CA = [-1, 1, 1, -1], CC = [-1, -1, 1, 1]; // the card's corners
+  const ORDER = [0, 1, 2, 0, 2, 3];
   let seed = 3;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const b of barriers) {
@@ -354,31 +358,42 @@ export function buildHedges(barriers, leafMat) {
         const cx = ax + (bx - ax) * t + px * out, cz = az + (bz - az) * t + pz * out;
         const cy = top ? H + rnd() * 0.06 : 0.12 + rnd() * (H - 0.1);
         const size = 0.45 + rnd() * 0.35;
-        const nvec = top
-          ? new THREE.Vector3((rnd() - 0.5) * 0.8, 1, (rnd() - 0.5) * 0.8).normalize()
-          : new THREE.Vector3(px * s + (rnd() - 0.5) * 0.9, (rnd() - 0.4) * 0.8, pz * s + (rnd() - 0.5) * 0.9).normalize();
-        const t1 = new THREE.Vector3(0, 1, 0).cross(nvec).normalize();
-        const t2 = new THREE.Vector3().crossVectors(nvec, t1);
-        const axis = new THREE.Vector3(ax + (bx - ax) * t, 0.6, az + (bz - az) * t);
-        const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-        const v = corners.map(([a, c]) => {
-          const p = new THREE.Vector3(cx, cy, cz).addScaledVector(t1, (a * size) / 2).addScaledVector(t2, (c * size) / 2);
-          const nn = p.clone().sub(axis).setY(Math.max(0.2, p.y - 0.3)).normalize();
-          return { p, nn, uv: [(a + 1) / 2, (c + 1) / 2] };
-        });
-        for (const idx of [0, 1, 2, 0, 2, 3]) {
-          pos.push(v[idx].p.x, v[idx].p.y, v[idx].p.z);
-          nor.push(v[idx].nn.x, v[idx].nn.y, v[idx].nn.z);
-          uv.push(...v[idx].uv);
+        // the card's facing (normalised)
+        let qx, qy, qz;
+        if (top) { qx = (rnd() - 0.5) * 0.8; qy = 1; qz = (rnd() - 0.5) * 0.8; }
+        else { qx = px * s + (rnd() - 0.5) * 0.9; qy = (rnd() - 0.4) * 0.8; qz = pz * s + (rnd() - 0.5) * 0.9; }
+        let il = 1 / (Math.sqrt(qx * qx + qy * qy + qz * qz) || 1);
+        qx *= il; qy *= il; qz *= il;
+        // t1 = up × facing, t2 = facing × t1
+        let t1x = 1 * qz - 0 * qy, t1y = 0 * qx - 0 * qz, t1z = 0 * qy - 1 * qx;
+        il = 1 / (Math.sqrt(t1x * t1x + t1y * t1y + t1z * t1z) || 1);
+        t1x *= il; t1y *= il; t1z *= il;
+        const t2x = qy * t1z - qz * t1y, t2y = qz * t1x - qx * t1z, t2z = qx * t1y - qy * t1x;
+        const axX = ax + (bx - ax) * t, axZ = az + (bz - az) * t; // the hedge's centre line (at y 0.6)
+        for (let c = 0; c < 4; c++) {
+          const s1 = (CA[c] * size) / 2, s2 = (CC[c] * size) / 2;
+          let x = cx, y = cy, z = cz;
+          x += t1x * s1; y += t1y * s1; z += t1z * s1;
+          x += t2x * s2; y += t2y * s2; z += t2z * s2;
+          vx[c] = x; vy[c] = y; vz[c] = z;
+          // normals point out from the centre line, tipped up: the hedge shades like one rounded mass
+          const mx = x - axX, my = Math.max(0.2, y - 0.3), mz = z - axZ;
+          const ml = 1 / (Math.sqrt(mx * mx + my * my + mz * mz) || 1);
+          nx[c] = mx * ml; ny[c] = my * ml; nz[c] = mz * ml;
+        }
+        for (const idx of ORDER) {
+          P.push3(vx[idx], vy[idx], vz[idx]);
+          N.push3(nx[idx], ny[idx], nz[idx]);
+          T.push2((CA[idx] + 1) / 2, (CC[idx] + 1) / 2);
         }
       }
     }
   }
-  if (!pos.length) return null;
+  if (!P.length) return null;
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('position', new THREE.BufferAttribute(P.array(), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N.array(), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(T.array(), 2));
   g.computeBoundingSphere();
   const mesh = new THREE.Mesh(g, leafMat);
   mesh.castShadow = mesh.receiveShadow = true;

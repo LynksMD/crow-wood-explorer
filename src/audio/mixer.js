@@ -84,10 +84,25 @@ export function ready() {
 /** True once audio is unlocked and playing (never creates or resumes the context). */
 export const running = () => !!ctx && ctx.state === 'running';
 
-/** Runs fn(ctx) once audio is running (now, if it already is). */
+/**
+ * Runs fn(ctx) once audio is running (now, if it already is). Doesn't make the context itself:
+ * creating one can block the page for 100 ms or more (starting the browser's audio service), so
+ * that waits for prepareSoon() or the first key press or tap (the unlock below), not the loading screen.
+ */
 export function whenReady(fn) {
-  const a = ready();
+  const a = ctx ? ready() : null;
   if (a) fn(a); else readyCallbacks.push(fn);
+}
+
+/**
+ * Makes the context in the first quiet moment (Soundscape calls it as the loading screen ends),
+ * so where the browser lets sound start without a key press, it starts as before.
+ */
+export function prepareSoon() {
+  if (typeof window === 'undefined' || ctx || failed) return;
+  const go = () => { if (!ctx && !failed && ready()) flushReady(); };
+  if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 1500 });
+  else setTimeout(go, 200);
 }
 
 /** A bus's input node: 'sfx' | 'ambience' | 'music' | 'ui' (null until the context exists). */

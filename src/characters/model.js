@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadGlb } from '../core/loadGlb.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /**
@@ -33,13 +33,12 @@ const CYCLES = new Set(['Ladder', 'Crawl', 'Bars']);
  * monkey bars is hand over hand (Bars).
  */
 export const poseClip = (pose, speed = 0) => (!pose ? null : pose === 'Climb' ? 'Ladder' : pose === 'Hang' && speed > 0.3 ? 'Bars' : pose);
-const loader = new GLTFLoader();
 const cache = new Map();
 
 /** Loads (once per URL) and returns { instance(height) }. Rejects if the file is missing or broken. */
 export function loadCharacterModel(url) {
   if (!cache.has(url)) {
-    const p = loader.loadAsync(url).then((gltf) => new CharacterModel(gltf));
+    const p = loadGlb(url, { priority: 'high' }).then((gltf) => new CharacterModel(gltf)); // (gzipped in a build: core/loadGlb.js)
     p.catch(() => cache.delete(url)); // let a later attempt retry
     cache.set(url, p);
   }
