@@ -1750,7 +1750,7 @@ export class DayNight {
 
   /** He's caught you: a showdown (or, with no fighting, he walks you out). */
   caught() {
-    if (this.showdown.active) return;
+    if (this.showdown.active || this.player.health?.down) return; // (knocked out already: src/main.js knockOut)
     this.caughtAt = performance.now();
     if (this.authority) this.say('caught');
     else this.hear(LINE_IDS.caught[0], true); // (said to us: the host's game sends it to everyone else)

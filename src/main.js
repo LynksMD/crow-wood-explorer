@@ -58,10 +58,6 @@ let hideSeek = null; // hide and seek with Lano in free roam (src/game/hide)
 let wasPeckish = false; // so the "peckish" toast shows once each time hunger comes on (Hunger stat)
 let john = null; // 20p John, after your change (src/game/John.js)
 
-// When each loading step finished ([name, ms since the page opened]): tools/perf/loadtime.mjs prints them.
-const loadMarks = (window.__loadMarks = []);
-const mark = (name) => loadMarks.push([name, Math.round(performance.now())]);
-
 async function loadMapData() {
   hud.setLoading('Downloading map data', 0.02);
   const res = await fetch(`${import.meta.env.BASE_URL}data/map.osm.json`);
@@ -92,22 +88,11 @@ async function main() {
   // texture objects exist already, and the images only have to be in before the first render.
   const textures = new TextureLibrary(renderer);
   let texturesDone = 0;
-  // Each texture goes to the GPU as soon as it's in and the page has nothing else to do (on a first
-  // visit, mostly while the park models are still downloading), not all in the warm-up frame at the
-  // end. The park models' textures too, at the anisotropy World gives them (so they aren't sent twice).
-  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const idle = window.requestIdleCallback ? (fn) => window.requestIdleCallback(fn, { timeout: 2000 }) : (fn) => setTimeout(fn, 1);
-  const uploadWhenIdle = (t) => idle(() => { try { renderer.initTexture(t); } catch { /* drawn (and uploaded) later anyway */ } });
-  const texturesReady = textures.load((p) => { texturesDone = p; }, uploadWhenIdle);
-  models.load().then(() => {
-    models.setAnisotropy(anisotropy);
-    for (const m of models.byName.values()) for (const p of m.parts) for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (p.material[key]) uploadWhenIdle(p.material[key]);
-  });
+  const texturesReady = textures.load((p) => { texturesDone = p; });
 
   // The menu works straight away (it only needs characters.json): pick a mode and a character
   // while the park is built behind it. "Play" pressed early starts the moment it's ready.
   const library = await libraryReady;
-  mark('library');
   const CHAR_KEY = 'explorer.character';
   let savedChar = null;
   try { savedChar = localStorage.getItem(CHAR_KEY); } catch { /* private mode */ }
@@ -118,7 +103,6 @@ async function main() {
   menu.setBuilding(true);
   menu.open('modes');
   await menu.ready();
-  mark('menu');
   const invited = normaliseCode(new URLSearchParams(location.search).get('room'));
   if (invited) {
     // an invite link: pick a character, then the lobby form is filled in
@@ -130,16 +114,13 @@ async function main() {
   // Post-processing first (G cycles High / Medium / Low), so each part of the world has its
   // shaders compiled in the background, on the GPU, as soon as it's built rather than all at the end.
   graphics.init(scene, camera);
-  mark('graphicsInit');
   const osm = await mapReady;
-  mark('map');
   const world = await new World({
     config, projection, osm, textures,
-    anisotropy,
+    anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     onProgress: (t, p) => hud.setLoading(t, 0.03 + p * 0.82),
     onBuilt: (objects) => graphics.precompile(objects),
   }).build();
-  mark('world');
   scene.add(world.group);
   if (world.gates) scene.add(world.gates.group);
 
@@ -151,11 +132,13 @@ async function main() {
   };
   const player = new Player({ world, character: await getCharacter(playerCharId) });
   scene.add(player.object);
+  // your health (src/game/health.js): the heart bar by your name, a red flash when you're hurt
+  player.health.onChange = (hp, max, delta) => hud.setHealth(hp, max, delta < 0);
+  hud.setHealth(player.health.hp, player.health.max);
   const spawn = config.spawn ? projection.toLocal(config.spawn.lat, config.spawn.lon) : { x: 0, z: 0 };
   player.teleport(spawn.x, spawn.z, headingToYaw(config.spawn?.heading || 0));
 
   // NPCs get their own instance (a character can't be in two places at once)
-  mark('player');
   const npcCharacters = await Promise.all(library.npcs.map((def) => library.create(def.character)));
   const npcs = library.npcs.map((def, i) => {
     const npc = new Npc({ def, character: npcCharacters[i], world, projection });
@@ -163,7 +146,6 @@ async function main() {
     return npc;
   });
 
-  mark('npcs');
   const input = new Input(renderer.domElement);
   // touch screens: on-screen buttons press the same keys
   if (window.matchMedia?.('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -228,7 +210,6 @@ async function main() {
     await texturesReady; // (nothing has been drawn yet; the warm-up below uploads them)
   }
 
-  mark('textures');
   hud.setLoading('Compiling shaders', 0.95);
   graphics.onChange((q, level) => {
     atmosphere.setShadowQuality(q.shadow, q.shadowRange);
@@ -268,6 +249,8 @@ async function main() {
   // player, tag in The Bongs, a car race, cage football (src/game/lobby; refereed by server/games.js)
   lobbyGames = new LobbyGames({ online, world, scene, player, hud, football, vehicles, play, profile });
   online.games = lobbyGames;
+  // a lobby game (a race's crashes, tag, cage football) has its own rules: nothing hurts you in one
+  player.health.immune = () => lobbyGames.playing;
   // Hide and seek with Lano (K near him): dens, log piles and bushes in The Bongs and Crowy (src/game/hide)
   hideSeek = new HideSeek({ world, player, hud, lano, play, football, profile });
   // The first five minutes: control hints as they become useful, places on the map, Lano's intro + list
@@ -285,9 +268,7 @@ async function main() {
   const weather = new Weather({ scene, world, graphics, hud, input }); // showers, wet roads, puddles (src/world/weather.js)
   // Shops, takeaways and pubs you can walk into: F at the door (src/game/interiors)
   interiors = new Interiors({ world, scene, player, follow, hud, atmosphere, graphics });
-  mark('preStaff');
   await interiors.loadStaff();
-  mark('staff');
   interiors.play = play;
   interiors.money = money;
   interiors.online = online;
@@ -315,16 +296,13 @@ async function main() {
   document.getElementById('help-climb')?.toggleAttribute('hidden', !STORY_ON);
   pcsos = new Pcsos({ world, scene, player, hud, camera, life, pavilion, minimap });
   await pcsos.load();
-  mark('pcsos');
   // Story Mode's missions (only run in Story Mode): Lano's ball on that roof
   const story = new Story({ world, scene, player, hud, camera, minimap, lano, pavilion, pcsos, follow });
   await story.load();
-  mark('story');
   // Day and night: the clock runs (an hour every 10 minutes); at dark the park keeper locks the gates and
   // searches with a torch till morning. Z waits till dark / till morning (src/game/DayNight.js)
   const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek, brawl });
   await night.init();
-  mark('night');
   online.dayNight = night; // (the park clock, everyone's; the keeper from the host's game)
   onboarding.night = night; // (Lano's at home at night: the first-visit guide waits for morning)
   night.lobbyGames = lobbyGames; // (the keeper leaves anyone in a lobby game alone till it's over)
@@ -335,20 +313,57 @@ async function main() {
     player.teleport(spawn.x, spawn.z, headingToYaw(config.spawn?.heading || 0));
     follow.reset(player);
     online.travelled?.(); // (a lobby's server puts you back if you just appear somewhere)
+    player.health.revive(); // (you come round patched up)
   };
+  // Out of health (src/game/health.js): the screen goes dark and you come round at the start.
+  // (Knocked out by the park keeper, the showdown does it: outside the park gates.)
+  const KO_SAYS = {
+    crash: 'You crashed hard and blacked out…',
+    fall: 'You landed badly and blacked out…',
+    bin: 'Flattened by a wheelie bin…',
+    punch: 'Knocked out cold…',
+    kick: 'Knocked out cold…',
+  };
+  const koFade = (on) => {
+    let el = document.getElementById('ko-fade'); // (the showdown's knock-out uses it too)
+    if (!el) { el = document.createElement('div'); el.id = 'ko-fade'; document.body.appendChild(el); }
+    el.classList.toggle('on', on);
+  };
+  let knockedOut = false;
+  const knockOut = (by) => {
+    if (knockedOut || night.showdown?.active) return;
+    knockedOut = true;
+    hud.toast(KO_SAYS[by] || 'You were knocked out…', 2200);
+    feel.fire({ trauma: 0.5, stop: 0, fov: 0 });
+    player.frozen = true;
+    const held = vehicles.hold;
+    vehicles.hold = true; // (in a car: it brakes to a stop)
+    setTimeout(() => koFade(true), 350);
+    setTimeout(() => {
+      vehicles.hold = held;
+      vehicles.exit(true);
+      play.leave();
+      interiors.leaveNow({ tell: false });
+      pavilion.reset();
+      if (hideSeek.active) hideSeek.stop();
+      respawn();
+      player.frozen = menu.isOpen;
+      knockedOut = false;
+      hud.toast('You come round back at the start, patched up.', 4000);
+      setTimeout(() => koFade(false), 250);
+    }, 1700);
+  };
+  player.health.onDown = knockOut;
   john = new John({ world, scene, player, follow, camera, pcsos, money, hud, respawn });
   await john.load();
-  mark('john');
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
-  mark('warmUp');
 
   // --- menus: pick a mode (Free Roam / Story Mode / Online), then a character (src/ui/Menu.js;
   // made at the start of main(), so it works while the park is built)
   // Sound: ambience by zone, footsteps, other players' cars, menu music + clicks; N mutes (src/audio)
   const sound = new Soundscape({ world, player, camera, weather, online, npcs, vehicles, interiors, menu, hud, input });
   mountSoundSettings();
-  mark('sound');
   let started = false;
   let mode = 'freeroam'; // what you're playing now: 'freeroam' | 'story' | 'online'
   const setMenu = (open, step = 'modes', opts) => {
@@ -443,7 +458,6 @@ async function main() {
   document.getElementById('btn-menu').addEventListener('click', (e) => { e.currentTarget.blur(); setMenu(true); });
 
   hud.setLoading('Ready', 1);
-  mark('ready');
   // The menu has been open all along (on whatever screen you're on); now the park is behind it.
   follow.setAttract(!started);
   input.enabled = false;
@@ -560,6 +574,7 @@ async function main() {
       vehicles.shoveBins(player.position); // you push a wheelie bin along; it doesn't stop you dead
       shovePeople();
     }
+    if (!menu.isOpen) player.health.update(dt); // (a rest brings it back)
     john.update(dt, {
       // (on foot, with nothing else on: he waits until you're free)
       ready: !driving && !vehicles.active && !play.riding && !interiors.inside && !interiors.busy && !football.inMatch && !hideSeek.active
@@ -597,7 +612,7 @@ async function main() {
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
     // X kick, V punch: on foot, off the equipment, outside a match (and not mid-intro or mid-climb)
-    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
+    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing && !player.health.down; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
     brawl.update(dt, {
       kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV'), allowed: strikeOk,
       hittable: strikeOk && !lobbyGames.playing, // (another player's hit knocks you back, but not in a lobby game)
