@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-bikes',
+    date: '16 Dec 2026',
+    items: [
+      'Bikes! They\'re left about the park and by the shops: F to get on, Space to hop. Try the mini ramp at the skate pad, and look out for the two electric ones',
+    ],
+  },
+  {
     id: '2026-12-16-money',
     date: '16 Dec 2026',
     items: [

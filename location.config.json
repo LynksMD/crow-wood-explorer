@@ -15,6 +15,15 @@
     "lon": -2.71395,
     "heading": 0
   },
+  "bikes": [
+    { "lat": 53.3778246, "lon": -2.7139911, "heading": 20, "kind": "pedal", "color": "#2f6fb0", "note": "by the main path where you start" },
+    { "lat": 53.3780222, "lon": -2.7155271, "heading": 300, "kind": "pedal", "color": "#c8322b", "note": "left at the skate pad" },
+    { "lat": 53.378121, "lon": -2.7155421, "heading": 250, "kind": "electric", "color": "#e0701c", "note": "electric one, the other side of the mini ramp" },
+    { "lat": 53.3779593, "lon": -2.7146988, "heading": 80, "kind": "pedal", "color": "#2f8f57", "note": "on the path across the middle of the park" },
+    { "lat": 53.377859, "lon": -2.7121825, "heading": 0, "kind": "pedal", "color": "#e3b21e", "note": "outside the corner shop, Bancroft Road" },
+    { "lat": 53.3786255, "lon": -2.7096116, "heading": 0, "kind": "pedal", "color": "#6a4c93", "note": "outside the Crow's Nest" },
+    { "lat": 53.3783332, "lon": -2.7087675, "heading": 90, "kind": "electric", "color": "#3aa0a8", "note": "electric one, outside Budgens" }
+  ],
   "extras": [
     {
       "type": "poi",

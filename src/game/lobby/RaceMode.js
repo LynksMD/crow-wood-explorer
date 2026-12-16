@@ -123,6 +123,7 @@ export class RaceMode {
     const gx = sx - dx * back + dz * side, gz = sz - dz * back - dx * side;
     const yaw = Math.atan2(-dx, -dz); // (a car's forward is (-sin yaw, -cos yaw))
     // a car: the one I'm in, or the parked one nearest the start that's mine by grid slot
+    if (veh.driving?.bike) veh.exit(true); // (it's a car race)
     let car = veh.driving;
     if (!car) {
       if (veh.breakIn) veh.breakIn = null;

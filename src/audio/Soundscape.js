@@ -229,7 +229,7 @@ export class Soundscape {
       for (const r of this.online.remotes.values()) {
         if (r.carId === null || r.away) continue;
         const v = this.vehicles.live?.get(r.carId); // (read only: vehicle(id) would create it)
-        if (!v || v.driver !== r.id) continue;
+        if (!v || v.driver !== r.id || v.bike) continue; // (no engine on a bike)
         live.add(r.id);
         const pos = { x: v.state.x, y: (v.group?.position.y ?? 0) + 0.6, z: v.state.z };
         let e = this.remoteEngines.get(r.id);

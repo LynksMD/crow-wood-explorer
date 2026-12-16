@@ -98,6 +98,8 @@ The first time you play, the game shows you round instead of listing every key a
 | Handbrake: at speed, tap it while steering into a corner, then hold `W` to drift (slides score points; mounds in the park give you air) · horn | `Space` · `X` | **Drift** button |
 | Put the car back on the nearest road (if you're stuck) | `R` while driving | **Road** button |
 | Get out (slow down first; it rolls on without you) | `F` while driving | **Get out** button |
+| Get on a bike / get off (slow down first) | `F` next to it / `F` | **Ride** / **Get off** button |
+| Ride: pedal, brake, steer · hop · bell | `W` / `S` / `A` `D` · `Space` · `X` | Joystick · **Hop** button |
 | Chat (online) | `T`, type, `Enter` | – |
 | Full map, click to travel | `M` or click the minimap | Tap the minimap |
 | Change character (opens the character screen) | `C` (not during a match) | **Change** button |
@@ -553,6 +555,7 @@ src/game/money.js           Your money: the starting amount, spending and earnin
 src/game/sfx.js             Little synthesised sound effects (Once Bounce, engine, horn, alarm, crashes)
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online
+src/game/bikes/             Bikes: where they're left, how they handle, the models, and the rider's hands and feet
 src/game/carFx.js           Skid marks, tyre smoke, sparks, brake and reversing lights
 src/game/story/             Story Mode and the pavilion roof: Story.js (missions, Barry the keeper), Pavilion.js
                             (drainpipe, roof), Pcso.js (witnesses, the PCSOs), climb.js / heat.js / nav.js (rules, tested by npm test)

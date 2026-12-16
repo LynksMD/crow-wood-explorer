@@ -524,7 +524,10 @@ class RemotePlayer {
     // inside a shop or pub we're not in: not drawn; seen from the street, their name hangs by its door
     const interiors = this.online.interiors, mine = interiors?.spaceId ?? null;
     this.here = this.space === mine;
-    if (this.character) this.character.object.visible = car === null && this.here;
+    const bike = car !== null && !!vehicles?.live.get(car)?.bike; // (on a bike, you see them riding it)
+    if (this.character && this.onBike && !bike) vehicles.offBike(this.character);
+    this.onBike = bike && !!this.character;
+    if (this.character) this.character.object.visible = (car === null || bike) && this.here;
     this.collider.x = pos.x;
     this.collider.z = pos.z;
     this.collider.disabled = car !== null || !this.here;
@@ -537,7 +540,7 @@ class RemotePlayer {
       this.character?.update(dt, { speed: 0, camera, facing: this.facing, pose: this.pose });
     } else if (this.character) {
       this.label.position.set(pos.x, pos.y + (car !== null ? 2.4 : this.character.def.height + 0.5), pos.z);
-      this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
+      if (!bike || !vehicles.seatRemote(this.character, car, dt)) this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
     }
   }
 

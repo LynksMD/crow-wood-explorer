@@ -126,6 +126,31 @@ Object.assign(sfx, {
     tone({ freq: 415, dur: 0.38, type: 'square', vol: 0.18 });
     tone({ freq: 523, dur: 0.38, type: 'square', vol: 0.14 });
   },
+  /** A bicycle bell: ding-ding. */
+  bell() {
+    for (const delay of [0, 0.16]) {
+      tone({ freq: 2350, dur: 0.5, type: 'sine', vol: 0.16, delay });
+      tone({ freq: 3520, dur: 0.3, type: 'sine', vol: 0.06, delay });
+    }
+  },
+  /** An electric bike's motor: a whine that climbs with the speed (0..1) and bites under load. Like engine(): { set, stop }. */
+  motor() {
+    const a = audio();
+    if (!a) return { set() {}, stop() {} };
+    const o = a.createOscillator(), f = a.createBiquadFilter(), g = a.createGain();
+    o.type = 'sawtooth'; f.type = 'bandpass'; f.Q.value = 1.5; g.gain.value = 0.0001;
+    o.connect(f).connect(g).connect(synthOut());
+    o.start();
+    return {
+      set(speed, load) {
+        const t = a.currentTime, hz = 90 + speed * 620;
+        o.frequency.setTargetAtTime(hz, t, 0.06);
+        f.frequency.setTargetAtTime(hz * 2, t, 0.06);
+        g.gain.setTargetAtTime(speed < 0.02 && !load ? 0.0001 : 0.03 + load * 0.07, t, 0.08);
+      },
+      stop() { g.gain.setTargetAtTime(0.0001, a.currentTime, 0.05); o.stop(a.currentTime + 0.4); },
+    };
+  },
   /** One wail of a car alarm (call every ~0.5 s while it's going off). */
   alarm() {
     tone({ freq: 1250, to: 1650, dur: 0.22, type: 'square', vol: 0.1 });

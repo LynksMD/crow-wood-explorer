@@ -167,6 +167,27 @@ try {
   }, seat, 20000));
   await B.ev(() => window.game.play.leave());
 
+  // --- a bike (src/game/bikes): B gets on the one by the start, A sees them riding it, then stood up again
+  const bikeId = await B.ev(() => {
+    const g = window.game, id = g.bikes.ids[0], v = g.vehicles.live.get(id), s = v.state;
+    g.player.teleport(s.x + Math.cos(s.yaw) * 0.9, s.z - Math.sin(s.yaw) * 0.9); g.online.travelled();
+    g.vehicles.startBreakIn({ v });
+    return g.vehicles.driving?.slot.id;
+  });
+  await B.page.keyboard.down('KeyW');
+  check('the other player sees them riding the bike', await waitFor(A, (id) => {
+    const g = window.game, r = [...g.online.remotes.values()][0], v = g.vehicles.live.get(id);
+    if (!r?.character?.object.visible || v?.driver !== r.id || !(v.crank !== 0.9)) return false;
+    const V = g.camera.position.constructor, hip = r.character.object.getWorldPosition(new V());
+    return Math.hypot(hip.x - v.group.position.x, hip.z - v.group.position.z) < 0.6 && hip.y - v.group.position.y > 0.6;
+  }, bikeId, 30000), `bike ${bikeId}`);
+  await B.page.keyboard.up('KeyW');
+  await B.ev(() => window.game.vehicles.exit(true));
+  check('and off it again', await waitFor(A, (id) => {
+    const g = window.game, r = [...g.online.remotes.values()][0];
+    return r.carId === null && g.vehicles.live.get(id).driver === null && r.character.object.visible && r.character.object.position.length() < 1e-6;
+  }, bikeId, 30000));
+
   // --- character change shows for the other player
   const chB0 = await A.ev(() => [...window.game.online.remotes.values()][0].characterId);
   await B.page.keyboard.press('KeyC'); await sleep(1500);

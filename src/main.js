@@ -20,6 +20,7 @@ import { PerfOverlay } from './ui/PerfOverlay.js';
 import { Football } from './game/Football.js';
 import { Vehicles } from './game/Vehicles.js';
 import { ShepVan } from './game/shepVan/ShepVan.js';
+import { Bikes } from './game/bikes/Bikes.js';
 import { PlayKit } from './game/playground/PlayKit.js';
 import { PERSON_SHOVES } from './world/collision.js';
 import { Life } from './game/life/Life.js';
@@ -235,6 +236,7 @@ async function main() {
   online.vehicles = vehicles;
   shepVan = new ShepVan({ vehicles, world, scene, player, hud });
   shepVan.setCharacter(playerCharId);
+  const bikes = new Bikes({ vehicles, world, config, projection }); // (src/game/bikes: where they are is in location.config.json)
   football.extraBodies = () => vehicles.ballBodies();
   // Swings, see-saw, roundabout, springers, slide, climbing frames, benches, the skateboard; Lano joins in with L
   play = new PlayKit({ world, scene, player, hud, profile, football, lano, vehicles });
@@ -447,7 +449,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -488,7 +490,7 @@ async function main() {
     if (input.wasPressed('KeyK')) {
       // hide and seek: with Lano in free roam; in a lobby the host starts it for everyone
       if (online.active) hud.toast(lobbyGames.isHost ? 'In a lobby, hide and seek is for everyone: start it from the lobby box (top left).' : 'In a lobby, the host starts hide and seek for everyone from the lobby box.', 4500);
-      else if (driving || vehicles.active) hud.toast('Get out of the car first.');
+      else if (driving || vehicles.active) hud.toast(vehicles.driving?.bike ? 'Get off the bike first.' : 'Get out of the car first.');
       else if (interiors.inside) hud.toast('Hide and seek is outside, in The Bongs and Crowy.');
       else if (mode === 'story' && !hideSeek.active) hud.toast('Hide and seek is in Free Roam. Lano needs his ball back first!');
       else if (pavilion.busy || pcsos.wanted) hud.toast(pavilion.busy ? 'Get down off the pavilion first.' : 'Not with the PCSOs after you!');
@@ -514,6 +516,7 @@ async function main() {
     // cars first: while you're driving, the player rides along at the car's position
     vehicles.update(dt, { move: input.move, held: (code) => input.enabled && input.keys.has(code), wasPressed: (code) => input.wasPressed(code), fPressed });
     shepVan.update(dt);
+    bikes.update();
     // the pavilion's drainpipe and roof (before you move: up the pipe it places you; offline only)
     const climbOk = STORY_ON && !online.active && !football.inMatch && !onboarding.intro && !hideSeek.active; // (hide and seek keeps you in The Bongs and the park, on the ground)
     const roofPrompt = !driving && !vehicles.active
@@ -634,8 +637,8 @@ async function main() {
         touchBtn('touch-punch', '');
         touchBtn('touch-kick', '');
       } else if (vehicles.driving) {
-        touchBtn('touch-jump', 'Drift'); // (it sends Space: the handbrake)
-        touchBtn('touch-f', 'Get out');
+        touchBtn('touch-jump', vehicles.driving.bike ? 'Hop' : 'Drift'); // (it sends Space: the handbrake)
+        touchBtn('touch-f', vehicles.driving.bike ? 'Get off' : 'Get out');
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
         touchBtn('touch-l', ''); // (L does nothing while driving)
@@ -644,7 +647,7 @@ async function main() {
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
-        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
+        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F get on the .*bike/.test(prompt) ? 'Ride' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
         touchBtn('touch-l', lano && !hideSeek.active && !night.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
