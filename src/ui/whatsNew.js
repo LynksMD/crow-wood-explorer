@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-fences',
+    date: '16 Dec 2026',
+    items: [
+      'The fences round the park are sorted: no more maze of garden fences in the corner, no gaps beside the gates, and one gate where there were two at night',
+    ],
+  },
+  {
     id: '2026-12-16-shop',
     date: '16 Dec 2026',
     items: [

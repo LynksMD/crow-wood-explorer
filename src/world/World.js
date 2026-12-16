@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { configureAlphaCoverage } from '../core/alphaCoverage.js';
-import { parseOSM, pointInPolygon } from './osm.js';
+import { parseOSM, pointInPolygon, areaTest } from './osm.js';
 import { paintMap } from './mapPainter.js';
 import { buildGround } from './ground.js';
 import { Terrain } from './terrain.js';
@@ -14,7 +14,8 @@ import { TextAtlas } from './textAtlas.js';
 import { CollisionWorld, canClimb } from './collision.js';
 import { RoadIndex } from './roadIndex.js';
 import { mulberry32 } from './geometryUtils.js';
-import { buildEstate, HardMask } from './estate.js';
+import { buildEstate, FenceKit, HardMask } from './estate.js';
+import { crossing, edgeGaps, leadsOut, nearestOn } from './parkEdge.js';
 import { buildPark } from './park.js';
 import { SwingGates } from './gates.js';
 import { buildLandmarks } from './landmarks.js';
@@ -201,6 +202,7 @@ export class World {
       ['Planting trees and hedges', () => this.buildVegetation()],
       ['Placing street furniture', () => this.buildStreetFurniture()],
       ['Building fences and walls', () => this.buildBarriers()],
+      ['Closing gaps in the fences', () => this.closeParkEdge()],
       ['Drawing the minimap', () => this.buildMinimap()],
     ];
     let built = 0; // group.children already handed to onBuilt
@@ -377,6 +379,7 @@ export class World {
     const lm = buildLandmarks(this.config, { projection: this.projection, collision: this.collision, hardMask: this.hardMask, keepOut: this.landmarkMask, textures: this.textures, atlas: this.atlas, terrain: this.terrain });
     this.add(lm.meshes);
     this.playDefs.push(...lm.play);
+    this.parkRailings = lm.railings;
     this.parkGateLeaves = lm.gateLeaves; // (hidden while the keeper has the gates locked: src/game/DayNight.js)
     this.features.barriers.push(...lm.hedges);
   }
@@ -527,6 +530,65 @@ export class World {
   buildBarriers() {
     this.add(buildBarriers(this.features.barriers, { textures: this.textures, hedgeMesh: this.hedges }));
     this.barrierCollision();
+  }
+
+  /**
+   * The park's edge is mapped railings, gates, hedges and the back fences of the gardens, each put
+   * up on its own: this joins them where they stop short of each other (src/world/parkEdge.js).
+   * Paths through it stay open, and so do the long open stretches.
+   */
+  closeParkEdge() {
+    const parks = this.features.areas.filter((a) => a.kind === 'park'), rings = parks.map((a) => a.rings[0]);
+    const inPark = areaTest(parks), roads = this.features.roads;
+    const through = new Set(); // paths that really go through it, not just up to it
+    for (const r of roads) for (const ring of rings) for (let i = 1; i < r.points.length; i++) for (let j = 0; j < ring.length; j++) {
+      const P = crossing(r.points[i - 1], r.points[i], ring[j], ring[(j + 1) % ring.length]);
+      if (P && [1, -1].every((dir) => leadsOut(r, i, P, dir, roads))) through.add(r);
+    }
+    const wayThrough = (r) => through.has(r) || (r.kind !== 'path' && r.kind !== 'dirt');
+    const open = (x, z, margin = 0.5) => !!this.roadIndex.nearest(x, z, margin, wayThrough);
+    const kit = new FenceKit({ roadIndex: { isNear: open }, collision: this.collision });
+    const opts = { dedupe: false, clearance: 0.1, short: true };
+    const solid = (x, z, reach, ok = () => true, minH = 0.9) => {
+      let best = null, bd = reach;
+      this.collision.eachSegment(x, z, reach, (s) => {
+        if (s.h < minH || s.y0 > 0 || s.gate) return;
+        const q = nearestOn(s, x, z), d = Math.hypot(q[0] - x, q[1] - z);
+        if (d < bd && ok(s, q, d)) { bd = d; best = q; }
+      });
+      return best;
+    };
+    // the park gates' railings out to whatever's beside them
+    for (const g of this.parkGateLeaves || []) for (const [x, z, ox, oz] of g.wings || []) {
+      const own = (s) => Math.min(Math.hypot(s.ax - x, s.az - z), Math.hypot(s.bx - x, s.bz - z)) < 0.02;
+      if (solid(x, z, 0.4, (s) => !own(s))) continue; // (there already)
+      // (a low garden wall will do)
+      const q = solid(x, z, 9, (s, p, d) => !own(s) && ((p[0] - x) * ox + (p[1] - z) * oz) / d > 0.3, 0.5);
+      if (q) kit.run(x, z, ...q, 'railing', { ...opts, tint: '#24402f', h: 1.8 });
+    }
+    // a mapped fence that stops short of the next one
+    for (const b of this.features.barriers) {
+      if (b.kind !== 'fence' || b.points.length < 2) continue;
+      for (const [x, z] of [b.points[0], b.points.at(-1)]) {
+        const own = (s) => Math.min(Math.hypot(s.ax - x, s.az - z), Math.hypot(s.bx - x, s.bz - z)) < 0.6;
+        if (solid(x, z, 0.2, (s) => !own(s))) continue;
+        const q = solid(x, z, 4, (s) => !own(s));
+        if (q) kit.run(x, z, ...q, b.style === 'mesh' ? 'mesh' : 'railing', { ...opts, tint: '#2a3a2e', h: b.h || (b.style === 'mesh' ? 1.8 : 1.25) });
+      }
+    }
+    // and what's left of the gaps along the edge itself
+    const cover = (x, z, nx, nz) => solid(x, z, 0.85, (s, p) => Math.abs((p[0] - x) * nz - (p[1] - z) * nx) < 0.2);
+    const edge = (x, z, nx, nz) => inPark(x + nx, z + nz) !== inPark(x - nx, z - nz);
+    for (const ring of rings) for (const gap of edgeGaps(ring, { cover, open, edge })) {
+      for (let i = 1; i < gap.points.length; i++) kit.run(...gap.points[i - 1], ...gap.points[i], 'concrete', opts);
+    }
+    // the railings along the lanes in, back to the edge
+    for (const { ends, h, tint } of this.parkRailings || []) for (const [x, z] of ends) {
+      const own = (s) => Math.min(Math.hypot(s.ax - x, s.az - z), Math.hypot(s.bx - x, s.bz - z)) < 0.6;
+      const q = !solid(x, z, 0.3, (s) => !own(s)) && solid(x, z, 4, (s) => !own(s) && s.kind !== 'hedge');
+      if (q) kit.run(x, z, ...q, 'railing', { ...opts, tint, h });
+    }
+    this.add(kit.meshes(this.textures));
   }
 
   /**

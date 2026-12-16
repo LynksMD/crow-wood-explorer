@@ -1036,72 +1036,7 @@
   },
   "fences": [
     {
-      "_note": "Hand-placed fence runs (lap | concrete | railing | mesh). These close the gaps between the back gardens on the south side of the park, so the only way out that side is the path in the south-west corner (local knowledge)"
-    },
-    {
-      "type": "concrete",
-      "points": [
-        [
-          53.3773503,
-          -2.7141251
-        ],
-        [
-          53.377335,
-          -2.7140799
-        ]
-      ]
-    },
-    {
-      "type": "concrete",
-      "points": [
-        [
-          53.3773727,
-          -2.7137034
-        ],
-        [
-          53.3773952,
-          -2.7135182
-        ]
-      ]
-    },
-    {
-      "type": "concrete",
-      "points": [
-        [
-          53.3773539,
-          -2.7132818
-        ],
-        [
-          53.3773557,
-          -2.713205
-        ]
-      ]
-    },
-    {
-      "type": "concrete",
-      "points": [
-        [
-          53.3771455,
-          -2.7156008
-        ],
-        [
-          53.3771535,
-          -2.7155451
-        ]
-      ]
-    },
-    {
-      "type": "concrete",
-      "points": [
-        [
-          53.377211,
-          -2.7151762
-        ],
-        [
-          53.3772146,
-          -2.7151295
-        ]
-      ]
+      "_note": "Hand-placed fence runs (lap | concrete | railing | mesh), for anything the map gets wrong. The gaps between the back gardens and the park's railings are closed in code (src/world/parkEdge.js), so the only way out on the south side is the path in the south-west corner (local knowledge)"
     }
   ]
 }

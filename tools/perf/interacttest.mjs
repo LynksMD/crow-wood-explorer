@@ -303,10 +303,14 @@ for (const [type, sx, sz, re] of [['swing', null, null, /sit on the swing/], ['s
         const sc = await state();
         check('counter: prompt', /F buy/.test(sc.prompt), `"${sc.prompt}"`);
         await ev(() => { window.__shots.length = 0; });
-        await page.keyboard.press('KeyF');
+        await page.keyboard.press('KeyF'); // (the menu: 1 buys the first thing, F puts it away)
+        await sleep(400);
+        await page.keyboard.press('Digit1');
         await sleep(400);
         check('counter: hands it over (Use)', (await ev(() => window.__shots.slice())).includes('me:Use'));
         await shot('shop-counter');
+        await page.keyboard.press('KeyF');
+        await sleep(200);
       }
       await ev(() => { const r = window.game.interiors.current.room; window.game.player.teleport(r.exit.x, r.exit.z); });
       await sleep(600);
