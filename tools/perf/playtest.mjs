@@ -9,7 +9,7 @@ await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(`[console.error] ${m.text()}`); });
-await page.evaluateOnNewDocument((q) => { localStorage.setItem('explorer.quality', q); localStorage.removeItem('explorer.profile'); }, quality);
+await page.evaluateOnNewDocument((q) => { localStorage.setItem('explorer.quality', q); localStorage.removeItem('explorer.save'); }, quality);
 await page.goto(url, { waitUntil: 'load' });
 try {
   await page.waitForFunction(() => window.game?.play && !document.getElementById('btn-freeroam')?.disabled, { timeout: 180000 });

@@ -38,6 +38,7 @@ const MAX = { walkers: 18, dogs: 6, cars: 9, vans: 3, crows: 60 };
 const SPAWN = { walkers: [40, 125], cars: [70, 165] };
 const DESPAWN = { walkers: 150, cars: 195 };
 const JAM = 10; // s: traffic that's got nowhere for this long, and not because of somebody in the road, is taken away
+const BLINK = 720; // ms: an indicator's on and off again
 const SLOT_RANGE = DESPAWN.cars + 5; // m: parked cars the traffic is told about (it can't drive through them)
 const SHOUT_TIME = 2.8;
 const CHAR_KNOCK = 2.5; // m/s (≈ 6 mph): a car going faster than this knocks a character over
@@ -54,7 +55,7 @@ const COLLARS = ['#c0392b', '#2471a3', '#27ae60', '#8e44ad', '#f39c12'];
 const CAR_COLOURS = TRAFFIC_COLOURS;
 const SPECIES_H = { oak: 11, sycamore: 13, birch: 11, young: 6.5, conifer: 12, poplar: 19, lime: 7.5 };
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _m = new THREE.Matrix4(), _b = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _v = new THREE.Vector3(), _s = new THREE.Vector3(), _fwd = new THREE.Vector3(), _snd = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const _hit = { x: 0, z: 0, nx: 0, nz: 0 };
@@ -156,6 +157,13 @@ export class Life {
       return { body, trim: tr, free: Array.from({ length: max }, (_, i) => max - 1 - i), max };
     };
     this.fleet = { car: fleet(false, MAX.cars), van: fleet(true, MAX.vans) };
+    // their indicators: an amber lamp on the front and back corner of the side they're turning to
+    this.blinkers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.1, 0.17), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.3, 0), toneMapped: false }), (MAX.cars + MAX.vans) * 2);
+    this.blinkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blinkers.name = 'life-indicators';
+    this.blinkers.frustumCulled = false;
+    this.blinkers.count = 0;
+    this.group.add(this.blinkers);
     this.slotsFree = { walkers: Array.from({ length: MAX.walkers }, (_, i) => MAX.walkers - 1 - i), dogs: Array.from({ length: MAX.dogs }, (_, i) => MAX.dogs - 1 - i) };
     this.group.matrixAutoUpdate = false;
     this.scene.add(this.group);
@@ -987,6 +995,8 @@ export class Life {
     this.birds.commit(n);
     this.stats.crows = n;
     // traffic
+    let lit = 0;
+    const now = performance.now();
     for (const car of this.traffic.cars) {
       const st = car.state, fleet = this.fleet[car.van ? 'van' : 'car'];
       _e.set(0, st.yaw, 0, 'YXZ');
@@ -995,7 +1005,11 @@ export class Life {
       _m.compose(_v, _q, _s.setScalar(1));
       fleet.body.setMatrixAt(car.slot, _m);
       fleet.trim.setMatrixAt(car.slot, _m);
+      if (!car.signal || car.mode !== 'drive' || (now + car.id * 137) % BLINK > BLINK / 2) continue;
+      for (const end of [-1, 1]) this.blinkers.setMatrixAt(lit++, _b.makeTranslation(car.signal * (car.T.width / 2 - 0.04), car.van ? 0.8 : 0.66, end * (car.T.length / 2 - 0.05)).premultiply(_m));
     }
+    this.blinkers.count = lit;
+    if (lit) this.blinkers.instanceMatrix.needsUpdate = true;
     for (const f of Object.values(this.fleet)) { f.body.instanceMatrix.needsUpdate = true; f.trim.instanceMatrix.needsUpdate = true; }
     this.stats.cars = this.traffic.cars.length;
     this.stats.dogs = MAX.dogs - this.slotsFree.dogs.length;

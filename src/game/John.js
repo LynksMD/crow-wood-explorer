@@ -8,7 +8,7 @@ import { formatMoney } from './money.js';
 import { applyPose, resetPose } from '../characters/poses.js';
 import {
   TALK_AT, SHOUT_AT, LOSE_AT, COOLDOWN, CHASE_SPEED, STROLL_SPEED, AFTER_ATTACK, STAB,
-  SHOUTS, LOST, PAID, SNAPS, LAST_STRAW, DISARMED, DEATH, HUFFS,
+  SHOUTS, FOUND, SEARCH, searchSpot, LOST, PAID, SNAPS, LAST_STRAW, DISARMED, DEATH, HUFFS,
   pick, pickAsk, askPence, askRound, angerAfter, outcome, overShoulder, fightResult, slowAt,
 } from './johnRules.js';
 
@@ -31,7 +31,8 @@ const ease = (x) => x * x * (3 - 2 * x);
  * 20p John, who wanders Crow Wood Park after your change. There's one of him, in every mode; in
  * a lobby each player has their own (nothing about him goes over the network).
  *
- *   roam    strolling about. Once he's over the last time (COOLDOWN), coming within SHOUT_AT…
+ *   roam    strolling about, stopping for a look behind bins, benches, trees and bushes in case someone's
+ *           dropped any change. Once he's over the last time (COOLDOWN), coming within SHOUT_AT…
  *   chase   …he shouts and hurries after you, until he's lost you (LOSE_AT) or reaches you (TALK_AT)
  *   scene   the cutscene: he asks, you pick one of three answers, his anger meter moves
  *   stab    no 20p (his meter filled up, or he's asked three times): out comes the rusty knife, in
@@ -124,10 +125,50 @@ export class John {
   /** Picks the next place to wander to: mostly the park, now and then wherever he fancies. */
   stroll() {
     const o = this.at;
-    this.goal = Math.random() < 0.75 ? this.parkPoint() : { x: o.x + rand(80) - 40, z: o.z + rand(80) - 40 };
+    this.goal = (!(this.hurry > 0) && Math.random() < SEARCH.CHANCE && this.somethingToSearch()) || this.wander();
     this.wait = 0;
     o.stuck = 0;
     o.replan = 0;
+  }
+
+  wander() {
+    const o = this.at;
+    return Math.random() < 0.75 ? this.parkPoint() : { x: o.x + rand(80) - 40, z: o.z + rand(80) - 40 };
+  }
+
+  /** Behind one of the bins, benches, trees or bushes near him in the park, or null. */
+  somethingToSearch() {
+    const { world, at: o } = this;
+    const park = (list, r) => list.filter((t) => this.park && pointInPoly(t.x, t.z, this.park)).map((t) => ({ x: t.x, z: t.z, r: r(t) }));
+    this.things ||= [
+      park(world.litterBins, () => 0.75),
+      park(world.benches, () => 1.2),
+      park(world.treeList.filter((t) => t.species !== 'bush'), (t) => 0.32 * (t._scale || 1) + 0.75),
+      park(world.treeList.filter((t) => t.species === 'bush'), () => 1.1),
+    ];
+    // (which sort first, then which one: there are far more trees than bins)
+    const near = this.things.map((l) => l.filter((t) => t !== this.last && Math.hypot(t.x - o.x, t.z - o.z) < SEARCH.FAR)).filter((l) => l.length);
+    if (!near.length) return null;
+    const sort = near[Math.floor(rand(near.length))];
+    this.last = sort[Math.floor(rand(sort.length))];
+    return searchSpot(this.last, o, (x, z) => world.collision.isFree(x, z, 0.4));
+  }
+
+  /** He's got there: bent over, having a good look. */
+  search(dt) {
+    const s = this.looking, o = this.at;
+    s.t += dt;
+    turn(o, Math.atan2(-(s.at.x - o.x), -(s.at.z - o.z)), 8, dt);
+    if (s.t < s.secs) return;
+    this.stopLooking();
+    if (Math.random() < SEARCH.TALK && Math.hypot(o.x - this.player.position.x, o.z - this.player.position.z) < LOSE_AT) this.say(pick(FOUND, Math.random));
+    this.wait = 0.6 + rand(1);
+  }
+
+  stopLooking() {
+    if (!this.looking) return;
+    this.looking = null;
+    resetPose(this.character);
   }
 
   /* ---------------------------------------------------------- per frame */
@@ -183,14 +224,20 @@ export class John {
 
   roam(dt) {
     const o = this.at;
+    if (this.looking) { this.search(dt); return; }
     if (this.wait > 0) { this.wait -= dt; if (this.wait <= 0) this.stroll(); return; }
     this.walk(this.goal.x, this.goal.z, this.hurry > 0 ? 4.5 : STROLL_SPEED, dt);
     this.hurry = Math.max(0, (this.hurry || 0) - dt);
     if (o.path) o.replan = 60; // the goal doesn't move: no need to plan the way again
-    if (Math.hypot(this.goal.x - o.x, this.goal.z - o.z) < 1 || o.stuck > 1.5 || !o.path) this.wait = 1 + rand(4);
+    if (Math.hypot(this.goal.x - o.x, this.goal.z - o.z) < 1 || o.stuck > 1.5 || !o.path) {
+      const { at } = this.goal;
+      if (at && Math.hypot(at.x - o.x, at.z - o.z) < at.r + 0.8) this.looking = { at, t: 0, secs: SEARCH.FOR[0] + rand(SEARCH.FOR[1] - SEARCH.FOR[0]) };
+      else this.wait = 1 + rand(4);
+    }
   }
 
   startChase() {
+    this.stopLooking();
     this.state = 'chase';
     this.at.replan = 0;
     this.nextShout = 0;
@@ -779,6 +826,7 @@ export class John {
     if (!near) return;
     c.object.position.set(o.x, this.world.heightAt(o.x, o.z), o.z);
     c.update(dt, { speed: this.speed, camera: this.camera, facing: o.yaw });
+    if (this.looking) { applyPose(c, 'Rummage', { facing: o.yaw, t: this.looking.t }); return; }
     if (c.shot) return; // (waving)
     const [cup, hand] = c.arms;
     if (this.inScene) cup.rotation.x = 1.15 + Math.sin(this.sc.t * 9) * 0.06; // rattling his cup at you

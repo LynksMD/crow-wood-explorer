@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ASKS, pickAsk, TEMPER, angerAfter, outcome, askRound, overShoulder, ROUNDS, askPence,
   TALK_AT, SHOUT_AT, LOSE_AT, CHASE_SPEED, STAB, fightResult, slowAt,
+  searchSpot,
 } from './johnRules.js';
 import { modifiers, STAT_MIN } from '../characters/stats.js';
 
@@ -100,4 +101,13 @@ test('paying him costs what he asked for; not having it winds him up less than a
   assert.deepEqual(ASKS.map((a) => askPence(a.amount)), [20, 50, 100]);
   assert.ok(TEMPER.broke[1] > 0 && TEMPER.broke[1] < TEMPER.polite[1]);
   assert.equal(outcome('broke', 0.5, 0), 'again');
+});
+
+test('he looks behind things: the far side from where he came, or as near to it as he can stand', () => {
+  const tree = { x: 10, z: 0, r: 1 }, from = { x: 0, z: 0 };
+  const s = searchSpot(tree, from);
+  assert.ok(Math.abs(s.x - 11) < 1e-9 && Math.abs(s.z) < 1e-9 && s.at === tree);
+  const round = searchSpot(tree, from, (x) => x < 10.5); // something's in the way right behind it
+  assert.ok(round.x < 10.5 && Math.abs(Math.hypot(round.x - 10, round.z) - 1) < 1e-9);
+  assert.equal(searchSpot(tree, from, () => false), null);
 });

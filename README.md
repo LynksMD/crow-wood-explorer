@@ -190,6 +190,7 @@ The Bongs and Crow Wood Park have hiding spots: **The Den** (a big stick den wit
 
 John wanders Crow Wood Park in a mustard bobble hat and a purple trackie, after your change. He starts somewhere different each time you load the game, and he's in every mode (online, everyone has their own).
 
+- When he's on his own he has a rummage behind the bins, benches, trees and bushes, in case anyone's dropped any change.
 - Get within about 18 m and he shouts and hurries after you. You can outrun him; he gives up once you're about 35 m away.
 - If he reaches you (about 4.5 m) there's a short cutscene. He wants 20p, 50p or £1, and you pick one of three answers with `1`, `2`, `3` or a tap: pay up, make an excuse or be cheeky.
 - The meter over his head runs from green to red. Fill it and out comes a rusty knife: he knocks you flying and runs off (there's no health to lose). Pay him, or keep him calm to the end, and he leaves you alone.
@@ -231,7 +232,17 @@ The catch: it's **pedal bikes only**. You can't throw papers on foot, in a car, 
 
 It pays 20p a paper as each one lands, plus 90p if you finish before the bonus clock runs out. The clock starts when you get on the bike, and map travel loses you the bonus. ✕ on the panel (or telling Raj) packs it in, and you keep what you've earned. Online, everyone has their own round.
 
-The numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
+### Washing cars
+
+Raj has this one as well. Four parked cars near the shop, and the catch is the elbow grease: you're **on foot**, and all four sides want doing, front and back too. Stand by the side with the orange light and press `V` (or **Scrub**); you can't move while you scrub. 60p a car, plus 80p if you finish before the bonus clock runs out: £3.20 at most. Drive one off and there's no pay for it. The numbers are in `src/game/jobs/carWashRules.js`.
+
+### Leaflets for the chippy
+
+Ask Bev at a chippy's counter. It's twelve menus for twelve front doors near by, and the catch is that it's **on foot**: walk right up to the door with the orange light and press `V` (or **Post**). 20p each, plus 60p if you finish before the bonus clock runs out: £3.00 at most. The numbers are in `src/game/jobs/leafletRules.js`.
+
+### Adding more
+
+The paper round's numbers are in `src/game/jobs/paperRules.js`, and `src/game/jobs/Jobs.js` says how to add another job.
 
 ## Challenges, hidden crows and things to wear
 

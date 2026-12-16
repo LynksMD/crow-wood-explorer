@@ -506,6 +506,7 @@ export class World {
     }
     list.push(...this.streetLamps(list));
     this.benches = list.filter((p) => p.kind === 'bench');
+    this.litterBins = list.filter((p) => p.kind === 'bin');
     this.lamps = list.filter((p) => p.kind === 'lamp' || p.kind === 'park_lamp'); // (lit at night: src/world/lampGlow.js)
     const { meshes, colliders } = buildProps(list, { atlas: this.atlas, uniforms: this.uniforms });
     this.add(meshes);
