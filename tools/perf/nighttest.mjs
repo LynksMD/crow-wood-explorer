@@ -1,10 +1,11 @@
 // Day and night (src/game/DayNight.js) in a headless Chrome.
 //   node nighttest.mjs [url]     e.g. http://localhost:5199/ (a vite preview of a build)
-// Covers: the clock runs (?clock=on) and the HUD shows it → the park's bushes don't sit on a hide-and-seek
+// Covers: the clock runs (?clock=on), with no night strip by day → the park's bushes don't sit on a hide-and-seek
 // spot → Lano following you goes home at dusk, and hide and seek stops → at dark the van drives in, the
 // keeper locks every gate, K (hide and seek) and B (the cage) are refused → seen in his torch, he chases
 // and walks you out of the park → hidden in a big bush right in front of him, he doesn't see you → Z waits
-// till morning: gates open, Lano back, the keeper drives off → Story Mode holds the day → ?clock=off: no
+// till morning: gates open, Lano back, the keeper drives off → Story Mode holds the day → a first visit at
+// night: the guide waits for morning, and dusk ends Lano's hello → ?clock=off: no
 // clock, no keeper → no page errors. Exits 1 on any failed check. CHROME=path; QUALITY=low|medium|high.
 import puppeteer from 'puppeteer-core';
 
@@ -64,7 +65,7 @@ try {
   const c0 = await ev(() => ({ running: window.game.night.running, m: window.game.night.minutes, hud: document.getElementById('night-hud').classList.contains('show'), text: document.getElementById('night-clock').textContent }));
   await new Promise((r) => setTimeout(r, 3000));
   const c1 = await ev(() => window.game.night.minutes);
-  check('the clock runs (6x real time) and the HUD shows it', c0.running && c0.hud && /\d\d:\d\d/.test(c0.text) && c1 > c0.m && c1 - c0.m < 1, JSON.stringify({ ...c0, after3s: c1 }));
+  check('the clock runs (6x real time), with no night strip by day', c0.running && !c0.hud && c1 > c0.m && c1 - c0.m < 1, JSON.stringify({ ...c0, after3s: c1 }));
 
   // the PR's bushes against main's hide-and-seek spots and the park's paths
   const b = await ev(() => {
@@ -143,9 +144,12 @@ try {
       n.update(0.05);
       peak = Math.max(peak, n.suspicion || 0);
     }
-    return { inBush: !!n.inBush, peak, state: kp.state };
+    return { inBush: !!n.inBush, peak, state: kp.state, hud: document.getElementById('night-hud').classList.contains('show'), what: document.getElementById('night-what').textContent, clock: document.getElementById('night-clock').textContent };
   });
   check('in a big bush he looks straight at you and sees nothing', bush.inBush && bush.peak < 0.05 && bush.state !== 'chase', JSON.stringify(bush));
+  const outside = await ev(() => { const g = window.game, n = g.night, q = n.gates.find((x) => x.exit).outside, f = g.world.collision.findFreeSpot(q[0], q[1], 0.5); g.player.teleport(f.x, f.z); n.sus = new Map(); n.suspicion = 0; n.update(0.05); return { inPark: n.inPark(f.x, f.z), hud: document.getElementById('night-hud').classList.contains('show'), btn: document.getElementById('btn-night').textContent, hidden: document.getElementById('btn-night').hidden }; });
+  check('outside the park at night: no night strip, and the button offers morning', !outside.inPark && !outside.hud && /Wait till morning/.test(outside.btn) && !outside.hidden, JSON.stringify(outside));
+  check('in the park at night the night strip shows (the time, and that you\'re hidden)', bush.hud && /Hidden in a bush/.test(bush.what) && /\d\d:\d\d/.test(bush.clock), JSON.stringify(bush));
 
   // morning (Z): gates open, Lano back, he drives off
   await press('KeyZ');
@@ -189,6 +193,38 @@ try {
   await ev(() => { const n = window.game.night; n.setTime(n.week - n.minutes + 23 * 60); });
   await new Promise((r) => setTimeout(r, 3000));
   await page.close();
+
+  // a first visit at night: the guide doesn't send you looking for Lano (he's at home) till morning
+  const fv = await open('?clock=on&time=23:30');
+  const fev = (f, ...a) => fv.evaluate(f, ...a);
+  const guide = () => fev(() => { const o = window.game.onboarding; return { text: document.getElementById('guide').innerText.replace(/\s+/g, ' '), target: o.target?.id ?? null, intro: !!o.intro, met: o.state.met }; });
+  const nearLano = () => fev(() => { const g = window.game, l = g.onboarding.lano, p = l.object.position, f = g.world.collision.findFreeSpot(p.x + 3, p.z, 0.4); g.player.teleport(f.x, f.z); });
+  await fev(() => window.game.onboarding.replay());
+  await nearLano();
+  await new Promise((r) => setTimeout(r, 1500));
+  const g1 = await guide();
+  check('first visit at night: the guide says to see Lano in the morning, and he doesn\'t come over', /in the morning/i.test(g1.text) && !/Go and say hiya/.test(g1.text) && g1.target === null && !g1.intro, JSON.stringify(g1));
+  await fev(() => window.game.input.press('KeyZ'));
+  await fv.waitForFunction(() => !window.game.night.active, { timeout: 30000, polling: 200 });
+  await nearLano();
+  const met = await fv.waitForFunction(() => !!window.game.onboarding.intro && /Go and say hiya/.test(document.getElementById('guide').innerText), { timeout: 20000, polling: 200 }).then(() => true, () => false);
+  const g2 = await guide();
+  check('in the morning the guide points at Lano again and he comes to say hiya', met && /Go and say hiya/.test(g2.text), JSON.stringify(g2));
+  await fev(() => { const n = window.game.night; n.setTime(n.week - n.minutes + 22 * 60 + 30); });
+  await fv.waitForFunction(() => window.game.night.active, { timeout: 30000, polling: 200 });
+  await new Promise((r) => setTimeout(r, 500));
+  const g3 = { ...(await guide()), controlled: await fev(() => window.game.onboarding.lano.controlled), toast: await fev(() => document.getElementById('toast').textContent) };
+  check('dusk during his hello: it stops and he goes home (not met yet)', !g3.intro && !g3.met && !g3.controlled && /in the morning/i.test(g3.text), JSON.stringify(g3));
+  // met him: on his list, the things that need him wait till morning, and the guide doesn't point at them
+  const list = await fev(() => {
+    const o = window.game.onboarding;
+    o.state.met = true; o.state.tasks = { swing: true, skate: true };
+    o.render(true);
+    return { later: [...document.querySelectorAll('#guide li.later')].map((li) => li.dataset.task), target: o.target?.id ?? null, text: document.getElementById('guide').innerText.replace(/\s+/g, ' ') };
+  });
+  check('at night the list items that need Lano wait till morning', list.later.join() === 'bounce,buddy' && list.target === null && /In the morning/.test(list.text), JSON.stringify(list));
+  await fev(() => window.game.onboarding.replay()); // (leave the guide as a new player's)
+  await fv.close();
 
   // ?clock=off (what automated runs get by default): nothing of the night
   const off = await open('');

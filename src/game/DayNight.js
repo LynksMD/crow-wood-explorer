@@ -16,7 +16,7 @@ import {
   sightBlocked, nearestNode, route, dayOf, keeperFor, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
   pointAlong, vanSpeed,
 } from './dayNightRules.js';
-import { clockNow, parkClock, CLOCK_SPEED, KEEPER_STATES } from '../../shared/protocol.js';
+import { clockNow, parkClock, KEEPER_STATES } from '../../shared/protocol.js';
 
 /**
  * Day and night. The park's clock always runs, and it's the same for everyone: it's worked out
@@ -24,7 +24,9 @@ import { clockNow, parkClock, CLOCK_SPEED, KEEPER_STATES } from '../../shared/pr
  * every 4 real hours. The sun, sky and light follow the real sun over Widnes on a late-spring day
  * (sunset about 9 pm, dark by 10, light again about 5 am). Playing on your own, Z or the button
  * waits till dark (or, at night, till morning); online nobody can, so night comes for everyone at
- * once, and the clock says how long till dark.
+ * once. Night is just something that happens in the park, not the point of the game: nothing on
+ * screen counts down to it, and the night strip at the top only shows while you're in the park
+ * after dark (or the keeper's onto you).
  *
  * As it gets dark the people in the park head home (each goes once you aren't looking; Lano goes
  * too). Once it's dark the park keeper's van pulls up by an entrance, and he walks the footpaths
@@ -48,7 +50,8 @@ import { clockNow, parkClock, CLOCK_SPEED, KEEPER_STATES } from '../../shared/pr
  *
  * Online: the clock comes from the server's time (welcome.clock), so every lobby has the same time
  * of day, even with a browser whose own clock is wrong. The keeper is run by the host's game, like the cage
- * ball: he hunts everyone in the lobby and the host streams him (kp, 10 a second); the others
+ * ball: he hunts everyone in the lobby (bar anyone in a lobby game, e.g. cage football, till it's
+ * over) and the host streams him (kp, 10 a second); the others
  * draw him from that. A catch is checked by the server and sent to whoever was caught (kc). If
  * the host leaves, the next host's game takes him over from where he was. What he says goes out
  * by number (l), and everyone near enough to him sees and hears it.
@@ -122,11 +125,6 @@ const dirFrom = (el, az, out) => {
   return out.set(Math.sin(phi) * Math.sin(th), Math.cos(phi), -Math.sin(phi) * Math.cos(th));
 };
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
-/** `m` minutes on the park's clock in real time: "40 min", "1 h 20 min". */
-const realTime = (m) => {
-  const r = Math.max(1, Math.round(m / CLOCK_SPEED));
-  return r < 60 ? `${r} min` : `${Math.floor(r / 60)} h${r % 60 ? ` ${r % 60} min` : ''}`;
-};
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const DRIVABLE = (r) => (r.kind === 'major' || r.kind === 'minor') && r.highway !== 'motorway' && !r.area;
 /** Keeper states where he's out of his van and on his feet (and his torch is on, bar praying). */
@@ -478,9 +476,7 @@ export class DayNight {
     if (this.hold) { this.hud.toast('Story Mode happens in the daytime.'); return; }
     if (this.online?.active) {
       // online the clock is everyone's: nobody can skip it
-      const night = this.phase === 'night' || this.dark > 0.5;
-      const m = minutesUntil(this.minutes, (k) => (night ? k <= CLOCK.OPEN_DARK : k >= CLOCK.CLOSE_DARK));
-      this.hud.toast(`Online, everyone shares the park's clock, so nobody can skip time. ${night ? 'Morning' : 'Dark'} in ${realTime(m)}.`, 4500);
+      this.hud.toast('Online, everyone shares the park\'s clock, so there\'s no skipping time.', 3500);
       return;
     }
     if (this.phase === 'night' || this.dark > 0.5) {
@@ -569,8 +565,8 @@ export class DayNight {
     for (const g of this.gates) if (g.locked) { this.lockGate(g, false); this.at(g.x, g.z, 30).padlock(); }
     if (this.authority) this.leave();
     if (beat) {
-      this.hud.banner('Morning!', 'You hid from the park keeper all night.', '', 4500);
-      sfx.win();
+      this.hud.toast('Morning. You stayed out all night and the park keeper never caught you.', 4500);
+      sfx.bonus?.();
       this.profile?.add('nightsSurvived');
     } else if (this.inAtLock || this.inPark(p.x, p.z)) {
       this.hud.toast('Morning. The park keeper has unlocked the gates.');
@@ -739,33 +735,30 @@ export class DayNight {
   }
 
   updateHud() {
-    const show = !this.hold; // (Story Mode has its own strip up there: #heat)
-    if (show !== this.hudShown) { this.hudEl.classList.toggle('show', show); this.hudShown = show; }
+    // only while it matters to you: in the park after dark, or he's onto you (Story Mode has its own strip up there: #heat)
     const night = this.phase === 'night', st = this.kp?.state, who = this.who === 1 ? 'Yusuf' : 'The keeper';
+    const p = this.player.position;
+    const show = !this.hold && ((night && this.inPark(p.x, p.z)) || this.chasingMe() || (this.suspicion || 0) > 0.05);
+    if (show !== this.hudShown) { this.hudEl.classList.toggle('show', show); this.hudShown = show; }
+    // the wait button: on your own only (online there's no skipping time; Story Mode is in the day)
+    const icon = this.dark > 0.5 ? '☾' : '☀';
+    if (this.$btn) {
+      const btn = this.online?.active || this.hold ? '' : icon === '☾' ? '☀ Wait till morning' : '☾ Wait till dark';
+      if (btn !== this.shownBtn) { this.$btn.hidden = !btn; if (btn) this.$btn.textContent = btn; this.shownBtn = btn; }
+    }
+    if (!show) return;
     let what = '';
     if (night) {
-      what = st === 'van' || st === 'walk' || st === 'lock' ? `${who} is locking the gates. Hide!`
-        : st === 'chase' ? (this.chasingMe() ? 'He\'s seen you! Run!' : 'He\'s chasing someone!')
+      what = st === 'van' || st === 'walk' || st === 'lock' ? `${who} is locking up`
+        : st === 'chase' ? (this.chasingMe() ? 'He\'s seen you! Run!' : 'He\'s chasing someone')
           : st === 'investigate' ? 'He\'s coming to look…'
             : st === 'pray' ? `${who} is praying on the pitch`
-              : this.inBush ? 'Hidden in a bush' : 'Keep out of the torch till morning';
+              : this.inBush ? 'Hidden in a bush' : 'The park\'s shut for the night';
     } else if (st === 'leave' || st === 'away') what = `${who} is heading home`;
-    else if (this.dark > 0.15 && this.minutes > 720) what = 'The park is locked at dark';
-    else {
-      // by day: how long till dark, in real time (worked out once a park minute)
-      const minute = Math.floor(this.week);
-      if (minute !== this.darkInAt) { this.darkInAt = minute; this.darkIn = minutesUntil(this.minutes, (k) => k >= CLOCK.CLOSE_DARK); }
-      if (this.darkIn > 0) what = `Dark in ${realTime(this.darkIn)}`;
-    }
-    const icon = this.dark > 0.5 ? '☾' : '☀';
     const time = formatWeek(this.week);
     if (time !== this.shownTime) { this.$clock.textContent = time; this.shownTime = time; }
     if (what !== this.shownWhat) { this.$what.textContent = what; this.shownWhat = what; }
-    if (icon !== this.shownIcon) {
-      this.$icon.textContent = icon;
-      this.shownIcon = icon;
-      if (this.$btn) this.$btn.textContent = icon === '☾' ? '☀ Wait till morning' : '☾ Wait till dark';
-    }
+    if (icon !== this.shownIcon) { this.$icon.textContent = icon; this.shownIcon = icon; }
     this.$eye.style.width = `${Math.round((this.suspicion || 0) * 100)}%`;
     this.hudEl.classList.toggle('night', night);
     this.hudEl.classList.toggle('chase', this.chasingMe());
@@ -791,7 +784,8 @@ export class DayNight {
     this.van.visible = true;
     this.keeper.object.visible = false;
     this.mat.visible = false;
-    this.hud.toast(`The park keeper's van is on its way${this.who === 1 ? ' (Yusuf tonight)' : ''}. He locks up when he gets here. Hide!`, 5000);
+    const p = this.player.position;
+    if (this.inPark(p.x, p.z)) this.hud.toast(`It's dark: the park keeper's on his way to lock up${this.who === 1 ? ' (Yusuf tonight)' : ''}.`, 4000);
   }
 
   /** He says something from `group` (SAY): everyone near enough sees and hears it (online too: kp.l). */
@@ -912,13 +906,15 @@ export class DayNight {
     out.length = 0;
     const me = this.player.position;
     const kp = this.kp, bushes = this.bushes.hideable;
-    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) || hiddenInBush(bushes, me.x, me.z, kp.x, kp.z) });
+    // (anyone in a lobby game, e.g. cage football, is left alone till it's over: src/game/lobby)
+    const g = this.lobbyGames?.g, inGame = (id) => !!g && g.phase !== 'over' && id != null && g.ids.includes(id);
+    out.push({ id: 'me', x: me.x, z: me.z, speed: this.player.speed || 0, hidden: !!this.interiors?.inside || !!this.vehicles?.active || !this.inPark(me.x, me.z) || inGame(this.online?.myId) || hiddenInBush(bushes, me.x, me.z, kp.x, kp.z) });
     if (this.online?.active) {
       for (const r of this.online.remotes.values()) {
         if (r.away || !r.ready) continue;
         const q = r.object.position;
         const spared = this.spared?.id === r.id && (kp.t || 0) < this.spared.until; // (just caught: on their way out)
-        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: spared || !!r.space || r.carId != null || !this.inPark(q.x, q.z) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
+        out.push({ id: r.id, x: q.x, z: q.z, speed: r.speed || 0, hidden: spared || !!r.space || r.carId != null || !this.inPark(q.x, q.z) || inGame(r.id) || hiddenInBush(bushes, q.x, q.z, kp.x, kp.z) });
       }
     }
     return out;
@@ -1275,7 +1271,7 @@ export class DayNight {
     this.caughtAt = performance.now();
     if (this.authority) this.say('caught');
     else this.hear(LINE_IDS.caught[0], true); // (said to us: the host's game sends it to everyone else)
-    this.hud.banner('Caught!', 'The park keeper walked you out. Sneak back in if you dare, or wait till morning (Z).', '', 4500);
+    this.hud.toast('The park keeper walked you out of the park. It\'s open again in the morning.', 4500);
     sfx.pointLost();
     this.caughtTonight = true;
     // out through the nearest gate that leads out of the park

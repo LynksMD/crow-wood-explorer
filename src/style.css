@@ -295,6 +295,7 @@ kbd {
 #guide li:hover { background: rgba(255, 255, 255, 0.08); }
 #guide li.on { background: rgba(255, 213, 74, 0.14); }
 #guide li.done { color: var(--muted); cursor: default; }
+#guide li.later { color: var(--muted); cursor: default; } /* needs Lano: he's home for the night */
 #guide li.done .guide-text { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.35); }
 .guide-box {
   flex: none; width: 15px; height: 15px; margin-top: 1px; border-radius: 4px; border: 1.5px solid rgba(255, 255, 255, 0.55);
