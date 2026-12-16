@@ -6,6 +6,7 @@ import {
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
+import { fairProgress, fairEquipped } from './fairplay.js';
 
 /**
  * One online lobby (up to 4 players). Runs the same in the local Node server (server/dev.mjs)
@@ -178,7 +179,7 @@ export class Room {
     const p = {
       id: this.nextId++, token, name, character, conn, away: false,
       p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
-      profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
+      profile: fairProfile(profile, null, 0, this.now()), saveAt: this.now(), dirty: false, savedAt: 0, graceTimer: null,
     };
     if (this.players.size === 0) { this.keeper = null; this.keeperDown = null; } // (a new lobby)
     this.players.set(p.id, p);
@@ -234,7 +235,8 @@ export class Room {
   onState(p, msg) {
     const pos = cleanPos(msg.p);
     if (!pos) return;
-    const mode = msg.m === 'car' ? 'car' : 'walk';
+    // car speed only in a car (st always says which one): 'car' on its own is walking
+    const mode = msg.m === 'car' && Number.isInteger(msg.v) && msg.v >= 0 && msg.v < MAX_CARS ? 'car' : 'walk';
     const t = this.now();
     if (p.p) {
       const dt = Math.max(0.05, (t - p.at) / 1000);
@@ -543,8 +545,11 @@ export class Room {
   }
 
   onSave(p, msg) {
+    const t = this.now();
+    const minutes = (t - p.saveAt) / 60000; // (since they joined or last saved: what they could have earned meanwhile)
+    p.saveAt = t;
     const before = JSON.stringify([recordsOf(p.profile?.progress), p.profile?.equipped || []]);
-    p.profile = sanitiseProfile({ progress: msg.progress, equipped: msg.equipped });
+    p.profile = fairProfile({ progress: msg.progress, equipped: msg.equipped }, p.profile?.progress, minutes, t);
     p.profile.name = p.name;
     p.profile.character = p.character;
     p.dirty = true;
@@ -583,6 +588,17 @@ export class Room {
       try { p.conn.send(s); } catch { /* closed */ }
     }
   }
+}
+
+/**
+ * A profile cleaned (sanitiseProfile) and made believable (server/fairplay.js): no money, records,
+ * stars or cosmetics nobody could have earned. `before`: the progress we last kept for them.
+ */
+export function fairProfile(raw, before, minutes, now) {
+  const out = sanitiseProfile(raw);
+  out.progress = fairProgress(out.progress, { now, before, minutes });
+  out.equipped = fairEquipped(out.equipped, out.progress);
+  return out;
 }
 
 /** Only small, plain data is kept: numbers/strings/booleans in `progress`, item ids in `equipped`. */

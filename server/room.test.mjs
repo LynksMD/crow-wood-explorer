@@ -165,12 +165,12 @@ test('progress and equipped items are saved and come back next time', async () =
   const h = harness();
   const a = await h.join('Ann');
   const token = a.last('welcome').token;
-  await h.room.message(a, JSON.stringify({ t: 'save', progress: { onceBounceWins: 3, 'bad key!': 1 }, equipped: ['pistol', 'BAD ID'] }));
+  await h.room.message(a, JSON.stringify({ t: 'save', progress: { onceBounceWins: 3, 'bad key!': 1 }, equipped: ['medal', 'BAD ID'] }));
   h.room.disconnect(a, true);
   const saved = h.store.get(token);
   assert.equal(saved.progress.onceBounceWins, 3);
   assert.equal(saved.progress['bad key!'], undefined);
-  assert.deepEqual(saved.equipped, ['pistol']);
+  assert.deepEqual(saved.equipped, ['medal']);
   const room2 = new Room('CROW-OTHER', { profiles: { load: async (k) => h.store.get(k) ?? null, save: async () => {} } });
   const c = { inbox: [], send: (s) => c.inbox.push(JSON.parse(s)), close() {} };
   room2.connect(c);
@@ -318,17 +318,17 @@ test('play equipment: what you are on rides with your position, shared state is 
 test('records and cosmetics reach the others (friends leaderboard), only when they change', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');
-  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 4.2, crowBits: 0b111, day: '2026-12-14|1,0,0' }, equipped: ['cap'] }));
+  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 4.2, crowBits: 0b111, stars: 3, day: '2026-12-14|1,0,0' }, equipped: ['cap'] }));
   clock.advance(100);
   const b = await join('Ben');
   const ann = b.last('welcome').players.find((p) => p.name === 'Ann');
-  assert.deepEqual(ann.rec, { swingJump: 4.2, crows: 3 });
+  assert.deepEqual(ann.rec, { swingJump: 4.2, crows: 3, stars: 3 });
   assert.deepEqual(ann.eq, ['cap']);
-  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111 }, equipped: ['cap'] }));
-  assert.deepEqual(b.last('rec'), { t: 'rec', id: ann.id, rec: { swingJump: 5, crows: 3 }, eq: ['cap'] });
+  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111, stars: 3 }, equipped: ['cap'] }));
+  assert.deepEqual(b.last('rec'), { t: 'rec', id: ann.id, rec: { swingJump: 5, crows: 3, stars: 3 }, eq: ['cap'] });
   const n = b.inbox.length;
   clock.advance(100);
-  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111, day: 'x' }, equipped: ['cap'] }));
+  await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111, stars: 3, day: 'x' }, equipped: ['cap'] }));
   assert.equal(b.inbox.length, n, 'nothing on the leaderboard changed: no message');
   assert.equal(a.inbox.filter((m) => m.t === 'rec').length, 0, 'not sent back to yourself');
 });
