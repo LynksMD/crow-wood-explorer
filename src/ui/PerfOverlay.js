@@ -47,7 +47,7 @@ export class PerfOverlay {
     const s = this.graphics.stats();
     const fmt = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : v);
     this.el.innerHTML =
-      `<b>${this.last.fps.toFixed(0)} FPS</b> · ${this.last.ms.toFixed(1)} ms (worst ${this.last.worstMs.toFixed(0)})<br>` +
+      `<b>${this.last.fps.toFixed(0)} FPS</b> · ${this.last.ms.toFixed(1)} ms (worst ${this.last.worstMs.toFixed(0)})${s.targetFps ? ` · aim ${Math.round(s.targetFps)} (${s.refreshHz} Hz)` : ''}<br>` +
       `${s.calls} draws · ${fmt(s.triangles)} tris<br>` +
       `${s.width}×${s.height} (×${s.pixelRatio.toFixed(2)}${s.drs ? ` of ${s.maxPixelRatio.toFixed(2)}, auto` : ''}) · ${s.quality}`;
   }

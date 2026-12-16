@@ -238,8 +238,11 @@ export class World {
     this.timings = { ...this.timings, 'Tiling meshes': Math.round(performance.now() - t0) };
     // The world never moves: stop three.js recomputing ~4000 world matrices every frame.
     this.group.matrixAutoUpdate = false;
-    this.group.updateMatrixWorld(true);
     this.trees.group.traverse((o) => { o.matrixAutoUpdate = false; });
+    this.group.updateMatrixWorld(true);
+    // ...nor walk its ~1,000 objects each frame to find that out (Graphics.updateVisibleMatrices).
+    // Anything added to this group later must update its own world matrix.
+    this.group.matrixWorldAutoUpdate = false;
     this.onProgress('Ready', 1);
     return this;
   }

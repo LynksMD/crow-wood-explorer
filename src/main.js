@@ -6,6 +6,7 @@ import { World } from './world/World.js';
 import { TextureLibrary } from './world/textures.js';
 import { Atmosphere } from './world/Atmosphere.js';
 import { Graphics } from './core/Graphics.js';
+import { startRefreshProbe } from './core/refreshRate.js';
 import { Player } from './player/Player.js';
 import { FollowCamera } from './player/FollowCamera.js';
 import { CharacterLibrary } from './characters/CharacterLibrary.js';
@@ -67,6 +68,7 @@ async function loadMapData() {
 // Start every download at page load, side by side, instead of one after another as each loading
 // step reaches it: the map, the park models and the characters (their .glb files) all at once.
 const mapReady = loadMapData();
+startRefreshProbe(); // the display's refresh rate (60, 120 Hz…), timed while the downloads run
 models.load();
 const libraryReady = CharacterLibrary.load().then((lib) => {
   for (const d of lib.defs) if (d.model) loadCharacterModel(d.model).catch(() => {}); // (Character.create reports failures)
