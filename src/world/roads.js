@@ -341,8 +341,12 @@ export function buildRoads(features, { textures, atlas, bounds = null }) {
     path: surfaceMaterial({ textures, tex: 'asphalt', color: '#d9d6d1', scale: 4, order: 3, edge: 'parkpath' }),
     slabs: surfaceMaterial({ textures, tex: 'slabs', color: '#d8d4cc', scale: 2.4, order: 3, edge: 'pavement' }),
     service: surfaceMaterial({ textures, tex: 'asphalt', color: '#e4e1dc', scale: 5, order: 4, edge: 'carriageway' }),
-    // pale concrete carriageway in bays with sealed joints (Barnes Road and its drives, Street View 2025)
-    concrete: surfaceMaterial({ textures, tex: 'concrete', color: '#fbfaf6', scale: 3, order: 5, edge: 'carriageway', normalScale: 0.5, extra: CONCRETE_JOINTS }),
+    // pale concrete carriageway in bays with sealed joints (Barnes Road and its drives, Street View 2025).
+    // Its own order, just under minor: Barnes Road's end discs and strip run onto the asphalt roads it
+    // joins, and with the same order (same polygon offset, same renderOrder, so three sorts them by
+    // distance) the two flickered in brown shards that came and went with the camera. Below minor,
+    // the through road's asphalt runs across the junction mouth, as on the street.
+    concrete: surfaceMaterial({ textures, tex: 'concrete', color: '#fbfaf6', scale: 3, order: 4.5, edge: 'carriageway', normalScale: 0.5, extra: CONCRETE_JOINTS }),
     minor: surfaceMaterial({ textures, tex: 'asphalt', color: '#d6d3ce', scale: 5, order: 5, edge: 'carriageway' }),
     major: surfaceMaterial({ textures, tex: 'asphalt', color: '#c8c5c0', scale: 5, order: 6, edge: 'carriageway' }),
     paint: surfaceMaterial({ textures: null, color: '#ffffff', order: 7, edge: 'paint', roughness: 0.65 }),
