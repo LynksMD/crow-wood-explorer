@@ -635,6 +635,7 @@ export class Life {
           this.shout(q, pick(this.rand, CHAR_HIT_SHOUTS), 2.3);
           (at(q.x, q.y + 1, q.z) || sfx).crash?.(Math.min(0.4, sp / 25));
           if (c.mine) {
+            this.onRunOver?.();
             c.s.vx *= 0.96; c.s.vz *= 0.96; // a thump through the car
             if (this.follow) this.follow.shake = Math.max(this.follow.shake || 0, 0.35);
           }
@@ -705,6 +706,7 @@ export class Life {
   hitWalker(w, vx, vz, down) {
     const x0 = w.x, z0 = w.z;
     if (!this.walkers.strike(w, vx, vz, down)) return false;
+    if (down) this.onFloored?.();
     // (people on the pavement don't collide with anything: never knocked through a fence or a wall)
     // where they end up: thrown along (down) or a stagger's slide (v / 7, walkers.js), plus half a body
     const col = this.world.collision, sp = Math.hypot(vx, vz) || 1;
@@ -817,6 +819,7 @@ export class Life {
       if (e.type === 'shout') this.shout(w, e.text, 2.05 * (w.scale || 1));
       else if (e.type === 'bark' && w.dog) at(w.dog.x, 0.5, w.dog.z)?.bark?.();
       else if (e.type === 'hit') {
+        if (e.mine) this.onRunOver?.();
         const s = at(w.x, 0.8, w.z);
         if (s?.thud) s.thud(Math.min(1, e.speed / 12)); else sfx.thud?.(Math.min(1, e.speed / 12));
       }

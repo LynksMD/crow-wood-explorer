@@ -4,7 +4,7 @@ import { PERSON_SHOVES } from '../../world/collision.js';
 import { HeatSim, HEAT, lineOfSight } from './heat.js';
 import { NavGrid } from './nav.js';
 import { sfx } from '../sfx.js';
-import { addHiVisBands } from '../../characters/hiVis.js';
+import { dress, officerDef } from '../../characters/uniforms.js';
 
 /**
  * The people who might see you up on the pavilion, and the PCSOs they ring (the rules are in
@@ -16,14 +16,7 @@ import { addHiVisBands } from '../../characters/hiVis.js';
  * the mission. The HUD strip under the toast says what's going on: someone's watching you,
  * they're on the phone, the PCSOs are after you, they're searching.
  */
-const PCSO_LOOK = (hair, skin) => ({
-  skin, eyes: '#5b6b78', brows: hair, hair: { style: 'short', color: hair },
-  outfit: { top: 'blazer', jacket: '#d6e43a', shirt: '#f4f4f2', tie: '#16181c', badge: '#1d3f8f', trousers: '#15171c', shoes: '#0c0c0e' },
-});
-const OFFICERS = [
-  { id: 'pcso-1', name: 'PCSO Hale', style: 'cartoon', height: 1.82, color: '#d6e43a', look: PCSO_LOOK('#2e2118', '#e7bf9f') },
-  { id: 'pcso-2', name: 'PCSO Brennan', style: 'cartoon', height: 1.7, color: '#d6e43a', look: PCSO_LOOK('#a8743e', '#f0cdb3') },
-];
+const ON_DUTY = ['hale', 'brennan']; // (who they are and what they wear: src/characters/uniforms.js)
 const CHASE_SHOUTS = ['Oi! Stop right there!', 'Come here, you!', 'Stop! PCSO!', 'Don\'t make me run!'];
 const BELOW_SHOUTS = ['Come down from there!', 'Down. Now.', 'We can wait all day, mate.'];
 const SUSPECT_SHOUTS = ['Oi! What are you doing up there?', 'Get down from there!', 'Is that a kid on the roof?'];
@@ -45,15 +38,15 @@ export class Pcsos {
     this.$ = makeStrip();
     this.t = 0;
     // ways round the park's fences, 90 m each way from the pavilion (built the first time someone rings it in)
+    this.away = null; // sent somewhere else (the wanted system: send): { nav, chase, caught, hold, badge }
     this.nav = pavilion.ok ? new NavGrid(world.collision, pavilion.ax, pavilion.az, { half: 90 }) : null;
     minimap?.addLayer((ctx, view) => this.drawMap(ctx, view));
   }
 
   async load() {
-    this.chars = await Promise.all(OFFICERS.map(async (def) => {
-      const c = await Character.create(def);
-      addCap(c, '#14213d', '#1d3f8f');
-      addHiVisBands(c);
+    this.chars = await Promise.all(ON_DUTY.map(async (id) => {
+      const c = await Character.create(officerDef(id));
+      dress(c, id);
       c.object.visible = false;
       this.scene.add(c.object);
       return c;
@@ -64,14 +57,45 @@ export class Pcsos {
     return this.sim.wanted;
   }
 
+  /**
+   * Off to (x, z), with nobody ringing them (the wanted system, src/game/wanted). rules: the numbers
+   * for the chase (heat.js HEAT); nav: ways round where you are; chase, caught: what they say;
+   * hold: s they keep you; badge: in front of what the strip says.
+   */
+  send(x, z, { rules, ...away }) {
+    this.away = away;
+    this.sim.rules = rules;
+    this.leaving = null;
+    this.sim.send(x, z, (ax, az) => this.arrival(ax, az, away.nav));
+    for (const e of this.sim.events.splice(0)) this.react(e);
+  }
+
+  /** You've lost them: they pack it in wherever they are. */
+  giveUp() {
+    this.sim.state = 'calm';
+    for (const o of this.sim.officers) { o.mode = 'leave'; o.target = null; }
+    this.react({ type: 'escaped' });
+  }
+
+  /** Still about (chasing, holding you, or walking off)? */
+  get busy() {
+    return this.wanted || this.held > 0 || !!this.leaving;
+  }
+
   /** Called off (a new attempt, leaving the mode): officers gone, nobody suspicious. */
   reset() {
     this.sim.reset();
+    this.stoodDown();
     for (const c of this.chars) c.object.visible = false;
     this.leaving = null;
     if (this.held > 0) { this.held = 0; this.player.frozen = false; } // (only if we were the ones holding you)
     this.shouts.length = 0;
     this.show('');
+  }
+
+  stoodDown() {
+    this.away = null;
+    this.sim.rules = HEAT;
   }
 
   witnesses() {
@@ -89,7 +113,7 @@ export class Pcsos {
    * Where the officers come from: 45–65 m from the trouble, somewhere you're not looking, and
    * with a way through to it (not shut in someone's back garden).
    */
-  arrival(x, z) {
+  arrival(x, z, nav = this.nav) {
     this.camera.getWorldDirection(_fwd);
     const col = this.world.collision;
     let best = null;
@@ -101,7 +125,7 @@ export class Pcsos {
         const spot = col.findFreeSpot(px, pz, 0.4);
         const score = behind - Math.hypot(spot.x - px, spot.z - pz) * 0.05;
         if (best && score <= best.score) continue;
-        if (this.nav && !this.nav.path(spot.x, spot.z, x, z, 8000)) continue; // no way through from there
+        if (nav && !nav.path(spot.x, spot.z, x, z, 8000)) continue; // no way through from there
         best = { x: spot.x, z: spot.z, score };
       }
       if (best) return best;
@@ -113,18 +137,18 @@ export class Pcsos {
    * Steps an officer towards (tx, tz): along a path round fences and buildings (nav.js, re-planned
    * a couple of times a second), or straight there off the grid; boxed in, a way round to one side.
    */
-  move(o, tx, tz, speed, dt) {
+  move(o, tx, tz, speed, dt, nav = this.nav) {
     const col = this.world.collision;
     o.replan = (o.replan ?? 0) - dt;
-    if (this.nav && (o.replan <= 0 || !o.goal || (!o.path && o.replan < 0.3))) {
+    if (nav && (o.replan <= 0 || !o.goal || (!o.path && o.replan < 0.3))) {
       o.replan = 0.45 + Math.random() * 0.15;
-      o.path = this.nav.path(o.x, o.z, tx, tz);
+      o.path = nav.path(o.x, o.z, tx, tz);
       o.goal = [tx, tz];
       o.wp = 0;
     }
     // boxed in with no way through (shouldn't happen): they come round another way, out of sight
-    if (this.nav && !o.path && (o.stuck || 0) > 3) {
-      const a = this.arrival(tx, tz);
+    if (nav && !o.path && (o.stuck || 0) > 3) {
+      const a = this.arrival(tx, tz, nav);
       o.x = a.x; o.z = a.z; o.stuck = 0; o.replan = 0;
       return;
     }
@@ -161,7 +185,7 @@ export class Pcsos {
    * After player.update. ctx: { enabled (offline, on foot or anywhere a witness could see you),
    * hidden (indoors) }. Returns the events (heat.js) for the story.
    */
-  update(dt, { enabled = true, hidden = false } = {}) {
+  update(dt, { enabled = true, hidden = false, reach } = {}) {
     this.t += dt;
     const p = this.player.position;
     if (this.held > 0) {
@@ -177,12 +201,12 @@ export class Pcsos {
     const events = this.sim.update(dt, {
       player: {
         x: p.x, z: p.z, y: p.y, exposed: this.pavilion.exposed, up: this.pavilion.up || p.y - ground > 1.2,
-        moving: Math.hypot(pv.x, pv.z) > 0.8 || this.pavilion.state === 'pipe', hidden,
+        moving: Math.hypot(pv.x, pv.z) > 0.8 || this.pavilion.state === 'pipe', hidden, reach,
       },
       witnesses: this.witnesses(),
       see: this.see,
-      arrival: (x, z) => this.arrival(x, z),
-      move: (o, tx, tz, s, d) => this.move(o, tx, tz, s, d),
+      arrival: (x, z) => this.arrival(x, z, this.away?.nav),
+      move: (o, tx, tz, s, d) => this.move(o, tx, tz, s, d, this.away?.nav),
       rand: Math.random,
     });
     for (const e of events) this.react(e);
@@ -205,12 +229,16 @@ export class Pcsos {
         this.hud.toast(`${e.who.name || 'Someone'} saw you and is ringing the PCSOs. Get down and get away!`, 4500);
         break;
       case 'arrive':
-        for (const [i, c] of this.chars.entries()) { c.object.visible = true; c.object.position.set(this.sim.officers[i].x, 0, this.sim.officers[i].z); }
+        for (const [i, c] of this.chars.entries()) {
+          const o = this.sim.officers[i];
+          c.object.visible = !!o; // (the wanted system can send just the one)
+          if (o) c.object.position.set(o.x, 0, o.z);
+        }
         this.leaving = null;
         this.hud.toast('The PCSOs are here. Don\'t let them catch you!', 3500);
         break;
       case 'seen':
-        this.shout(e.who, this.pavilion.up ? pick(BELOW_SHOUTS) : pick(CHASE_SHOUTS));
+        this.shout(e.who, this.pavilion.up ? pick(BELOW_SHOUTS) : pick(this.away?.chase || CHASE_SHOUTS));
         sfx.ui?.('switch');
         break;
       case 'lost':
@@ -229,14 +257,15 @@ export class Pcsos {
 
   caught() {
     const o = this.nearestOfficer();
-    if (o) this.shout(o, CAUGHT_LINES[Math.floor(Math.random() * CAUGHT_LINES.length)], 4);
+    const lines = this.away?.caught || CAUGHT_LINES, hold = this.away?.hold ?? 3.5;
+    if (o) this.shout(o, lines[Math.floor(Math.random() * lines.length)], 4);
     this.hud.banner('Caught!', 'The PCSOs have taken your name.', 'cpu', 3500);
     this.show('');
     sfx.thud?.(0.5);
-    this.held = 3.5;
+    this.held = hold;
     this.player.frozen = true;
     this.player.velocity.set(0, 0, 0);
-    this.startLeaving(3.5);
+    this.startLeaving(hold);
     this.onCaught?.();
   }
 
@@ -262,7 +291,7 @@ export class Pcsos {
         if (L.t < L.wait) { o.speed = 0; o.yaw = Math.atan2(-(p.x - o.x), -(p.z - o.z)); continue; }
         const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz) || 1;
         const bx = o.x, bz = o.z;
-        this.move(o, o.x + (dx / d) * 5, o.z + (dz / d) * 5, HEAT.WALK, dt);
+        this.move(o, o.x + (dx / d) * 5, o.z + (dz / d) * 5, HEAT.WALK, dt, this.away?.nav);
         o.speed = Math.hypot(o.x - bx, o.z - bz) / Math.max(dt, 1e-4);
         if (o.speed > 0.1) o.yaw = Math.atan2(-(o.x - bx), -(o.z - bz));
         if (d > 45 || L.t > L.wait + 14) gone++;
@@ -270,6 +299,7 @@ export class Pcsos {
       if (gone === sim.officers.length) {
         this.leaving = null;
         sim.officers.length = 0;
+        this.stoodDown();
       }
     }
     for (const [i, c] of this.chars.entries()) {
@@ -321,7 +351,8 @@ export class Pcsos {
     if (sim.state === 'called') return this.show(`<b>Someone's ringing the PCSOs</b> · get down and get away`, 'warn');
     if (sim.state === 'chase') {
       const chasing = sim.officers.some((o) => o.mode === 'chase');
-      return this.show(chasing ? '<b>PCSOs after you!</b> · lose them: break their line of sight, vault a fence' : '<b>PCSOs searching</b> · stay out of sight till they give up', chasing ? 'hot' : 'warn');
+      const badge = this.away?.badge ? `<b>${this.away.badge}</b>` : '';
+      return this.show(badge + (chasing ? '<b>PCSOs after you!</b> · lose them: break their line of sight, vault a fence' : '<b>PCSOs searching</b> · stay out of sight till they give up'), chasing ? 'hot' : 'warn');
     }
     const v = sim.suspicion;
     if (v > 0.08 && this.pavilion.exposed) return this.show(`<b>Someone's watching</b><span class="heat-bar"><i style="width:${Math.round(v * 100)}%"></i></span>`, v > HEAT.SHOUT_AT ? 'warn' : '');

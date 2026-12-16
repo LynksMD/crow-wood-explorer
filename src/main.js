@@ -41,6 +41,7 @@ import { LobbyGames } from './game/lobby/LobbyGames.js';
 import { DayNight } from './game/DayNight.js';
 import { Pavilion } from './game/story/Pavilion.js';
 import { Pcsos } from './game/story/Pcso.js';
+import { Wanted } from './game/wanted/Wanted.js';
 import { Story } from './game/story/Story.js';
 import { STORY_ON } from './game/story/enabled.js';
 import { HideSeek } from './game/hide/HideSeek.js';
@@ -335,6 +336,8 @@ async function main() {
   document.getElementById('help-climb')?.toggleAttribute('hidden', !STORY_ON);
   pcsos = new Pcsos({ world, scene, player, hud, camera, life, pavilion, minimap });
   await pcsos.load();
+  // Enough trouble and the PCSOs come for you, in Free Roam too (src/game/wanted/settings.js has every number)
+  const wanted = new Wanted({ world, player, hud, vehicles, life, pcsos, money });
   // Story Mode's missions (only run in Story Mode): Lano's ball on that roof
   const story = new Story({ world, scene, player, hud, camera, minimap, lano, pavilion, pcsos, follow });
   await story.load();
@@ -538,7 +541,7 @@ async function main() {
   // The game's internals, for the dev server and the automated tests (tools/perf, CI smoke: puppeteer
   // sets navigator.webdriver). Not on the public site: pasted console scripts used it for god mode,
   // money and flying. This only raises the bar: anything the client holds can still be changed.
-  if (import.meta.env.DEV || navigator.webdriver) window.game = { jobs, scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  if (import.meta.env.DEV || navigator.webdriver) window.game = { jobs, wanted, scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -780,7 +783,10 @@ async function main() {
     }
     minimap.update(here.x, here.z, player.facing, follow.yaw);
     online.update(raw, camera); // (not slowed down: the lobby keeps real time)
-    if (!menu.isOpen) pcsos.update(dt, { enabled: STORY_ON && !online.active, hidden: !!interiors.inside }); // witnesses and the PCSOs
+    if (!menu.isOpen) { // witnesses and the PCSOs
+      wanted.update(dt, { mode, online: online.active });
+      wanted.after(pcsos.update(dt, { enabled: (STORY_ON && !online.active) || (pcsos.away && pcsos.busy), hidden: !!interiors.inside, reach: wanted.reach }));
+    }
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
     money.update();

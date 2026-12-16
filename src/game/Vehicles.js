@@ -416,6 +416,7 @@ export class Vehicles {
     } else if (v.locked && !v.bike) { // (a bike says its own controls as you get on)
       this.hud.toast(`You're in. W/S drive, A/D steer, Space handbrake, F get out.`, 4000);
     }
+    if (v.locked && !v.slot.custom?.owned?.()) this.onCrime?.(v.bike ? 'hotwire' : 'car'); // (src/game/wanted)
     v.locked = false;
     this.enter(v);
   }
@@ -526,6 +527,7 @@ export class Vehicles {
     v.placeSolid();
     v.sync(0);
     this.enter(v);
+    this.onCrime?.('carjack');
     this.hud.toast('Carjacked! W/S drive, A/D steer, F get out.', 3000);
   }
 

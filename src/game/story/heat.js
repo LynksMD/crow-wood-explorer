@@ -15,7 +15,7 @@
  *
  * update(dt, ctx) takes:
  *   player     { x, z, y (feet), exposed (up the pipe or on the roof), up (off the ground: can't be
- *              caught), moving, hidden (indoors) }
+ *              caught), moving, hidden (indoors), reach? (m they can catch you from, if not CATCH) }
  *   witnesses  [{ id, x, z, yaw, sharp? }] people who might look up (yaw: the way they face, 0 = -z;
  *              sharp: × how quickly they notice, for someone looking out for trouble)
  *   see(ax, ay, az, bx, by, bz) → true if nothing solid is in between
@@ -51,6 +51,7 @@ export const HEAT = {
 export class HeatSim {
   constructor({ rand = Math.random } = {}) {
     this.rand = rand;
+    this.rules = HEAT; // (the wanted system has its own for each star: src/game/wanted)
     this.state = 'calm';
     this.sus = new Map(); // witness id (or the witness itself) → { v, shouted }
     this.caller = null; // the witness who rang it in
@@ -127,20 +128,29 @@ export class HeatSim {
     this.events.push({ type: 'call', who: w });
   }
 
-  dispatch({ arrival, player }) {
+  /** Officers sent to (x, z) with nobody ringing in (the wanted system); more of them, if they're already out. */
+  send(x, z, arrival) {
+    if (this.state !== 'chase') { this.spot = { x, z }; this.dispatch({ arrival }); return; }
+    if (this.officers.length < this.rules.OFFICERS) this.addOfficers(arrival(this.spot.x, this.spot.z));
+  }
+
+  dispatch({ arrival }) {
     this.state = 'chase';
     const from = arrival(this.spot.x, this.spot.z);
     this.officers.length = 0;
-    for (let i = 0; i < HEAT.OFFICERS; i++) {
+    this.addOfficers(from);
+    // they're told where you were (the roof): if you've already gone, they have to find you
+    this.events.push({ type: 'arrive', who: null, x: from.x, z: from.z });
+  }
+
+  addOfficers(from) {
+    for (let i = this.officers.length; i < this.rules.OFFICERS; i++) {
       const side = i ? 1 : -1;
       this.officers.push({
         id: i, x: from.x + side * 0.9, z: from.z + side * 0.6, yaw: 0, speed: 0,
         mode: 'respond', unseen: 0, searchT: 0, target: null, sawYou: false,
       });
     }
-    // they're told where you were (the roof): if you've already gone, they have to find you
-    this.events.push({ type: 'arrive', who: null, x: from.x, z: from.z });
-    void player;
   }
 
   /* ------------------------------------------------------------ the officers */
@@ -150,7 +160,7 @@ export class HeatSim {
     let anySees = false, caught = false;
     for (const o of this.officers) {
       // up on the roof with them right below, they know where you are (and wait for you to come down)
-      const sees = !player.hidden && (officerSees(o, player, see) || (player.up && Math.hypot(player.x - o.x, player.z - o.z) < HEAT.BELOW));
+      const sees = !player.hidden && (officerSees(o, player, see, this.rules) || (player.up && Math.hypot(player.x - o.x, player.z - o.z) < this.rules.BELOW));
       if (sees) {
         anySees = true;
         o.unseen = 0;
@@ -165,31 +175,31 @@ export class HeatSim {
       let tx = o.x, tz = o.z, speed = 0;
       switch (o.mode) {
         case 'respond':
-          tx = this.spot.x; tz = this.spot.z; speed = HEAT.JOG;
+          tx = this.spot.x; tz = this.spot.z; speed = this.rules.JOG;
           // (there, or as near as they can get: the spot may be up on the roof)
           if (Math.hypot(tx - o.x, tz - o.z) < 3 || (o.stuck > 1.5 && Math.hypot(tx - o.x, tz - o.z) < 14)) this.startSearch(o);
           break;
         case 'chase':
-          if (o.unseen > HEAT.LOSE_AFTER) { this.startSearch(o); break; }
+          if (o.unseen > this.rules.LOSE_AFTER) { this.startSearch(o); break; }
           // straight at you if they can see you, otherwise to where they last did
           tx = sees ? player.x : this.spot.x; tz = sees ? player.z : this.spot.z;
-          speed = HEAT.CHASE;
+          speed = this.rules.CHASE;
           if (!sees && Math.hypot(tx - o.x, tz - o.z) < 1.5) this.startSearch(o);
           break;
         case 'search': {
           o.searchT -= dt;
           if (o.searchT <= 0) { o.mode = 'leave'; o.target = null; break; }
           if (!o.target || Math.hypot(o.target.x - o.x, o.target.z - o.z) < 1.2 || o.stuck > 1.5) {
-            const a = this.rand() * Math.PI * 2, r = 3 + this.rand() * HEAT.SEARCH_R;
+            const a = this.rand() * Math.PI * 2, r = 3 + this.rand() * this.rules.SEARCH_R;
             o.target = { x: this.spot.x + Math.cos(a) * r, z: this.spot.z + Math.sin(a) * r };
             o.stuck = 0;
           }
-          tx = o.target.x; tz = o.target.z; speed = HEAT.WALK * 1.6;
+          tx = o.target.x; tz = o.target.z; speed = this.rules.WALK * 1.6;
           break;
         }
         case 'leave':
           // walk back out the way they came; Pcso.js takes them away once they're out of sight
-          tx = o.x + (o.x - this.spot.x); tz = o.z + (o.z - this.spot.z); speed = HEAT.WALK;
+          tx = o.x + (o.x - this.spot.x); tz = o.z + (o.z - this.spot.z); speed = this.rules.WALK;
           break;
       }
       if (speed > 0) {
@@ -203,7 +213,7 @@ export class HeatSim {
         o.speed = 0;
       }
       if (sees) o.yaw = Math.atan2(-(player.x - o.x), -(player.z - o.z));
-      if (!player.up && !player.hidden && Math.hypot(player.x - o.x, player.z - o.z) < HEAT.CATCH) caught = true;
+      if (!player.up && !player.hidden && Math.hypot(player.x - o.x, player.z - o.z) < (player.reach ?? this.rules.CATCH)) caught = true;
     }
     if (caught) {
       this.state = 'calm';
@@ -227,7 +237,7 @@ export class HeatSim {
 
   startSearch(o) {
     o.mode = 'search';
-    o.searchT = HEAT.SEARCH_TIME;
+    o.searchT = this.rules.SEARCH_TIME;
     o.target = null;
   }
 }
@@ -246,14 +256,14 @@ export function noticeRate(w, player, see) {
 }
 
 /** Can officer o see the player? */
-export function officerSees(o, player, see) {
+export function officerSees(o, player, see, rules = HEAT) {
   const dx = player.x - o.x, dz = player.z - o.z, d = Math.hypot(dx, dz);
-  if (d > HEAT.SEE_AHEAD) return false;
-  if (d > HEAT.SEE_ALL_ROUND) {
+  if (d > rules.SEE_AHEAD) return false;
+  if (d > rules.SEE_ALL_ROUND) {
     const facing = (dx * -Math.sin(o.yaw) + dz * -Math.cos(o.yaw)) / d;
-    if (facing < HEAT.SEE_CONE) return false;
+    if (facing < rules.SEE_CONE) return false;
   }
-  return !see || see(o.x, HEAT.EYE, o.z, player.x, player.y + 1.2, player.z);
+  return !see || see(o.x, rules.EYE, o.z, player.x, player.y + 1.2, player.z);
 }
 
 /**
