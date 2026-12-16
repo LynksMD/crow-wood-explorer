@@ -30,6 +30,11 @@ const MASS = { car: 1, van: 1.6 };
 const TOUCH = 0.03; // m: bodies closer than this to touching may still move (no sticking on contact)
 const SEPARATE = 1.5; // m/s: how fast cars found inside each other are eased apart
 const CIRCLE_SLACK = 0.08; // m: parked cars' circles stick out past the real bodywork by about this
+// pulling out round a parked car in our way: no faster than our body can get across in the room
+// left, and at a crawl (CRAWL, steering tighter) up to EDGE_GAP from its bumper. A car still angled
+// out as it gets there (on a bend, say) clips a corner the circles don't cover, so we give a parked
+// car EDGE_ROOM to spare (not 0.25), and keep slowing until we're EDGE_SPARE clear of it.
+const CRAWL = 0.8, EDGE_GAP = 0.4, EDGE_ROOM = 0.5, EDGE_SPARE = 0.25;
 /** Paint colours for traffic (a carjacked car's id says which: Vehicles.js). At most 16. */
 export const TRAFFIC_COLOURS = ['#c9ccce', '#8e9399', '#1c1d20', '#f1f1ee', '#2c3e5c', '#7d1d1f', '#3a5f8f', '#5b5f63', '#a9adb1', '#24262a', '#e6e5df', '#4b5a4a', '#b8322a', '#d9a521'];
 
@@ -228,6 +233,7 @@ export class TrafficSim {
     // where we actually are across the road (cutting a corner puts us off our planned line)
     const k0 = Math.min(nR - 1, Math.round((car.s - r0) / ROUTE_STEP));
     const myLat = (st.x - R[k0 * 4]) * R[k0 * 4 + 3] - (st.z - R[k0 * 4 + 1]) * R[k0 * 4 + 2];
+    const hs = fx * R[k0 * 4 + 3] - fz * R[k0 * 4 + 2], hc = fx * R[k0 * 4 + 2] + fz * R[k0 * 4 + 3]; // our heading off the road's line
     let limit = cruise(car.lane);
     let blockedBy = null;
     let carLimit = Infinity; // speed allowed by the traffic ahead alone (queueing)
@@ -236,6 +242,7 @@ export class TrafficSim {
     // going our way (a real queue) holds us up, not one across our path
     const patient = car.waited < 6;
     let staticAhead = null; // nearest parked thing in our lane, for edging round it (_sa, reused)
+    let squeeze = false; // a parked car still in our body's way: steer round it tighter
     const base = baseLat(car.lane);
     const shifted = Math.abs(car.lat - base) > 0.5;
     const consider = (ox, oz, or, kind, ovx, ovz, ohx = 0, ohz = 0) => {
@@ -252,16 +259,36 @@ export class TrafficSim {
       const along = r0 + k * ROUTE_STEP + rx * dx + rz * dz - car.s;
       if (along < -halfL || along > range + halfL) return;
       // left of our line: measured from where we are for things close by, from our planned line further on
-      const side = rx * dz - rz * dx - (along < 8 ? myLat : car.lat);
+      const oLat = rx * dz - rz * dx; // (how far left of the road's line it is)
+      const side = oLat - (along < 8 ? myLat : car.lat);
       if (Math.abs(side) > reach) return;
       const gap = along - halfL - or;
       // parked cars, and people at the edge of the road: pull out round them (below)
       // (but not round you standing in the middle of the lane: they stop and lean on the horn)
       const edgeable = kind === 'static' || kind === 'person' || kind === 'remote' || (kind === 'player' && Math.abs(side) > halfW * 0.8);
       if (edgeable) {
-        if (gap > -halfL && (!staticAhead || gap < staticAhead.gap)) { staticAhead = _sa; _sa.gap = gap; _sa.side = side; _sa.r = or + (kind === 'static' ? 0 : 0.5); _sa.kind = kind; }
+        if (gap > -halfL && (!staticAhead || gap < staticAhead.gap)) { staticAhead = _sa; _sa.gap = gap; _sa.side = side; _sa.r = or + (kind === 'static' ? 0 : 0.5); _sa.kind = kind; _sa.lat = oLat; }
         if (along < 0) return; // alongside: we're already edging past it
         if (kind !== 'static' && gap < 12) limit = Math.min(limit, 4); // slow past people
+        else if (kind === 'static') {
+          // a parked car out in the lane (a car stopped square in it): how far our body, once straight,
+          // overlaps it sideways (over), and with room to spare, straight (need) and as it's heading
+          // now, beside it (nose)
+          const sgn = oLat >= myLat ? 1 : -1;
+          const over = halfW + or - CIRCLE_SLACK - sgn * (oLat - myLat);
+          const need = over + EDGE_SPARE;
+          const nose = or - CIRCLE_SLACK + EDGE_SPARE + halfW * hc - sgn * (oLat - myLat - Math.min(along, halfL) * hs);
+          if (need > 0) {
+            squeeze = true;
+            // no faster than we can get across in the room left (steering at a point `look` ahead, our
+            // body closes on its line about e-fold per `look` travelled), and a crawl (we can still
+            // steer: a stopped car doesn't) up to its bumper, so one stopped right behind it pulls out
+            const cap = over > 0 ? ((gap - EDGE_GAP) / Math.log(1 + over / 0.5) - 1) / 0.6 : Infinity;
+            const v = Math.max(gap > EDGE_GAP || nose <= 0 ? CRAWL : 0, cap);
+            if (v < limit) { limit = v; blockedBy = kind; }
+          }
+          if (gap > EDGE_GAP || nose <= 0) return; // (the edging below brakes for it if there's no room to get by)
+        }
       }
       const vAlong = ovx * dx + ovz * dz;
       if (kind === 'traffic' && ohx * dx + ohz * dz < -0.5) kind = 'oncoming';
@@ -299,7 +326,8 @@ export class TrafficSim {
 
     // --- decide: edge round a parked car (towards the centre line) if there's room
     if (staticAhead && staticAhead.gap < 14) {
-      const want = car.lat + staticAhead.side - (halfW + staticAhead.r + 0.25) * Math.sign(staticAhead.side || 1);
+      // (from where it is across the road: car.lat + side fed back on itself once side came from myLat)
+      const want = staticAhead.lat - (halfW + staticAhead.r + (staticAhead.kind === 'static' ? EDGE_ROOM : 0.25)) * Math.sign(staticAhead.side || 1);
       if (Math.abs(want - base) < base * 1.6 + 0.6) {
         car.latTarget = staticAhead.side >= 0 ? Math.min(car.latTarget, want) : Math.max(car.latTarget, want);
         car.latHold = 1.2;
@@ -356,7 +384,9 @@ export class TrafficSim {
     }
 
     // --- steer: pure pursuit of a point ahead on the lane
-    const look = 2.4 + car.speed * 0.6; // short at low speed, so tight bends aren't cut into the other lane
+    // short at low speed, so tight bends aren't cut into the other lane (shorter still pulling out
+    // round a parked car, or the body is still half in its way when we get there)
+    const look = (squeeze ? 1 : 2.4) + car.speed * 0.6;
     const c = this.pointAhead(car, car.s + look, car.lat, _p2);
     const want = Math.atan2(-(c.x - st.x), -(c.z - st.z));
     // tightest turn about 4.5 m radius; a stopped car doesn't steer (turning on the spot swung its
@@ -469,7 +499,7 @@ export class TrafficSim {
 const ROAD_SHOUTS = ['Get out the road!', 'Move, will you!', 'Are you lost, mate?', 'Pavement\'s over there!'];
 const CRASH_SHOUTS = ['Oi! Watch it!', 'You what?!', 'My car!', 'Learn to drive!', 'I\'m getting your reg!'];
 
-const _sa = { gap: 0, side: 0, r: 0, kind: 'static' };
+const _sa = { gap: 0, side: 0, lat: 0, r: 0, kind: 'static' };
 const _ov = { nx: 0, nz: 0, depth: 0, x: 0, z: 0 };
 const _w0 = { x: 0, z: 0, dx: 0, dz: 0 }, _w1 = { x: 0, z: 0, dx: 0, dz: 0 };
 const _p0 = { x: 0, z: 0, dx: 0, dz: 0 }, _p1 = { ...(_p0) }, _p2 = { ...(_p0) }, _p3 = { ...(_p0) };

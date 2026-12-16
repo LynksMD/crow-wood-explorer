@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Network, laneAt, seeded } from './network.js';
-import { TrafficSim } from './traffic.js';
-import { boxOverlap } from '../vehicleSim.js';
+import { TrafficSim, baseLat, cruise } from './traffic.js';
+import { boxOverlap, VEHICLE_TYPES } from '../vehicleSim.js';
 import { WalkerSim } from './walkers.js';
 import { CrowSim } from './crows.js';
 import { parseOSM } from '../../world/osm.js';
@@ -234,6 +234,83 @@ test('traffic: a stopped car doesn\'t turn on the spot (its corners would swing 
     assert.ok(Math.abs(back.state.yaw - yaw0) < 1e-9, `turned ${(back.state.yaw - yaw0).toFixed(3)} rad while stopped at step ${i}`);
   }
   assert.ok(stoppedFrames > 60, `it was stopped for ${stoppedFrames} frames`);
+});
+
+/** A car or van stopped square in a lane (abandoned, or yours left in the road), given as Life.js gives it: circles and a box. */
+function stoppedInLane(lane, s, { van = true } = {}) {
+  const T = VEHICLE_TYPES[van ? 'van' : 'car'];
+  const p = laneAt(lane, s, baseLat(lane));
+  const yaw = Math.atan2(-p.dx, -p.dz);
+  const body = { x: p.x, z: p.z, yaw, T };
+  const obstacles = T.circles.map((k) => ({ x: p.x - Math.sin(yaw) * k, z: p.z - Math.cos(yaw) * k, r: T.radius, kind: 'static', vx: 0, vz: 0 }));
+  return { body, obstacles, rear: s - T.length / 2, front: s + T.length / 2 };
+}
+
+/** Drives `car` on until it's well past `parked`: when it got by (or null), and how far its body ever went into it. */
+function drivePast(sim, car, lane, parked, seconds) {
+  let worst = 0, past = null, ghosted = false;
+  for (let i = 0; i < 30 * seconds && past === null; i++) {
+    sim.step(DT, { obstacles: parked.obstacles, bodies: [parked.body] });
+    const o = boxOverlap(car.state, car.T, parked.body, parked.body.T);
+    if (o) worst = Math.max(worst, o.depth);
+    if (car.ghost > 0) ghosted = true;
+    if (car.lane !== lane || car.s - car.T.length / 2 > parked.front + 1) past = i * DT;
+  }
+  return { past, worst, ghosted };
+}
+
+test('traffic: pulls out round a van stopped square in its lane, without driving into it', () => {
+  for (const [from, to, van] of [[1, 5, true], [1, 5, false], [3, 5, true]]) { // main road and side road
+    const net = plus();
+    const sim = new TrafficSim(net, { rand: seeded(8) });
+    const lane = laneOf(net, from, to);
+    const parked = stoppedInLane(lane, 60, { van });
+    const car = sim.spawn(lane, 20, { speed: cruise(lane) });
+    const { past, worst, ghosted } = drivePast(sim, car, lane, parked, 20);
+    const what = `${van ? 'van' : 'car'} on ${from}->${to}`;
+    assert.ok(past !== null && past < 9, `${what}: got past at ${past?.toFixed(1)} s (stuck at s ${car.s.toFixed(1)}, lat ${car.lat.toFixed(2)}, ${car.blockedBy})`);
+    assert.ok(!ghosted, `${what}: needed the last-resort creep to get by`);
+    assert.ok(worst < 0.05, `${what}: drove ${worst.toFixed(2)} m into it`);
+  }
+});
+
+test('traffic: a car already stopped right behind a van that won\'t move pulls out round it', () => {
+  // (queued behind it at the usual gap, say, before it broke down: a stopped car doesn't steer, so it has to creep)
+  for (const van of [true, false]) {
+    const net = plus();
+    const sim = new TrafficSim(net, { rand: seeded(9) });
+    const lane = laneOf(net, 1, 5);
+    const parked = stoppedInLane(lane, 60, { van });
+    const car = sim.spawn(lane, parked.rear - 2.2 - VEHICLE_TYPES.car.length / 2, { speed: 0 }); // 2.2 m between the bumpers
+    const { past, worst, ghosted } = drivePast(sim, car, lane, parked, 20);
+    const what = van ? 'van' : 'car';
+    assert.ok(past !== null && past < 10, `${what}: got past at ${past?.toFixed(1)} s (stuck at s ${car.s.toFixed(1)}, lat ${car.lat.toFixed(2)}, ${car.blockedBy})`);
+    assert.ok(!ghosted, `${what}: needed the last-resort creep to get by`);
+    assert.ok(worst < 0.05, `${what}: drove ${worst.toFixed(2)} m into it`);
+  }
+});
+
+test('traffic: gets by the van parked at the kerb on the bend in Bancroft Road without stopping or touching it', () => {
+  // (a real parked slot that, in the browser, stopped cars nose-to-corner with it for good)
+  const { cars: net } = realMap();
+  const lane = laneOf(net, 271202110, 271202259);
+  const T = VEHICLE_TYPES.van, slot = { x: 169.891, z: -6.551, yaw: -0.1085, T };
+  const parked = { body: slot, obstacles: T.circles.map((k) => ({ x: slot.x - Math.sin(slot.yaw) * k, z: slot.z - Math.cos(slot.yaw) * k, r: T.radius, kind: 'static' })), front: 85 + T.length / 2 };
+  for (const [s, speed, dt] of [[40, 6.8, DT], [60, 6.8, DT], [70, 8.5, DT], [60, 6.8, 1 / 45]]) {
+    const sim = new TrafficSim(net, { rand: seeded(10) });
+    const car = sim.spawn(lane, s, { speed });
+    let worst = 0, stopped = 0, past = null;
+    for (let i = 0; i * dt < 20 && past === null; i++) {
+      sim.step(dt, { obstacles: parked.obstacles, bodies: [slot] });
+      const o = boxOverlap(car.state, car.T, slot, T);
+      if (o) worst = Math.max(worst, o.depth);
+      if (car.speed < 0.3) stopped += dt;
+      if (car.lane !== lane || car.s - car.T.length / 2 > parked.front + 1) past = i * dt;
+    }
+    const what = `from s ${s} at ${speed} m/s, ${Math.round(1 / dt)} fps`;
+    assert.ok(past !== null && stopped < 1, `${what}: got past at ${past?.toFixed(1)} s, stopped for ${stopped.toFixed(1)} s (at s ${car.s.toFixed(1)})`);
+    assert.ok(worst < 0.01, `${what}: drove ${worst.toFixed(3)} m into it`);
+  }
 });
 
 /* ------------------------------------------------------------------ walkers */
