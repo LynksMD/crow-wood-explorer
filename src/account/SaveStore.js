@@ -17,12 +17,13 @@
  * explorer.friends, crowy-best-drift, crowy-best-wheelie): **migrated and left in place**. They
  * are read, never written or deleted. While they exist, a guest save merges them in at every
  * start (the higher of everything), so rolling the site back to a build without accounts and then
- * forward again loses nothing. A later version can delete them.
+ * forward again loses nothing. Signing up deletes them (clearGuest): what was in them now belongs
+ * to the new account, so it mustn't come back as a guest's.
  *
  * Every write is wrapped: private mode or a full quota keeps the save in memory (and, signed in,
  * on the server), and the next change tries the write again.
  */
-import { cleanSave, emptySave, migrateLegacy, hasLegacy, mergeSaves, saveEquals } from './saveData.js';
+import { cleanSave, emptySave, migrateLegacy, hasLegacy, mergeSaves, saveEquals, LEGACY_KEYS } from './saveData.js';
 
 export const KEYS = {
   save: 'explorer.save',
@@ -186,6 +187,16 @@ export class SaveStore extends EventTarget {
     if (this.meta.owner || this.hasGuestSnapshot) return;
     this.write(KEYS.guestSave, this.data);
     this.write(KEYS.guestMeta, { equippedAt: this.meta.equippedAt });
+  }
+
+  /**
+   * Signing up: the guest's progress moved into the new account, so there's no guest save to come back
+   * to, and the old pre-account keys go too (or a guest would fold them back in at the next start).
+   */
+  clearGuest() {
+    this.write(KEYS.guestSave, null);
+    this.write(KEYS.guestMeta, null);
+    for (const key of Object.values(LEGACY_KEYS)) this.write(key, null);
   }
 
   /** After signing out: the guest save from before log-in, or a fresh one. */

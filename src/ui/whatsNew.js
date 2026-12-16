@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-progress-per-account',
+    date: '16 Dec 2026',
+    items: [
+      'Your progress belongs to your account now: story, free roam and online, money, crows and all. Logging in on a shared computer only ever shows your own, and whatever a guest did there stays with the guest',
+    ],
+  },
+  {
     id: '2026-12-16-online-car-reset',
     date: '16 Dec 2026',
     items: [

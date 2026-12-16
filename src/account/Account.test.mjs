@@ -51,15 +51,17 @@ test('init: no network as a guest stays a guest (play is never blocked)', async 
   assert.equal(account.state, 'guest');
 });
 
-test('sign-up sends the guest token, claims guest progress, and keeps the guest save for log-out', async () => {
+test('sign-up sends the guest token and moves the guest progress into the new account (not copied: a fresh guest after log-out)', async () => {
   const state = { rev: 0, data: null };
   const { account, server, store, storage, clock } = setup({
     guest: { ...progress({ moneyEarned: 500, crowBits: 1 }), name: 'Paddy' },
     routes: {
       'POST /api/auth/signup': () => ({ status: 201, body: { user: USER, recoveryCode: 'K7QM-2XPA-9FDR-HT4W', save: saveOf(progress({ crowBits: 2 })) } }),
       'PUT /api/save': saveRoute(state),
+      'POST /api/auth/logout': () => ({ status: 204 }),
     },
   });
+  storage.setItem('explorer.profile', JSON.stringify({ progress: { moneyEarned: 400 }, equipped: [] })); // (from before accounts)
   await account.init();
   const r = await account.signUp('Paddy', 'correct horse');
   assert.deepEqual(r, { recoveryCode: 'K7QM-2XPA-9FDR-HT4W' });
@@ -68,12 +70,17 @@ test('sign-up sends the guest token, claims guest progress, and keeps the guest 
   assert.equal(account.user.username, 'Paddy');
   assert.equal(store.get('profile').progress.crowBits, 3); // the guest's crow and the claimed token profile's
   assert.equal(store.get('profile').progress.moneyEarned, 500);
-  assert.ok(storage.getItem(KEYS.guestSave), 'guest save kept');
+  assert.equal(storage.getItem(KEYS.guestSave), null, 'no guest copy left behind: it moved');
+  assert.equal(storage.getItem('explorer.profile'), null, 'the old pre-account keys went with it');
   // the merged save differs from the server's, so it's sent
   await clock.advance(100);
   assert.equal(puts(server).length, 1);
   assert.equal(state.data.profile.progress.crowBits, 3);
   assert.equal(store.meta.dirty, false);
+  // log out: this browser is a fresh guest, and stays one after a reload
+  await account.logOut();
+  assert.equal(store.get('profile').progress.moneyEarned ?? 0, 0);
+  assert.equal(new SaveStore({ storage }).get('profile').progress.moneyEarned ?? 0, 0);
 });
 
 test('sign-up errors are AccountErrors with the API code, and nothing changes', async () => {
@@ -92,10 +99,10 @@ test('wrong password: bad_credentials, still a guest', async () => {
   assert.equal(account.state, 'guest');
 });
 
-test('log-in merges guest progress into the account (money as totals); log-out puts the guest save back', async () => {
+test('log-in loads only the account\'s progress (the guest\'s isn\'t mixed in); log-out puts the guest save back', async () => {
   const state = { rev: 4, data: saveOf(progress({ moneyEarned: 2000, moneySpent: 1500 }, ['scarf'])).data };
   const { account, store, clock, server } = setup({
-    guest: { ...progress({ moneyEarned: 300, moneySpent: 200, swingJump: 3 }), name: 'Guest' },
+    guest: { ...progress({ moneyEarned: 300, moneySpent: 200, swingJump: 3 }), name: 'Guest', character: 'shep' },
     routes: {
       'POST /api/auth/login': () => ({ status: 200, body: { user: USER, save: { rev: state.rev, data: state.data, updatedAt: 9e12 } } }),
       'PUT /api/save': saveRoute(state),
@@ -107,12 +114,12 @@ test('log-in merges guest progress into the account (money as totals); log-out p
   const p = store.get('profile').progress;
   assert.equal(p.moneyEarned, 2000);
   assert.equal(p.moneySpent, 1500);
-  assert.equal(p.swingJump, 3);
-  assert.deepEqual(store.get('profile').equipped, ['scarf']); // (changed on the server after the guest's)
-  assert.equal(store.get('name'), 'Guest'); // local if set
+  assert.equal(p.swingJump, undefined, 'the guest\'s record stays the guest\'s');
+  assert.deepEqual(store.get('profile').equipped, ['scarf']);
+  assert.equal(store.get('character'), 'shep', 'an account with no character yet keeps the one being played');
   await clock.advance(100);
-  assert.equal(puts(server).at(-1).body.rev, 4);
-  assert.equal(state.data.profile.progress.swingJump, 3);
+  assert.equal(puts(server).length, 1, '(only the character, which the account hadn\'t got)');
+  assert.equal(state.data.profile.progress.swingJump, undefined, 'nothing of the guest\'s reached the server');
 
   let replaced = 0;
   store.addEventListener('replace', () => replaced++);
@@ -123,6 +130,34 @@ test('log-in merges guest progress into the account (money as totals); log-out p
   assert.equal(store.get('profile').progress.swingJump, 3);
   assert.equal(store.meta.owner, null);
   assert.equal(replaced, 1);
+});
+
+test('a shared computer: two accounts each get only their own progress, and the guest keeps theirs', async () => {
+  const saves = {
+    a: { rev: 1, data: saveOf(progress({ moneyEarned: 5000, crowBits: 0b1111 })).data },
+    b: { rev: 1, data: saveOf(progress({ moneyEarned: 100, crowBits: 0b1 })).data },
+  };
+  const users = { a: { id: 'ua', username: 'Ann', createdAt: 1 }, b: { id: 'ub', username: 'Ben', createdAt: 1 } };
+  let who = 'a';
+  const { account, store } = setup({
+    guest: progress({ moneyEarned: 700, crowBits: 0b10000 }),
+    routes: {
+      'POST /api/auth/login': (b) => { who = b.username === 'Ann' ? 'a' : 'b'; return { status: 200, body: { user: users[who], save: { ...saves[who], updatedAt: 1 } } }; },
+      'PUT /api/save': (b) => { saves[who] = { rev: saves[who].rev + 1, data: b.data }; return { status: 200, body: { save: { ...saves[who], updatedAt: 2 } } }; },
+      'POST /api/auth/logout': () => ({ status: 204 }),
+    },
+  });
+  await account.init();
+  const mine = () => store.get('profile').progress;
+  await account.logIn('Ann', 'pw');
+  assert.deepEqual([mine().moneyEarned, mine().crowBits], [5000, 0b1111]);
+  await account.logOut();
+  assert.deepEqual([mine().moneyEarned, mine().crowBits], [700, 0b10000], 'the guest\'s own');
+  await account.logIn('Ben', 'pw');
+  assert.deepEqual([mine().moneyEarned, mine().crowBits], [100, 0b1], 'none of Ann\'s or the guest\'s');
+  await account.logOut();
+  assert.equal(saves.a.data.profile.progress.moneyEarned, 5000);
+  assert.equal(saves.b.data.profile.progress.moneyEarned, 100);
 });
 
 test('log-out with no guest save from before: a fresh guest', async () => {

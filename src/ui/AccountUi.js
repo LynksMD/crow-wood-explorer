@@ -51,7 +51,7 @@ const TEMPLATE = /* html */ `
 
 <section id="account-login" class="menu-step acct-step" aria-labelledby="li-title">
   <div class="acct-head"><button type="button" class="link-btn" data-back>‹ Back</button><h2 id="li-title">Log in</h2></div>
-  <p class="acct-lead">Anything you've done as a guest on this device is added to your account.</p>
+  <p class="acct-lead">You'll carry on with your account's own progress: story, free roam, online, money, crows and all. Anything played as a guest here stays with the guest.</p>
   <form class="acct-form" data-form="login" novalidate>
     <label for="li-user">Username</label>
     <input id="li-user" name="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="16" data-check="filled">
