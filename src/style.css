@@ -208,10 +208,12 @@ body.touch .on-keys { display: none; }
 }
 
 /* Place */
-#place { top: 14px; left: 14px; max-width: min(360px, calc(100vw - 320px)); }
-#place-name { font-size: 18px; font-weight: 700; }
-#place-sub { font-size: 12px; color: var(--muted); }
-#where { margin-top: 6px; font-size: 13px; color: var(--accent); font-weight: 600; }
+#place {
+  top: 14px; left: 14px; max-width: min(360px, calc(100vw - 320px)); padding: 6px 12px;
+  opacity: 0; transition: opacity 0.6s; pointer-events: none;
+}
+#place.show { opacity: 1; }
+#where { font-size: 14px; color: var(--accent); font-weight: 700; }
 
 /* Minimap */
 #minimap {
@@ -240,14 +242,29 @@ body.in-match #money { display: none; }
 .shop-said { min-height: 2.6em; margin: 9px 2px 7px; font-size: 14px; line-height: 1.3; }
 .shop-close { width: 100%; padding: 8px; font-size: 14px; }
 
-/* Position */
-#position { right: 14px; bottom: 30px; text-align: right; }
+/* Position: only with the full map open (M), above it */
+#position { right: 14px; bottom: 30px; text-align: right; display: none; z-index: 41; }
+body:has(#bigmap.open) #position { display: block; }
 #coords { font-variant-numeric: tabular-nums; font-size: 13px; margin-bottom: 6px; }
 #position .buttons { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 
 /* Character */
-#character { left: 14px; bottom: 30px; display: flex; align-items: center; gap: 8px; }
+#character { left: 14px; bottom: 30px; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; }
 #char-name { font-weight: 700; font-size: 14px; }
+#character:has(#hud-menu:not([hidden])) { z-index: 25; } /* (over the control hints) */
+body:has(#hud-menu:not([hidden])) #coach { opacity: 0; } /* (its text shows through the list otherwise) */
+#btn-more { font-size: 16px; line-height: 1; padding: 5px 9px; }
+#btn-more[aria-expanded="true"] { background: var(--accent); color: #10200c; border-color: var(--accent); }
+/* the options list, above the ☰ */
+#hud-menu {
+  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 12;
+  display: flex; flex-direction: column; gap: 4px; min-width: 210px; padding: 6px;
+}
+#hud-menu[hidden] { display: none; }
+#hud-menu button { display: flex; justify-content: space-between; align-items: center; gap: 14px; text-align: left; padding: 7px 10px; }
+#hud-menu button[hidden] { display: none; }
+#hud-menu button[data-hint]::after { content: attr(data-hint); font-size: 11px; font-weight: 600; color: var(--muted); }
+body.touch #hud-menu button[data-hint]::after { content: none; }
 
 /* Help */
 #help {
@@ -374,15 +391,13 @@ body.in-match #guide, body.in-match #coach { display: none; }
   #minimap { width: 120px; height: 120px; }
   #money { right: 142px; padding: 4px 8px; font-size: 14px; }
   #place { max-width: calc(100vw - 236px); padding: 8px 10px; }
-  #place-name { font-size: 15px; }
   #position { bottom: 28px; padding: 8px 10px; }
   #position .buttons button { font-size: 11px; padding: 4px 7px; }
-  #character { bottom: auto; top: 110px; left: 14px; padding: 6px 10px; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 28px); }
-  #character button { font-size: 11px; padding: 4px 7px; }
+  #character { padding: 5px 6px 5px 10px; gap: 6px; max-width: calc(100vw - 28px); }
   #stamina { width: 44px; margin: 0 2px; }
   #health i { width: 44px; }
   /* touch: stay left of the column of action buttons (Jump is 84 px wide, 14 px from the edge) */
-  body.touch #character { top: auto; bottom: 120px; max-width: calc(100vw - 14px - 84px - 14px - 12px); }
+  body.touch #character { bottom: 120px; max-width: calc(100vw - 14px - 84px - 14px - 12px); }
 }
 
 /* Performance readout (` key or ?fps) */
@@ -532,6 +547,7 @@ body.touch #touch-actions { display: flex; }
 /* Stamina (in the character panel): shows only when it isn't full */
 #stamina { position: relative; display: inline-block; width: 64px; height: 6px; margin: 0 8px 1px 6px; vertical-align: middle; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; opacity: 0; transition: opacity 0.4s; }
 #stamina.show { opacity: 1; }
+#stamina:not(.show) { width: 0; margin: 0; } /* (no gap in the bar while it's full) */
 #stamina i { display: block; height: 100%; width: 100%; background: var(--accent); }
 #stamina.winded i { background: #f0a24a; }
 #stamina #stamina-extra { position: absolute; left: 0; top: 0; width: 0; background: #4fc3ff; }
@@ -572,6 +588,9 @@ body.touch #touch-actions { display: flex; }
   transition: box-shadow 0.3s;
 }
 #goals:empty { display: none; }
+#goals { width: auto; min-width: 150px; max-width: 214px; }
+#goals:not(.peek):not(:hover) :is(.goal, .goals-key) { display: none; }
+#goals:not(.peek):not(:hover) .goals-head { margin-bottom: 0; gap: 12px; }
 #goals.flash { box-shadow: 0 0 0 2px #ffd24a, 0 4px 18px rgba(0, 0, 0, 0.25); }
 .goals-head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-bottom: 3px; }
 .goals-stars { color: #ffd24a; letter-spacing: 0; }
@@ -624,7 +643,7 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 .rank-box li em { font-style: normal; font-size: 10px; color: var(--accent); }
 .rank-box li.you { color: #ffd24a; }
 @media (max-width: 640px) {
-  #goals { top: 146px; width: 170px; font-size: 11px; }
+  #goals { top: 146px; max-width: 170px; font-size: 11px; }
   .crow-grid { grid-template-columns: repeat(6, 1fr); }
 }
 
@@ -658,7 +677,7 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 
 /* A showdown with the park keeper, played like a cutscene (src/game/Showdown.js): letterbox bars,
    the HUD out of the way, a health bar each, the big titles, and the keys to press */
-body.cutscene :is(#minimap, #night-hud, #where, #place, #position, #character, #goals, #guide, #coach, #labels, #prompt, #dash, #lobby, #scoreboard, #btn-night, #btn-help, #btn-menu, #btn-board, #btn-quality, #char-switch, #stamina, #health) { visibility: hidden; }
+body.cutscene :is(#minimap, #night-hud, #where, #place, #position, #character, #goals, #guide, #coach, #labels, #prompt, #dash, #lobby, #scoreboard, #btn-more, #hud-menu, #stamina, #health) { visibility: hidden; }
 #showdown { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 #showdown[hidden] { display: none; }
 .sd-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; animation: sd-bar-in 0.5s ease-out both; }
