@@ -236,6 +236,44 @@ test('cars: driving is relayed, one driver per car, and where a car was left is 
   assert.deepEqual(d.last('welcome').cars.find((x) => x.i === 12), { i: 12, p: [20, 0, 3], r: 0.5, k: 1 });
 });
 
+test('passengers: friends ride along in a seat, one per seat, and the driver keeps the wheel', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  for (const [k, x] of [[a, 0], [b, 2], [c, 3]]) await room.message(k, JSON.stringify({ t: 'st', p: [x, 0, 0], f: 0, s: 0 }));
+  clock.advance(1000);
+  await room.message(a, JSON.stringify({ t: 'st', p: [1, 0, 0], f: 0, s: 1, m: 'car', v: 7 }));
+  // Ben gets in the passenger seat: allowed, and everyone hears which seat
+  await room.message(b, JSON.stringify({ t: 'st', p: [1, 0, 0], f: 0, s: 1, m: 'car', v: 7, ps: 1 }));
+  assert.equal(b.last('carx'), undefined);
+  assert.deepEqual([c.last('pl').v, c.last('pl').ps], [7, 1]);
+  // riding along at the car's speed isn't refused as running too fast
+  clock.advance(1000);
+  await room.message(a, JSON.stringify({ t: 'st', p: [26, 0, 0], f: 0, s: 25, m: 'car', v: 7 }));
+  await room.message(b, JSON.stringify({ t: 'st', p: [26, 0, 0], f: 0, s: 25, m: 'car', v: 7, ps: 1 }));
+  assert.equal(b.last('fix'), undefined);
+  // Cat wants the same seat: refused; another seat is fine
+  await room.message(c, JSON.stringify({ t: 'st', p: [4, 0, 0], f: 0, s: 1, m: 'car', v: 7, ps: 1 }));
+  assert.deepEqual(c.last('carx'), { t: 'carx', i: 7, ps: 1 });
+  clock.advance(100);
+  await room.message(c, JSON.stringify({ t: 'st', p: [5, 0, 0], f: 0, s: 1, m: 'car', v: 7, ps: 2 }));
+  assert.equal(a.last('pl').ps, 2);
+  // a passenger can't take the wheel while Ann has it
+  clock.advance(100);
+  await room.message(b, JSON.stringify({ t: 'st', p: [26, 0, 0], f: 0, s: 0, m: 'car', v: 7 }));
+  assert.deepEqual(b.last('carx'), { t: 'carx', i: 7 });
+  // a late joiner sees who's sat where
+  const d = await join('Dee');
+  const seen = d.last('welcome').players;
+  assert.equal(seen.find((p) => p.name === 'Cat').ps, 2);
+  assert.equal(seen.find((p) => p.name === 'Ann').ps, undefined);
+  // seats out of range are just riding nowhere: no passenger seat 4
+  clock.advance(100);
+  await room.message(d, JSON.stringify({ t: 'st', p: [6, 0, 0], f: 0, s: 1, m: 'car', v: 9, ps: 4 }));
+  assert.equal(a.last('pl').ps, undefined);
+});
+
 test('a wheelie on a motor bike rides with the position; nothing else does in a car', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');

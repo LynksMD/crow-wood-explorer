@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-passengers',
+    date: '16 Dec 2026',
+    items: [
+      'Online, your friends can ride with you: walk up to a car a friend is driving and press F to get in the passenger seat. Up to four in a car, three in a van. F gets you out once it slows down',
+    ],
+  },
+  {
     id: '2026-12-16-fences',
     date: '16 Dec 2026',
     items: [
@@ -44,13 +51,6 @@ export const NEWS = [
     date: '16 Dec 2026',
     items: [
       'You\'ve got money now: £20 to start with, shown by the minimap. The shops, the chippy and the pub charge for what you buy',
-    ],
-  },
-  {
-    id: '2026-12-16-mega-loops',
-    date: '16 Dec 2026',
-    items: [
-      'Mega swing loops: keep pumping W and the swing goes right over the bar, faster every loop. Build as much power as you dare, then Space to let go.',
     ],
   },
   {
