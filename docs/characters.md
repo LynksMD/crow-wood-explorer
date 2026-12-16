@@ -98,7 +98,7 @@ has a kip (stamina full). Next to it, F packs it away again.
 
   All of it comes from how speed and facing change, so NPCs and online players get it too. Poses and climbing turn it off.
 - **One-off clips:** `character.trigger('Kick')` fades a clip in over whatever is playing (0.08 s) and back out over its last 0.2 s. The game triggers `Kick` for free-roam kicks and Once Bounce returns. `Wave` is there for later.
-- **Tests:** `src/characters/rig.test.mjs` runs all of this headless on the explorer's GLB (`npm test`).
+- **Tests:** `src/characters/rig.test.mjs` runs all of this headless on Lano's GLB (`friend`) (`npm test`).
 - **Held poses** (playground equipment, cars): `character.update(dt, { pose: 'Sit', rate })` holds a pose clip instead of the walk cycle. The poses are `Sit`, `Hang`, `Slide`, `Skate`, `Push`, `Pull`, `Jiggle`, `Crouch`, `Crawl` and `Climb`. Two poses map to other clips (`poseClip()` in model.js). `Climb` as a pose means going up a ladder, net or frame, so it plays the `Ladder` loop; the `Climb` clip itself is the 0.6 s fence vault, and holding it froze the model upright, gliding up the frame. `Hang` while moving along the monkey bars plays `Bars`. The moving cycles (`Ladder`, `Crawl`, `Bars`) run at `rate`: the game sets it from the climbing speed, and makes it negative to climb down or go back along the bars. A missing clip falls back to a near one (Ladder → Climb, Bars → Hang, Pull/Jiggle → Push, Hang → Climb, Slide → Sit, Crawl → Crouch, the rest → Idle).
 - **Interaction one-shots:** `character.trigger('Use')` reaches out and back (gates, shop doors, the counter), and `trigger('Wave')` plays when you talk to someone; they wave back. The simple styles do a version of these too (an arm on cartoon and photo-head bodies, a hop on a cut-out).
 - **Height:** the model is scaled to the `height` in `characters.json`, so it can differ from the spec's. Walk and Run reference speeds scale with it.
@@ -222,7 +222,7 @@ The spec's `notes` field is committed, so keep it to a description of what the m
 }
 ```
 
-The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, a broad moustache with `width`, a grin, a `spaceDye` tee with an orange `tab`, navy layered runners) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
+The examples are `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, a broad moustache with `width`, a grin, a `spaceDye` tee with an orange `tab`, navy layered runners) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
 
 ### Turning photos into a spec
 

@@ -1,27 +1,6 @@
 {
-  "player": "explorer",
+  "player": "friend",
   "characters": [
-    {
-      "id": "explorer",
-      "name": "Explorer",
-      "tagline": "New to the area",
-      "bio": "Just moved in round the corner and wants to see every bit of the park. Good at nothing in particular, bad at nothing either.",
-      "stats": {
-        "pace": 6,
-        "stamina": 6,
-        "hops": 6,
-        "touch": 6,
-        "power": 6,
-        "brawl": 6,
-        "hunger": 6
-      },
-      "portrait": "explorer/portrait.png",
-      "model": "explorer/model.glb",
-      "photo": null,
-      "style": "standee",
-      "height": 1.75,
-      "color": "#e4572e"
-    },
     {
       "id": "friend",
       "name": "Lano",

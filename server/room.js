@@ -161,7 +161,7 @@ export class Room {
   async hello(conn, c, msg) {
     if (c.player || c.joining) return;
     // (names are the server's, not the client's: msg.name is ignored. See guestName and below.)
-    const character = cleanCharacter(msg.character) || 'explorer';
+    const character = cleanCharacter(msg.character) || 'friend';
     let token = typeof msg.token === 'string' && /^[a-f0-9]{32}$/.test(msg.token) ? msg.token : randomToken();
     // (a token only gets back into a slot signed in as the same account, or as a guest for a guest's)
     if ([...this.players.values()].some((p) => p.token === token && (p.account?.id ?? null) !== c.accountId)) token = randomToken();

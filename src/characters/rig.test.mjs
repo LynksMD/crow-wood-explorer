@@ -6,18 +6,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadCharacterModel } from './model.js';
 
-const GLB = new URL('../../public/characters/explorer/model.glb', import.meta.url);
+const GLB = new URL('../../public/characters/friend/model.glb', import.meta.url);
 const buf = fs.readFileSync(GLB);
 const gltf = await new Promise((res, rej) => new GLTFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res, rej));
 GLTFLoader.prototype.loadAsync = async () => gltf; // model.js loads by URL; hand it the parsed file
-const model = await loadCharacterModel('test://explorer.glb');
+const model = await loadCharacterModel('test://friend.glb');
 
 const DT = 1 / 60;
 const GRAVITY = 18;
 
 /** A rig plus a tiny stand-in for the player: speed, facing, a jump arc. */
 function sim() {
-  const rig = model.instance(1.75);
+  const rig = model.instance(model.height); // at the height the clips were made for
   const hips = rig.object.getObjectByName('hips');
   const s = { rig, speed: 0, facing: 0, y: 0, vy: 0, air: false, t: 0, worst: 0 };
   s.step = (secs, fn) => {
