@@ -19,6 +19,7 @@ import { Onboarding } from './ui/Onboarding.js';
 import { PerfOverlay } from './ui/PerfOverlay.js';
 import { Football } from './game/Football.js';
 import { Vehicles } from './game/Vehicles.js';
+import { ShepVan } from './game/shepVan/ShepVan.js';
 import { PlayKit } from './game/playground/PlayKit.js';
 import { PERSON_SHOVES } from './world/collision.js';
 import { Life } from './game/life/Life.js';
@@ -45,6 +46,7 @@ import './style.css';
 const hud = new Hud({ config });
 let online = null;
 let vehicles = null;
+let shepVan = null; // Shep's van and tent (src/game/shepVan): only about while you're Shep
 let play = null; // the parks' play equipment, benches and the skateboard (src/game/playground)
 let life = null; // pedestrians, dog walkers, traffic and crows near the player (src/game/life)
 let interiors = null; // shops, the chippy and the pub you can walk into (src/game/interiors)
@@ -173,6 +175,7 @@ async function main() {
     if (id === playerCharId || !library.get(id)) return;
     playerCharId = id;
     player.setCharacter(await getCharacter(id));
+    shepVan?.setCharacter(id); // (playing as Shep: his van turns up nearby)
     online?.characterChanged();
     hud.setCharacterName(library.get(id).name);
     try { localStorage.setItem(CHAR_KEY, id); } catch { /* ignore */ }
@@ -230,6 +233,8 @@ async function main() {
   vehicles = new Vehicles({ world, scene, player, hud, follow, renderer });
   vehicles.online = online;
   online.vehicles = vehicles;
+  shepVan = new ShepVan({ vehicles, world, scene, player, hud });
+  shepVan.setCharacter(playerCharId);
   football.extraBodies = () => vehicles.ballBodies();
   // Swings, see-saw, roundabout, springers, slide, climbing frames, benches, the skateboard; Lano joins in with L
   play = new PlayKit({ world, scene, player, hud, profile, football, lano, vehicles });
@@ -442,7 +447,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -508,6 +513,7 @@ async function main() {
     const fPressed = input.wasPressed('KeyF') || input.wasPressed('Enter');
     // cars first: while you're driving, the player rides along at the car's position
     vehicles.update(dt, { move: input.move, held: (code) => input.enabled && input.keys.has(code), wasPressed: (code) => input.wasPressed(code), fPressed });
+    shepVan.update(dt);
     // the pavilion's drainpipe and roof (before you move: up the pipe it places you; offline only)
     const climbOk = STORY_ON && !online.active && !football.inMatch && !onboarding.intro && !hideSeek.active; // (hide and seek keeps you in The Bongs and the park, on the ground)
     const roofPrompt = !driving && !vehicles.active
@@ -593,7 +599,8 @@ async function main() {
     } else if (doorPrompt !== null) {
       prompt = doorPrompt;
     } else if (!ballInReach && !inMatch && onFoot && !driving && !lobbyGames.blocksCars && !hideSeek.active) {
-      prompt = vehicles.interact(fUse) || prompt; // next to a parked car: break in / get in
+      // Shep's tent (out of his van's boot) first, then next to a parked car: break in / get in
+      prompt = shepVan.interact(fUse) || vehicles.interact(fUse) || prompt;
     }
     if (!onFoot || driving) prompt = vehicles.prompt;
     if (pavilion.busy || roofPrompt) prompt = roofPrompt; // up the pipe, on the roof, or at the foot of the pipe

@@ -56,6 +56,24 @@ Every character has seven stats from 0 to 10, in `characters.json`:
   2. Return a multiplier for it from `modifiers()`, and use that multiplier wherever it applies.
   3. Give every character a value, and decide whether `STAT_BUDGET` should go up (each new stat at average adds 6).
 
+## A character's own things: Shep's van and tent
+
+Play as Shep and his red van with the white racing stripes is parked near you (kerbside on the
+nearest road, or on the grass). It's his, so F gets straight in with no breaking in. Wander more
+than 160 m from it, or travel by the map, and it turns up near you again. Switch to someone else
+and it goes with Shep. The tent lives in the boot: at the back of the van, F lifts the tailgate
+and pitches the tent on clear grass beside it, with the camp table and chair. Inside the tent, F
+has a kip (stamina full). Next to it, F packs it away again.
+
+- Code: `src/game/shepVan/` (`model.js` builds the van, `tent.js` the tent, `ShepVan.js` the
+  rules, `spots.js` where they go). `src/game/Vehicles.js` takes one-off vehicles through
+  `vehicles.extraSlots` (their own model and size, id 2990 online). Tests are in
+  `src/game/shepVan.test.mjs` and `tools/perf/shepvantest.mjs` (in the browser).
+- The plate is Shep's real registration, `WA69 SMV`. He gave permission for it (2026-12-16). The
+  badge is a plain round one (no maker's logo), and there's nothing on the dashboard.
+- The van is 4.9 m long (`VAN.k` squeezes the drawn model). The tent shows only in your own game,
+  not online.
+
 ## How the game plays the models
 
 `src/characters/model.js` loads a character's `model.glb` once and gives every player, NPC, online player and character-screen preview its own copy: own skeleton and animation mixer, with the meshes shared.
