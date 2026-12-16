@@ -5,6 +5,11 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-john-searching',
+    date: '16 Dec 2026',
+    items: ['20p John has a rummage behind the bins, benches, trees and bushes when he\'s on his own, in case someone\'s dropped any change'],
+  },
+  {
     id: '2026-12-16-paper-round',
     date: '16 Dec 2026',
     items: [

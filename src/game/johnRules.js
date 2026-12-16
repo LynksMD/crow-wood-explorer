@@ -11,6 +11,7 @@ export const LOSE_AT = 35; // get this far away and he gives up
 export const COOLDOWN = 20; // s after an encounter before he'll bother you again
 export const CHASE_SPEED = 6; // m/s, × your character's pace: quicker than a walk (4.2), slower than a run (8.5)
 export const STROLL_SPEED = 1.3;
+export const SEARCH = { CHANCE: 0.7, FAR: 35, FOR: [3, 7], TALK: 0.35 }; // rummaging about for change: how often, m he'll go to do it, s he's at it, how often he has something to say after
 export const ROUNDS = 3; // he asks this many times, then gives it up
 export const AFTER_ATTACK = 0.5; // what's left of his anger once he's had a go at you
 
@@ -84,6 +85,7 @@ export function outcome(kind, anger, round) {
 }
 
 export const SHOUTS = ['Ey, mate! Got a sec?', 'Scuse me, pal! Pal!', 'Oi oi! Hang on a minute!', 'Mate! Don\'t walk off, mate!'];
+export const FOUND = ['Nowt.', 'Who\'s had it?', 'Could\'ve sworn I dropped one here.', 'That\'s a button, that.', 'Come on, twenty pence, where are ya?'];
 export const LOST = ['Suit yourself!', 'Alright, be like that!'];
 export const PAID = ['Aw, you\'re a star, you are.', 'Nice one, mate. Proper gent.', 'Get in! God bless ya.'];
 export const SNAPS = ['Right, that\'s it!', 'You\'ve done it now, pal!'];
@@ -150,4 +152,17 @@ export function overShoulder(near, far, line, side, aspect = 1.6, tighten = 1) {
     // (aimed below the face: the words and answers cover the bottom of the screen)
     look: { x: far.x - ux * 0.35, y: far.y + (tall ? 1.15 : 1.4), z: far.z - uz * 0.35 },
   };
+}
+
+/**
+ * Where he stands to have a look behind something { x, z, r } (r: m from its middle to him): the far
+ * side from where he's coming, or the nearest way round from there he can stand. Null if he can't.
+ */
+export function searchSpot(thing, from, free = () => true) {
+  const a = Math.atan2(thing.x - from.x, thing.z - from.z);
+  for (const turn of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1]) {
+    const x = thing.x + Math.sin(a + turn) * thing.r, z = thing.z + Math.cos(a + turn) * thing.r;
+    if (free(x, z)) return { x, z, at: thing };
+  }
+  return null;
 }
