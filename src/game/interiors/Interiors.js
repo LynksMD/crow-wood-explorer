@@ -32,6 +32,7 @@ export class Interiors {
   constructor({ world, scene, player, follow, hud, atmosphere, graphics }) {
     Object.assign(this, { world, scene, player, follow, hud, atmosphere, graphics });
     this.play = null; // PlayKit (Lano waits outside), set by main
+    this.jobs = null; // Jobs (Raj's paper round), set by main
     this.money = null; // Money (what's in your pocket), set by main
     this.online = null; // Online (tell the lobby which building we're in), set by main
     this.entrances = (world.entrances || []).filter((e) => e.kind || e.shut);
@@ -131,8 +132,9 @@ export class Interiors {
         return 'F go back outside';
       }
       if (room.counter && Math.hypot(p.x - room.counter.x, p.z - room.counter.z) < COUNTER_REACH) {
-        if (fPressed) this.browse('counter');
-        return `F buy from ${room.staffName}`;
+        const work = this.jobs?.at[room.kind];
+        if (fPressed) { if (work) this.ask(); else this.browse('counter'); }
+        return work ? `F talk to ${room.staffName}` : `F buy from ${room.staffName}`;
       }
       const shelf = shelfAt(room.shelves, p.x, p.z, this.player.facing);
       if (shelf) {
@@ -155,10 +157,33 @@ export class Interiors {
 
   /** Opens the menu for a shelf, a fridge or the counter (stock.js). */
   browse(id) {
-    const { room } = this.current;
+    this.open(STOCK[this.current.room.kind][id]);
+  }
+
+  open(what) {
     this.menu ||= new ShopMenu({ player: this.player, money: this.money });
-    this.menu.onBuy = (item) => this.buy(item);
-    this.menu.show(STOCK[room.kind][id]);
+    this.menu.onBuy = (item) => (item.go ? item.go() || '' : this.buy(item));
+    this.menu.show(what);
+  }
+
+  /** At a counter with work going (src/game/jobs): are you buying, or after a job? */
+  ask() {
+    const { room, entrance } = this.current, title = room.staffName;
+    const back = { name: 'Back', go: () => this.ask() };
+    const yes = (job) => () => { this.menu.close(); this.hud.say(title, this.jobs.take(job, entrance), 6000); };
+    // (told what the job is, and what's awkward about it, before saying yes)
+    const about = (o) => () => this.open({ title: o.name, brief: `${title}: ${o.brief}`, items: [{ name: o.yes, go: yes(o.job) }, { name: 'Not today', go: () => this.ask() }] });
+    const work = () => {
+      const jobs = this.jobs.offers(room.kind, entrance);
+      this.open({
+        title, brief: `${title}: ${jobs.length ? 'Might have. Have a look.' : 'Nothing going here at the moment, sorry.'}`,
+        items: [...jobs.map((o) => ({ name: o.name, pay: o.pay, go: about(o) })), back],
+      });
+    };
+    this.open({
+      title, brief: `${title}: What can I do for you?`,
+      items: [{ name: 'Buy something', go: () => this.browse('counter') }, { name: 'Got any jobs going?', go: work }],
+    });
   }
 
   /** Returns what they say about it. */

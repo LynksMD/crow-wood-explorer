@@ -78,12 +78,13 @@ for (const kind of ['shop', 'takeaway', 'pub']) {
   await ev(() => { const g = window.game, c = g.interiors.current.room.counter; g.player.teleport(c.x, c.z, g.player.facing); });
   await frames(6);
   p = await prompt();
-  check(`${kind}: counter prompt`, /^F buy /.test(p), JSON.stringify(p));
+  check(`${kind}: counter prompt`, /^F (buy|talk to) /.test(p), JSON.stringify(p));
   const cash = () => ev(() => ({ b: window.game.money.balance, shown: document.getElementById('money').textContent, saved: JSON.parse(localStorage.getItem('explorer.profile') || '{}').progress?.moneySpent || 0 }));
   const buyFirst = async (what) => {
     const c0 = await cash();
     await tap('KeyF');
     await frames(6);
+    if (what === 'counter' && /^F talk to /.test(p)) { await tap('Digit1'); await frames(6); } // (Raj: 'Buy something', or a job)
     const m = await ev(() => ({ open: !document.getElementById('shop-menu').hidden, n: document.querySelectorAll('.shop-items button').length, price: document.querySelector('.shop-items b')?.textContent || '', frozen: window.game.player.frozen }));
     await shot(`${kind}-${what}`);
     await tap('Digit1');

@@ -21,6 +21,7 @@ import { PerfOverlay } from './ui/PerfOverlay.js';
 import { Football } from './game/Football.js';
 import { Vehicles } from './game/Vehicles.js';
 import { ShepVan } from './game/shepVan/ShepVan.js';
+import { Jobs } from './game/jobs/Jobs.js';
 import { Bikes } from './game/bikes/Bikes.js';
 import { Owners } from './game/bikes/Owners.js';
 import { PlayKit } from './game/playground/PlayKit.js';
@@ -163,6 +164,7 @@ async function main() {
   };
   const follow = new FollowCamera(camera, world);
   follow.reset(player);
+  let travelled = null; // (set once there are jobs)
   const minimap = new Minimap({
     world,
     onTravel: (x, z) => {
@@ -174,6 +176,7 @@ async function main() {
       play?.leave(); // off the swing first
       if (!vehicles?.travel(x, z)) player.teleport(x, z); // driving: the car comes too
       online?.travelled();
+      travelled?.();
       hud.toast('Travelled!');
     },
   });
@@ -277,6 +280,10 @@ async function main() {
   interiors.play = play;
   interiors.money = money;
   interiors.online = online;
+  // Jobs that pay: the paper round, from Raj's counter (src/game/jobs)
+  const jobs = new Jobs({ world, scene, player, hud, money, minimap, vehicles, bikes });
+  interiors.jobs = jobs;
+  travelled = () => jobs.active?.cheated();
   online.interiors = interiors;
   // Ambient life: people on the pavements, dog walkers in the park, traffic, crows (src/game/life)
   // a character can be shoved about unless a match or a ride is placing them exactly
@@ -391,7 +398,7 @@ async function main() {
     // Story Mode has its own goals (the mission panel) instead of Lano's list
     onboarding.suspended = mode === 'story';
     night.holdDay(mode === 'story'); // (Story Mode's missions are in the daytime)
-    if (mode === 'story') { if (hideSeek.active) hideSeek.stop(); story.start(); } // (Lano's needed for the mission)
+    if (mode === 'story') { jobs.quit(); if (hideSeek.active) hideSeek.stop(); story.start(); } // (Lano's needed for the mission)
     else { story.stop(); onboarding.start(); } // (the first time: welcome, face Lano, first hint)
   };
   const startFreeRoam = () => startPlaying('freeroam'); // (perf tools call this to skip the menus)
@@ -507,7 +514,7 @@ async function main() {
   // The game's internals, for the dev server and the automated tests (tools/perf, CI smoke: puppeteer
   // sets navigator.webdriver). Not on the public site: pasted console scripts used it for god mode,
   // money and flying. This only raises the bar: anything the client holds can still be changed.
-  if (import.meta.env.DEV || navigator.webdriver) window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  if (import.meta.env.DEV || navigator.webdriver) window.game = { jobs, scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -634,8 +641,14 @@ async function main() {
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
     // X kick, V punch: on foot, off the equipment, outside a match (and not mid-intro or mid-climb)
     const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing && !player.health.down; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
+    // a job on: V does it (throws a paper at the door you're riding past…)
+    const jobRes = jobs.update(dt, {
+      paused: menu.isOpen, vPressed: input.wasPressed('KeyV'),
+      ready: !menu.isOpen && !interiors.inside && !interiors.busy && !inMatch && !riding && !pavilion.busy && !lobbyGames.playing && !hideSeek.active
+        && !onboarding.intro && !john.inScene && !john.stabbing && !player.health.down && !player.frozen,
+    });
     brawl.update(dt, {
-      kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV'), allowed: strikeOk,
+      kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV') && !jobRes.used, allowed: strikeOk,
       hittable: strikeOk && !lobbyGames.playing, // (another player's hit knocks you back, but not in a lobby game)
     });
     let fUse = fPressed && !onboarding.intro && !pavilion.usedF;
@@ -689,6 +702,7 @@ async function main() {
     // (added to whatever F does here — a gate, a door, someone to talk to — rather than hiding it)
     if (!ballInReach && !inMatch && onFoot && player.vaultHint === 'ok') prompt = prompt && !play.riding ? `${prompt} · Space: climb over the fence` : 'Space: climb over the fence';
     else if (!ballInReach && !inMatch && onFoot && !prompt && player.vaultHint === 'blocked') prompt = 'No room to land on the other side';
+    if (jobRes.prompt) prompt = prompt ? `${jobRes.prompt} · ${prompt}` : jobRes.prompt;
     if (guidePrompt) prompt = guidePrompt;
     if (storyRes.prompt) prompt = storyRes.prompt;
     hud.setPrompt(menu.isOpen ? '' : prompt);
@@ -708,7 +722,7 @@ async function main() {
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
         touchBtn('touch-l', ''); // (L does nothing while driving)
-        touchBtn('touch-punch', '');
+        touchBtn('touch-punch', jobRes.can ? jobRes.button : '');
         touchBtn('touch-kick', '');
       } else if (vehicles.riding) {
         touchBtn('touch-f', 'Get out'); // (a passenger: nothing else to do but enjoy the ride)
@@ -716,13 +730,13 @@ async function main() {
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
-        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F (get on|hot-wire) the /.test(prompt) ? 'Ride' : /^F go /.test(prompt) ? 'Door' : /^F buy /.test(prompt) ? 'Buy' : ''));
+        touchBtn('touch-f', onboarding.intro ? 'Next' : storyF || (/^F climb (the|down)/.test(prompt) ? 'Climb' : '') || (play.riding || play.touch.f ? play.touch.f : ballInReach ? 'Kick' : gate ? (world.gates.isOpen(gate) ? 'Close' : 'Open') : nearest ? 'Talk' : /^F (get in|break|pull)/.test(prompt) ? 'Car' : /^F (get on|hot-wire) the /.test(prompt) ? 'Ride' : /^F go /.test(prompt) ? 'Door' : /^F talk to /.test(prompt) ? 'Talk' : /^F buy /.test(prompt) ? 'Buy' : ''));
         touchBtn('touch-l', lano && !hideSeek.active && !night.active && (play.buddy.following || (!online.active && lano.object.position.distanceTo(player.position) < 12)) ? (play.buddy.following ? 'Bye Lano' : 'Lano') : '');
         const cageNear = football.nearCage(player.position, 6) || football.canReach(player.position);
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
         touchBtn('touch-k', online.active || mode === 'story' ? '' : hideSeek.active ? 'Stop hide & seek' : lano && !night.active && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
         touchBtn('touch-r', '');
-        touchBtn('touch-punch', strikeOk ? 'Punch' : '');
+        touchBtn('touch-punch', jobRes.can ? jobRes.button : strikeOk ? 'Punch' : '');
         touchBtn('touch-kick', strikeOk && !ballInReach ? 'Kick' : ''); // (next to the ball, F says Kick)
       }
     }

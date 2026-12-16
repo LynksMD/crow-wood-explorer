@@ -3,7 +3,8 @@ import { effect } from './stock.js';
 
 /**
  * What's on the shelf in front of you, with prices: 1–9 (or a tap) buys, F or Esc puts it away.
- * You stand still while it's open. Interiors.js opens it and does the selling (onBuy).
+ * You stand still while it's open. Interiors.js opens it and does the selling (onBuy). It asks about
+ * work too: an item with go() is something to say instead of something to buy (src/game/jobs).
  */
 export class ShopMenu {
   constructor({ player, money }) {
@@ -25,10 +26,11 @@ export class ShopMenu {
     return !!this.items;
   }
 
-  show({ title, items }) {
+  show({ title, items, brief = '' }) {
     this.items = items;
     this.el.querySelector('.game-title').textContent = title;
     this.said.textContent = '';
+    this.el.querySelector('.shop-brief').textContent = brief;
     this.list.replaceChildren(...items.map((it, i) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -37,7 +39,7 @@ export class ShopMenu {
       const name = Object.assign(document.createElement('span'), { textContent: it.name });
       const tag = it.over18 ? '18+' : effect(it);
       if (tag) name.append(' ', Object.assign(document.createElement('small'), { textContent: tag }));
-      b.append(key, name, Object.assign(document.createElement('b'), { textContent: formatMoney(it.price) }));
+      b.append(key, name, Object.assign(document.createElement('b'), { textContent: it.price ? formatMoney(it.price) : it.pay ? `up to ${formatMoney(it.pay)}` : '' }));
       return b;
     }));
     this.refresh();
@@ -56,7 +58,7 @@ export class ShopMenu {
     const it = this.items?.[i];
     if (!it) return;
     this.said.textContent = this.onBuy(it);
-    this.refresh();
+    if (this.open) this.refresh(); // (saying yes to a job shuts it)
   }
 
   /** What you've got, and what you can't afford greyed out (still pressable: you're told how much you're short). */

@@ -301,10 +301,11 @@ for (const [type, sx, sz, re] of [['swing', null, null, /sit on the swing/], ['s
         await ev((c) => { window.game.player.teleport(c[0], c[1] + 0.01); }, c);
         await sleep(600);
         const sc = await state();
-        check('counter: prompt', /F buy/.test(sc.prompt), `"${sc.prompt}"`);
+        check('counter: prompt', /F (buy|talk to)/.test(sc.prompt), `"${sc.prompt}"`);
         await ev(() => { window.__shots.length = 0; });
         await page.keyboard.press('KeyF'); // (the menu: 1 buys the first thing, F puts it away)
         await sleep(400);
+        if (/talk to/.test(sc.prompt)) { await page.keyboard.press('Digit1'); await sleep(400); } // ('Buy something', not a job)
         await page.keyboard.press('Digit1');
         await sleep(400);
         check('counter: hands it over (Use)', (await ev(() => window.__shots.slice())).includes('me:Use'));
