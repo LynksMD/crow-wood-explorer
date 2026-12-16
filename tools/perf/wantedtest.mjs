@@ -65,7 +65,15 @@ check('enough of it and you\'ve a star, with a PCSO on the way', s.stars === 1 &
 check('the star\'s on the strip', await until(() => /^★PCSOs/.test(document.getElementById('heat').textContent)), (await state()).strip);
 
 // away in the car
-await ev(() => { const g = window.game, o = g.pcsos.sim.officers[0], v = g.vehicles.driving; o.x = v.state.x + 8; o.z = v.state.z; o.yaw = Math.PI / 2; o.mode = 'respond'; v.state.vx = 0; v.state.vz = -6; });
+await ev(() => { // (8 m off, on a side with nothing in the way)
+  const g = window.game, o = g.pcsos.sim.officers[0], v = g.vehicles.driving;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, x = v.state.x + Math.sin(a) * 8, z = v.state.z + Math.cos(a) * 8;
+    if (!g.world.collision.isFree(x, z, 0.4) || !g.pcsos.see(x, 1.6, z, v.state.x, 1.2, v.state.z)) continue;
+    Object.assign(o, { x, z, yaw: a, mode: 'respond', path: null, replan: 0 });
+    break;
+  }
+});
 check('he sees you', await until(() => window.game.pcsos.sim.officers[0]?.sawYou));
 await shot('wanted-chase');
 await ev(() => { const g = window.game, v = g.vehicles.driving; const o = g.pcsos.sim.officers[0]; const r = g.world.collision.findFreeSpot(v.state.x + (v.state.x > 0 ? -70 : 70), v.state.z, 1.5); v.state.x = r.x; v.state.z = r.z; v.ground = null; void o; });
