@@ -15,10 +15,11 @@ import { HI_VIS, addHiVisBands } from '../characters/hiVis.js';
 import {
   CLOCK, NIGHT, WEEK, DAYS, sunAtClock, darknessAt, formatClock, formatWeek, minutesUntil, facingTo, angleDiff, sightOf, stepSuspicion,
   sightBlocked, nearestNode, route, dayOf, keeperFor, SHIFT, parkShut, onShift, qiblaBearing, prayerAt, hiddenInBush, bushAt, offsetPath, pathLengths,
-  pointAlong, vanSpeed,
+  pointAlong, vanSpeed, KEEPER_STARTS, nightNumber, gateRound, segmentsCross,
 } from './dayNightRules.js';
 import { clockNow, parkClock, KEEPER_STATES, WAIT_LIMITS } from '../../shared/protocol.js';
 import { Showdown } from './Showdown.js';
+import { NavGrid, throughGate } from './keeperNav.js';
 
 /**
  * Day and night. The park's clock always runs, and it's the same for everyone: it's worked out
@@ -31,10 +32,15 @@ import { Showdown } from './Showdown.js';
  * after dark (or the keeper's onto you).
  *
  * As it gets dark the people in the park head home (each goes once you aren't looking; Lano goes
- * too). At 8 pm the park keeper's van pulls up by an entrance, and he walks the footpaths
- * to each park gate and locks it. Then he searches the park with a torch till 9:15. If his torch
- * finds you he comes to look; if he gets a good look he chases you, and if he catches you it's a
- * showdown (src/game/Showdown.js): fists and feet. Lose and you come round outside the park; win
+ * too). At 8 pm the park keeper's van pulls up by the gate on Bancroft Road or the one on Barnes
+ * Road (a night each in turn: dayNightRules.js KEEPER_STARTS). He goes in through it, walks across
+ * the park (keeperNav.js: round fences and walls, over a fence only if there's no way round) to each
+ * of the other gates and locks it, then comes back and locks his own gate last. Then he searches the
+ * park with a torch till 9:15, and goes out through his gate (unlocking it and locking it behind
+ * him). If his torch finds you he comes to look; if he gets a good look he chases you. Out of his
+ * torch, his meter drains, and when it's empty he's lost you: he looks round where the chase ended
+ * and carries on from there. If he catches you it's a showdown (src/game/Showdown.js): fists and
+ * feet. Lose and you come round outside the park; win
  * and he's out for the night: the gates open, for everyone, till he's back the next night. Hide
  * behind walls, hedges and tree trunks, keep out of the beam, and don't sprint near him: he hears
  * it. Be in the park when it's locked and still there, uncaught, when he goes home, and it's yours.
@@ -104,6 +110,8 @@ const HEAR_SAY = 45; // m: you hear what he says this close
 const STEP = 0.78; // m per footstep (walking; running about twice that)
 const LOCK_TIME = 2.4; // s at each gate
 const LOOK_TIME = 2.6; // s looking round at the end of each leg of his rounds
+const CLIMB_COST = 60; // m: how far round he'd rather walk than climb a fence
+const CLIMB_SPEED = 0.9; // m/s over a fence
 const TORCH_POWER = 7;
 
 const NIGHT_LIGHT = {
@@ -136,6 +144,7 @@ const dirFrom = (el, az, out) => {
 };
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const MOVERS = new Proxy({}, { get: () => true }); // (collision.resolve's ignore: every kind of thing that moves)
 const DRIVABLE = (r) => (r.kind === 'major' || r.kind === 'minor') && r.highway !== 'motorway' && !r.area;
 /** Keeper states where he's out of his van and on his feet (and his torch is on, bar praying). */
 const ON_FOOT = new Set(['walk', 'lock', 'look', 'patrol', 'investigate', 'chase', 'pray', 'leave', 'fight']);
@@ -177,8 +186,13 @@ export class DayNight {
       minX: Math.min(...all.map((p) => p[0])), maxX: Math.max(...all.map((p) => p[0])),
       minZ: Math.min(...all.map((p) => p[1])), maxZ: Math.max(...all.map((p) => p[1])),
     } : null;
-    // the footpaths (and pavements) he walks: the same ways the walkers use (src/game/life)
-    this.net = new Network(world.features.roads, {
+    // the footpaths (and pavements) he walks: the same ways the walkers use (src/game/life). The ways
+    // through the park are split at every bend, so his walks can start and end anywhere along them
+    // (not only where two paths meet: there are only a handful of those in the park)
+    const ways = world.features.roads.flatMap((r) => (r.nodeIds?.length === r.points.length && r.points.some((q) => this.inPark(q[0], q[1]))
+      ? r.points.slice(1).map((q, i) => ({ ...r, points: [r.points[i], q], nodeIds: [r.nodeIds[i], r.nodeIds[i + 1]] }))
+      : [r]));
+    this.net = new Network(ways, {
       include: (r) => r.highway !== 'trunk' && r.highway !== 'trunk_link' && r.highway !== 'motorway' && r.highway !== 'steps' && !r.bridge,
       bounds, margin: 140, oneway: false,
     });
@@ -357,15 +371,47 @@ export class DayNight {
       // (locked, you can still climb over: Space, like a fence)
       const seg = col.addSegment(ax, az, bx, bz, { h: 1.85, vault: true });
       seg.off = true;
+      seg.gate = true; // (he unlocks a gate, he doesn't climb it: keeperNav)
       // which side is the park: the keeper locks up from inside; you're put out on the other side
       const front = at(0, 2.6), back = at(0, -2.6);
-      const frontIn = this.inPark(...front) && !this.inPark(...back);
+      // (a gate a little way out from the park's outline: the side it's nearer along the path)
+      const reach = (sgn) => { for (let d = 2.6; d <= 40; d += 1.5) if (this.inPark(...at(0, sgn * d))) return d; return Infinity; };
+      const frontIn = (this.inPark(...front) && !this.inPark(...back)) || (!this.inPark(...back) && reach(1) < reach(-1));
       const inside = frontIn ? front : back, outside = frontIn ? back : front;
       // (a gate between two parts of the park, like the one into The Bongs, isn't a way out)
       // a gate on the map stands open all day (src/world/landmarks.js): those leaves go while it's locked
       const open = q.built ? (this.world.parkGateLeaves || []).find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.5) : null;
       this.gates.push({ group: g, seg, open, x: p.x, z: p.z, inside, outside, exit: !this.inPark(...outside), locked: false });
     }
+    // the gates he starts from, a night each in turn (KEEPER_STARTS): the way out nearest each road
+    this.starts = [];
+    for (const name of KEEPER_STARTS) {
+      let best = -1, bd = 60;
+      this.gates.forEach((q, i) => {
+        if (!q.exit) return;
+        const d = this.roadDistance(name, ...q.outside);
+        if (d < bd) { bd = d; best = i; }
+      });
+      if (best >= 0 && !this.starts.includes(best)) this.starts.push(best);
+    }
+    if (!this.starts.length && this.gates.length) this.starts.push(0);
+    this.startGate = this.starts[0] ?? 0;
+    this.round = gateRound(this.gates, this.startGate);
+  }
+
+  /** How far (x, z) is from the road called `name` (Infinity if there's none). */
+  roadDistance(name, x, z) {
+    let best = Infinity;
+    for (const r of this.world.features.roads) {
+      if (r.name !== name) continue;
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const [ax, az] = r.points[i], [bx, bz] = r.points[i + 1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      }
+    }
+    return best;
   }
 
   /** The keeper's van: a white van with an amber beacon, headlights on. */
@@ -412,8 +458,27 @@ export class DayNight {
     this.vanColliders = [-1, 0, 1].map(() => this.world.collision.addDynamicCircle(0, 0, 1.0, { kind: 'car' }));
     for (const c of this.vanColliders) c.disabled = true;
 
-    // where it stops: on the road nearest the first gate, on the left (UK) side, after driving along it
-    const g = this.gates[0];
+    // where it stops: by each gate he starts from (worked out on the night it's first needed)
+    this.stops = new Map();
+    this.useStop(this.startGate);
+  }
+
+  /** The van's stop, and its drives in and out, for the night he starts from gate `i`. */
+  useStop(i) {
+    if (!this.stops.has(i)) this.stops.set(i, this.planStop(this.gates[i]));
+    const s = this.stops.get(i);
+    this.vanSpot = s.spot;
+    this.vanStart = s.start;
+    this.driveIn = s.driveIn;
+    this.driveOut = s.driveOut;
+    if (this.kp?.state === 'off' || !this.kp) {
+      this.van.position.set(s.spot.x, this.world.heightAt(s.spot.x, s.spot.z), s.spot.z);
+      this.van.rotation.y = s.spot.facing;
+    }
+  }
+
+  /** Where the van stops for gate `g`: on the road nearest it, on the left (UK) side, after driving along it. */
+  planStop(g) {
     const from = g ? g.outside : [0, 0];
     let best = null;
     for (const r of this.world.features.roads) {
@@ -430,11 +495,9 @@ export class DayNight {
     // drive the way that keeps the kerb on the left
     const off = Math.max(1.1, best.w / 2 - 1.1);
     const lx = best.uz, lz = -best.ux; // left of travel
-    this.vanSpot = { x: best.x + lx * off, z: best.z + lz * off, facing: facingTo(0, 0, best.ux, best.uz) };
-    this.vanStart = { x: this.vanSpot.x - best.ux * VAN_RUN_IN, z: this.vanSpot.z - best.uz * VAN_RUN_IN };
-    this.van.position.set(this.vanSpot.x, this.world.heightAt(this.vanSpot.x, this.vanSpot.z), this.vanSpot.z);
-    this.van.rotation.y = this.vanSpot.facing;
-    this.planDrives(best);
+    const spot = { x: best.x + lx * off, z: best.z + lz * off, facing: facingTo(0, 0, best.ux, best.uz) };
+    const start = { x: spot.x - best.ux * VAN_RUN_IN, z: spot.z - best.uz * VAN_RUN_IN };
+    return { spot, start, ...this.planDrives(best, spot, start) };
   }
 
   /**
@@ -442,8 +505,7 @@ export class DayNight {
    * the stop, and in the morning on along the road and away. Worked out once, from the map, so
    * they're the same in every game.
    */
-  planDrives(road) {
-    const S = this.vanSpot, E = this.vanStart;
+  planDrives(road, S, E) {
     const fallIn = [[E.x, E.z], [S.x, S.z]], fallOut = [[S.x, S.z], [S.x + road.ux * 60, S.z + road.uz * 60]];
     const net = new Network(this.world.features.roads, { include: DRIVABLE, bounds: { minX: S.x, maxX: S.x, minZ: S.z, maxZ: S.z }, margin: VAN_FROM[1] + 80, oneway: true });
     const behind = nearestNode(net, S.x - road.ux * (VAN_RUN_IN + 15), S.z - road.uz * (VAN_RUN_IN + 15));
@@ -461,8 +523,10 @@ export class DayNight {
       if (inPts && outPts) break;
     }
     const drive = (pts) => ({ pts, cum: pathLengths(pts) });
-    this.driveIn = drive(inPts ? [...offsetPath(inPts, LANE), [E.x, E.z], [S.x, S.z]] : fallIn);
-    this.driveOut = drive(outPts ? [[S.x, S.z], [S.x + road.ux * 12, S.z + road.uz * 12], ...offsetPath(outPts, LANE)] : fallOut);
+    return {
+      driveIn: drive(inPts ? [...offsetPath(inPts, LANE), [E.x, E.z], [S.x, S.z]] : fallIn),
+      driveOut: drive(outPts ? [[S.x, S.z], [S.x + road.ux * 12, S.z + road.uz * 12], ...offsetPath(outPts, LANE)] : fallOut),
+    };
   }
 
   /**
@@ -695,9 +759,17 @@ export class DayNight {
     resetPose(this.keeper);
     this.mat.visible = false;
     kp.leftAt = kp.t;
-    const S = this.vanSpot, lx = -Math.cos(S.facing), lz = Math.sin(S.facing); // (the van's left: the pavement)
-    this.walkTo(S.x + lx * 1.8, S.z + lz * 1.8, 'leave');
+    // out the way he came in, his start gate: he has the keys, and locks it again behind him
+    const g = this.gates[this.startGate];
+    if (g && this.inPark(kp.x, kp.z)) { kp.leg = 'gate'; this.walkTo(...g.inside, 'leave'); } else this.toVan();
     this.say('morning');
+  }
+
+  /** The last of his walk in the morning: to the van's door. */
+  toVan() {
+    const S = this.vanSpot, lx = -Math.cos(S.facing), lz = Math.sin(S.facing); // (the van's left: the pavement)
+    this.kp.leg = 'van';
+    this.walkTo(S.x + lx * 1.8, S.z + lz * 1.8, 'leave');
   }
 
   driveAway() {
@@ -761,6 +833,8 @@ export class DayNight {
       for (const g of this.gates) this.lockGate(g, false);
     }
     if (!this.running) return;
+    // (his way about the park worked out a bit at a time while he's off, so his walks don't hitch)
+    if (this.kp.state === 'off' && !this.navWarm) this.navWarm = this.nav.warm(120);
     const shared = parkClock(Date.now());
     if (this.online?.active && this.lobby) this.week = clockNow(this.lobby, performance.now()); // (the server's time: everyone's)
     else if (this.hold) this.offset = this.week - shared; // (Story Mode: held in the day)
@@ -940,10 +1014,15 @@ export class DayNight {
   arrive() {
     const kp = this.kp;
     this.setKeeper(keeperFor(this.week));
+    this.planNight();
     kp.state = 'van';
     kp.t = 0;
     kp.s = 0;
-    kp.gate = 0;
+    kp.gate = this.round[0] ?? 0;
+    kp.entering = false;
+    kp.detour = false;
+    kp.leg = null;
+    kp.replans = 0;
     kp.prayed = false;
     kp.toPray = false;
     this.suspicion = 0;
@@ -953,6 +1032,24 @@ export class DayNight {
     this.mat.visible = false;
     const p = this.player.position;
     if (this.inPark(p.x, p.z)) this.hud.toast(`8 o'clock: ${this.keeperName.split(' ')[0]}'s on his way to lock the park up.`, 4000);
+  }
+
+  /**
+   * Tonight's start gate (KEEPER_STARTS, Bancroft Road and Barnes Road, a night each in turn), his
+   * round of the other gates from there, and where he parks.
+   */
+  planNight() {
+    if (!this.starts.length) return;
+    const n = this.starts.length, k = ((nightNumber(this.week, Date.now()) % n) + n) % n;
+    this.startGate = this.starts[k];
+    this.round = gateRound(this.gates, this.startGate);
+    this.useStop(this.startGate);
+  }
+
+  /** The next gate on his round he hasn't locked yet (his start gate last); -1 when they're all done. */
+  nextGate() {
+    const i = this.round.find((g) => !this.gates[g]?.locked);
+    return i ?? this.gates.findIndex((g) => !g.locked);
   }
 
   /** He says something from `group` (SAY): everyone near enough sees and hears it (online too: kp.l). */
@@ -975,15 +1072,89 @@ export class DayNight {
     speak(line.text, { who: this.who, distance: force ? 0 : d });
   }
 
-  /** Walk along the footpaths to (x, z): the route from the nearest path, then straight there. */
+  /** Walk to (x, z): across the park (keeperNav.js), or on the streets along the pavements. */
   walkTo(x, z, state) {
     const kp = this.kp;
-    const a = this.reachableNode(kp.x, kp.z), b = this.reachableNode(x, z);
-    const pts = route(a, b) || [];
-    kp.path = [[kp.x, kp.z], ...pts, [x, z]];
+    // in the park: across it (keeperNav.js); out on the streets (to and from his van): the pavements
+    const across = this.nav.path(kp.x, kp.z, x, z);
+    if (across) kp.path = across;
+    else {
+      const a = this.reachableNode(kp.x, kp.z), b = this.reachableNode(x, z);
+      kp.path = [[kp.x, kp.z], ...(this.route(a, b) || []), [x, z]];
+    }
     kp.idx = 1;
     kp.stuck = 0;
     kp.state = state;
+  }
+
+  /** His way about the part of the park he locks (keeperNav.js), made the first time he needs it. */
+  get nav() {
+    if (this._nav) return this._nav;
+    const col = this.world.collision, b = this.locked;
+    const pts = this.parkRings.flat().filter(([x, z]) => !b || (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ));
+    for (const g of this.gates) pts.push(g.inside);
+    const PAD = 40, xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+    const segs = this.gates.map((g) => g.seg);
+    // the park, and the bit inside each gate (some gates are a way out from the park's outline)
+    const parkSide = (g, x, z) => {
+      const s = g.seg, dx = s.bx - s.ax, dz = s.bz - s.az, side = (px, pz) => Math.sign(dx * (pz - s.az) - dz * (px - s.ax));
+      return side(x, z) === side(...g.inside);
+    };
+    const allowed = (x, z) => this.inPark(x, z) || this.gates.some((g) => Math.hypot(x - g.inside[0], z - g.inside[1]) < 45 && parkSide(g, x, z));
+    const free = (x, z) => {
+      if (col.insideBuilding(x, z)) return false;
+      const was = segs.map((q) => q.off); // (whether a gate's locked or not doesn't change where he can stand)
+      for (const q of segs) q.off = true;
+      const r = col.resolve(x, z, 0.45, MOVERS);
+      segs.forEach((q, i) => { q.off = was[i]; });
+      return Math.hypot(r.x - x, r.z - z) < 0.02;
+    };
+    // walls, hedges and tall fences stop him; a fence you can climb (Space), he climbs too, but only
+    // where there's no way round (CLIMB_COST): the north end of the park is fenced off from the rest
+    const blocked = (ax, az, bx, bz) => {
+      if (segs.some((q) => throughGate(ax, az, bx, bz, q))) return true; // (a gate, open or locked)
+      let hit = false;
+      col.eachSegment((ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) / 2 + 0.6, (q) => {
+        if (!hit && !q.vault && !((q.y0 || 0) > 1.5) && segmentsCross(ax, az, bx, bz, q.ax, q.az, q.bx, q.bz)) hit = true;
+      });
+      return hit;
+    };
+    const cost = (ax, az, bx, bz) => (this.climbOver(ax, az, bx, bz).length ? CLIMB_COST : 0);
+    this._nav = new NavGrid({ minX: Math.min(...xs) - PAD, maxX: Math.max(...xs) + PAD, minZ: Math.min(...zs) - PAD, maxZ: Math.max(...zs) + PAD, cell: 2, allowed, free, blocked, cost });
+    return this._nav;
+  }
+
+  /** The fences you can climb (not gates) a straight step from a to b goes over. */
+  climbOver(ax, az, bx, bz) {
+    const out = [];
+    this.world.collision.eachSegment((ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az) / 2 + 0.6, (q) => {
+      if (q.vault && !q.gate && !((q.y0 || 0) > 1.5) && segmentsCross(ax, az, bx, bz, q.ax, q.az, q.bx, q.bz)) out.push(q);
+    });
+    return out;
+  }
+
+  /**
+   * His way along the paths from node a to b, never through a gate (in and out through his own gate
+   * he walks himself: updateVan, leave), so not out of the park and round the streets to the next
+   * one, nor back through one he's locked. (No such way: any way.)
+   */
+  route(a, b) {
+    return route(a, b, (lane) => this.gateEdge(lane.edge)) || route(a, b);
+  }
+
+  /** True when the footpath `edge` goes through one of the park's gates (worked out once each). */
+  gateEdge(edge) {
+    const memo = (this._gateEdges ||= new Map());
+    let hit = memo.get(edge);
+    if (hit === undefined) {
+      hit = false;
+      for (let i = 1; i < edge.pts.length && !hit; i++) {
+        const [ax, az] = edge.pts[i - 1], [bx, bz] = edge.pts[i];
+        hit = this.crossesGate(ax, az, bx, bz);
+      }
+      memo.set(edge, hit);
+    }
+    return hit;
   }
 
   /**
@@ -1002,14 +1173,36 @@ export class DayNight {
       }
     }
     const col = this.world.collision;
-    return (near.find(({ n }) => !col.crossesWall(x, z, n.x, n.z)) || near[0])?.n || null;
+    // (and not through a gate, open or locked: his way stays on his side of it)
+    return (near.find(({ n }) => !col.crossesWall(x, z, n.x, n.z) && !this.crossesGate(x, z, n.x, n.z))
+      || near.find(({ n }) => !col.crossesWall(x, z, n.x, n.z)) || near[0])?.n || null;
+  }
+
+  /**
+   * True when a straight line a–b goes through one of the park's gates (open or locked). A path
+   * corner right in a gateway is his to walk to from the park side, not from the street.
+   */
+  crossesGate(ax, az, bx, bz) {
+    return this.gates.some((g) => {
+      const s = g.seg, dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1;
+      if (segmentsCross(ax, az, bx, bz, s.ax, s.az, s.bx, s.bz)) return true;
+      const on = (x, z) => {
+        const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+        return Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) < 0.6;
+      };
+      const side = (x, z) => Math.sign(dx * (z - s.az) - dz * (x - s.ax)), park = side(...g.inside);
+      const onA = on(ax, az), onB = on(bx, bz);
+      if (onA === onB) return false;
+      return onA ? side(bx, bz) !== park : side(ax, az) !== park;
+    });
   }
 
   /** Next leg of his rounds: somewhere else in the park, not right where he is. */
   patrol() {
     const kp = this.kp, nodes = this.parkNodes;
+    kp.entering = false;
     // a chase can pull him away mid lock-up: he goes back and finishes the gates first
-    const next = this.gates.findIndex((g) => !g.locked);
+    const next = this.nextGate();
     if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); return; }
     // Yusuf says his prayers before he starts looking for anyone
     if (this.who === 1 && !kp.prayed && this.prayerSpot) {
@@ -1030,38 +1223,73 @@ export class DayNight {
   walkPath(dt, speed) {
     const kp = this.kp;
     const [tx, tz] = kp.path[kp.idx];
-    if (this.moveToward(dt, tx, tz, speed) < 0.5) {
+    // a leg over a fence: he climbs it, slowly (placeKeeper lifts him over it)
+    if (!kp.climb || kp.climbIdx !== kp.idx || kp.climbPath !== kp.path) {
+      const [fx, fz] = kp.path[kp.idx - 1] || [kp.x, kp.z];
+      kp.climbIdx = kp.idx;
+      kp.climbPath = kp.path;
+      kp.climb = this.climbOver(fx, fz, tx, tz);
+    }
+    if (kp.climb.length) speed = Math.min(speed, CLIMB_SPEED);
+    if (this.moveToward(dt, tx, tz, speed, true, kp.climb) < 0.5) {
       kp.idx++;
       kp.stuck = 0;
     }
     return kp.idx >= kp.path.length;
   }
 
-  /** Moves him toward (tx, tz) round walls; returns how far is left. Stuck for a while: skips on. */
-  moveToward(dt, tx, tz, speed) {
+  /**
+   * Moves him toward (tx, tz) round walls; returns how far is left. Following his path (`onPath`) and
+   * stuck for a while, he skips on to its next point; otherwise (a chase, a look at something) kp.stuck
+   * says so and what he's doing decides (never a jump back to a path he was on before).
+   */
+  moveToward(dt, tx, tz, speed, onPath = false, over = null) {
     const kp = this.kp, col = this.world.collision;
+    if (!onPath) kp.climb = null; // (off his path: not climbing anything)
     const dx = tx - kp.x, dz = tz - kp.z, d = Math.hypot(dx, dz);
     if (d < 0.05) { kp.speed = 0; return d; }
     const step = Math.min(d, speed * dt);
     this.keeperCollider.disabled = true;
+    // (his own van, parked, isn't in his way: he walks round it, near enough)
+    const vanWas = this.vanColliders.map((c) => c.disabled);
+    for (const c of this.vanColliders) c.disabled = true;
+    if (over) for (const q of over) q.off = true; // (the fence he's climbing)
     const r = col.resolve(kp.x + (dx / d) * step, kp.z + (dz / d) * step, 0.35);
+    if (over) for (const q of over) q.off = false;
+    this.vanColliders.forEach((c, i) => { c.disabled = vanWas[i]; });
     const moved = Math.hypot(r.x - kp.x, r.z - kp.z);
     kp.x = r.x; kp.z = r.z;
     kp.speed = moved / Math.max(dt, 1e-4);
     kp.facing += angleDiff(facingTo(0, 0, dx, dz), kp.facing) * Math.min(1, dt * 8);
     kp.stuck = moved < step * 0.25 ? kp.stuck + dt : 0;
-    if (kp.stuck > 1.6 && kp.path && kp.idx < kp.path.length) {
+    if (onPath && kp.stuck > 1.6 && kp.path && kp.idx < kp.path.length) {
       // wedged on a fence corner: let him through to the next point (as if he'd gone round); on
-      // his rounds, if that's far off, he gives up on this walk and picks another instead
-      const [nx, nz] = kp.path[kp.idx];
-      if (kp.state === 'patrol' && Math.hypot(nx - kp.x, nz - kp.z) > 20) kp.idx = kp.path.length;
-      else {
+      // his rounds or a chase, if that's far off, he gives up on this walk instead
+      const [nx, nz] = kp.path[kp.idx], far = Math.hypot(nx - kp.x, nz - kp.z);
+      if ((kp.state === 'patrol' || kp.state === 'chase') && far > 20) kp.idx = kp.path.length;
+      else if (far > 4 && this.watched() && (kp.replans || 0) < 3) {
+        // (a long way to skip, with someone watching: he finds another way there instead)
+        const [ex, ez] = kp.path[kp.path.length - 1], st = kp.state, leg = kp.leg;
+        kp.replans = (kp.replans || 0) + 1;
+        this.walkTo(ex, ez, st);
+        kp.leg = leg;
+      } else {
         const f = col.findFreeSpot(nx, nz, 0.4);
         kp.x = f.x; kp.z = f.z;
+        kp.replans = 0;
       }
       kp.stuck = 0;
     }
     return Math.hypot(tx - kp.x, tz - kp.z);
+  }
+
+  /** Someone near enough to see him (you, or in a lobby anyone), with nothing in the way. */
+  watched() {
+    const kp = this.kp, near = (x, z) => Math.hypot(x - kp.x, z - kp.z) < 45 && !sightBlocked(this.world.collision, x, z, kp.x, kp.z, NIGHT.SIGHT_MIN_H);
+    const me = this.player.position;
+    if (!this.interiors?.inside && near(me.x, me.z)) return true;
+    if (this.online?.active) for (const r of this.online.remotes.values()) if (!r.away && !r.space && near(r.object.position.x, r.object.position.z)) return true;
+    return false;
   }
 
   /**
@@ -1098,7 +1326,25 @@ export class DayNight {
     if (kp.state === 'leave') {
       // back to the van in the morning (if he can't get there, he's there anyway after a while)
       kp.torch = kp.facing + sweep * 0.2;
-      if (this.walkPath(dt, NIGHT.BRISK) || kp.t - (kp.leftAt || 0) > 120) { this.at(kp.x, kp.z).keys(0.8); this.driveAway(); return; }
+      const g = this.gates[this.startGate];
+      if (kp.t - (kp.leftAt || 0) > 120) { // (if he can't get there, he's there anyway after a while)
+        if (g && kp.relock && !g.locked) this.lockGate(g, true);
+        this.at(kp.x, kp.z).keys(0.8); this.driveAway(); return;
+      }
+      if (this.walkPath(dt, NIGHT.BRISK)) {
+        if (kp.leg === 'gate' && g) {
+          // at his gate: unlocks it and steps through
+          kp.relock = g.locked;
+          if (g.locked) { this.lockGate(g, false); this.at(g.x, g.z).keys(0.9); }
+          kp.leg = 'out';
+          kp.path = [[kp.x, kp.z], [g.x, g.z], g.outside];
+          kp.idx = 1;
+        } else if (kp.leg === 'out' && g) {
+          if (kp.relock || this.phase === 'night') { this.lockGate(g, true); this.at(g.x, g.z).padlock(); }
+          kp.relock = false;
+          this.toVan();
+        } else { this.at(kp.x, kp.z).keys(0.8); this.driveAway(); return; }
+      }
       this.placeKeeper(dt);
       return;
     }
@@ -1123,7 +1369,9 @@ export class DayNight {
     if (kp.state === 'walk' || kp.state === 'patrol') {
       kp.torch = kp.facing + sweep * (kp.state === 'walk' ? 0.25 : 0.5);
       if (this.walkPath(dt, kp.state === 'walk' ? NIGHT.BRISK : NIGHT.WALK)) {
-        if (kp.state === 'walk') { kp.state = 'lock'; kp.wait = LOCK_TIME; this.at(kp.x, kp.z).keys(0.9); }
+        kp.replans = 0;
+        if (kp.entering) { kp.entering = false; this.patrol(); } // (in: on to the first gate to lock)
+        else if (kp.state === 'walk') { kp.state = 'lock'; kp.wait = LOCK_TIME; this.at(kp.x, kp.z).keys(0.9); }
         else if (kp.toPray && Math.hypot(kp.x - this.prayerSpot.x, kp.z - this.prayerSpot.z) < 2) {
           // his mat out on the pitch, facing Mecca
           kp.state = 'pray';
@@ -1141,8 +1389,8 @@ export class DayNight {
         this.lockGate(g, true);
         this.at(g.x, g.z).padlock();
         this.say('locked');
-        kp.gate++;
-        if (kp.gate < this.gates.length) this.walkTo(...this.gates[kp.gate].inside, 'walk');
+        const next = this.nextGate();
+        if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); }
         else {
           // all locked: whoever's still in the park is in for the night
           this.inAtLock = this.inPark(p.x, p.z);
@@ -1168,28 +1416,55 @@ export class DayNight {
       if (kp.wait <= 0) this.patrol();
     } else if (kp.state === 'investigate') {
       kp.torch = kp.facing + sweep * 0.3;
-      if (this.moveToward(dt, kp.lx, kp.lz, NIGHT.WALK * 1.4) < 0.8) { kp.state = 'look'; kp.wait = LOOK_TIME * 1.5; }
+      if (this.moveToward(dt, kp.lx, kp.lz, NIGHT.WALK * 1.4) < 0.8 || kp.stuck > 1.6) { kp.state = 'look'; kp.wait = LOOK_TIME * 1.5; kp.stuck = 0; }
     } else if (kp.state === 'chase') {
+      // he runs at you while he can see you in his torch (or you're right by him); out of it, his
+      // meter drains and he runs to where he last saw you, looking round; empty, he's lost you
       const t = this.targets().find((q) => q.id === kp.target);
-      const dt2 = t ? Math.hypot(t.x - kp.x, t.z - kp.z) : Infinity;
-      const canSee = !!t && !t.hidden && dt2 < NIGHT.TORCH_RANGE + 6 && !sightBlocked(this.world.collision, kp.x, kp.z, t.x, t.z, NIGHT.SIGHT_MIN_H, this.bushes.hideable);
-      if (canSee) { kp.lx = t.x; kp.lz = t.z; kp.lost = 0; } else kp.lost += dt;
-      this.moveToward(dt, kp.lx, kp.lz, NIGHT.RUN);
-      kp.torch = kp.facing;
-      if (canSee && dt2 < NIGHT.CATCH) {
+      const seen = t ? this.seen?.get(t.id) || 0 : 0;
+      const d = t ? Math.hypot(t.x - kp.x, t.z - kp.z) : Infinity;
+      if (seen > 0) { kp.lx = t.x; kp.lz = t.z; }
+      if (kp.detour) {
+        // round a fence or a wall by the paths (straight at you again once there's a clear run)
+        if (this.walkPath(dt, NIGHT.RUN) || (seen > 0 && !this.world.collision.crossesWall(kp.x, kp.z, t.x, t.z))) kp.detour = false;
+      } else {
+        this.moveToward(dt, kp.lx, kp.lz, NIGHT.RUN);
+        if (kp.stuck > 1.2) this.detour(kp.lx, kp.lz);
+      }
+      kp.torch = seen > 0 ? kp.facing : kp.facing + sweep * 0.6;
+      if (!t) this.sus.set(kp.target, 0); // (they've gone: left the lobby)
+      if (seen > 0 && d < NIGHT.CATCH) {
+        kp.detour = false;
         if (t.id === 'me') return this.caught();
         this.caughtOther(t);
         this.placeKeeper(dt);
         return; // (not straight back to watching: they're still in front of him till their game walks them out)
-      } else if (kp.lost > NIGHT.LOSE_AFTER) {
+      } else if ((this.sus.get(kp.target) || 0) <= 0) {
+        // lost: he looks round where he is, then gets on with his rounds from here
+        kp.detour = false;
+        kp.path = null;
         kp.state = 'look';
         kp.wait = LOOK_TIME;
-        this.sus.set(kp.target, 0.5);
         this.say('lost');
       }
     }
     this.watch(dt);
     this.placeKeeper(dt);
+  }
+
+  /** In a chase, stuck against something: round it by the footpaths to (x, z). */
+  detour(x, z) {
+    const kp = this.kp;
+    kp.stuck = 0;
+    let path = this.nav.path(kp.x, kp.z, x, z);
+    if (!path) {
+      const pts = this.route(this.reachableNode(kp.x, kp.z), this.reachableNode(x, z));
+      if (!pts) return;
+      path = [[kp.x, kp.z], ...pts, [x, z]];
+    }
+    kp.path = path;
+    kp.idx = 1;
+    kp.detour = true;
   }
 
   /** What he sees and hears of everyone this frame, and what he does about it. */
@@ -1198,9 +1473,13 @@ export class DayNight {
     kp.cool = Math.max(0, (kp.cool || 0) - dt);
     const blocked = (ax, az, bx, bz) => sightBlocked(this.world.collision, ax, az, bx, bz, NIGHT.SIGHT_MIN_H, this.bushes.hideable);
     let sure = null, sureOf = 0, look = null, lookSeen = 0, heard = null;
+    this.seen ||= new Map();
+    this.seen.clear();
     for (const t of this.targets()) {
+      // (in a chase too: out of his torch, the one he's after drains like anyone, and he loses them)
       const seen = t.hidden ? 0 : sightOf({ x: kp.x, z: kp.z, torch: kp.torch }, t, blocked);
-      const s = kp.state === 'chase' && kp.target === t.id ? 1 : stepSuspicion(this.sus.get(t.id) || 0, seen, dt);
+      this.seen.set(t.id, seen);
+      const s = stepSuspicion(this.sus.get(t.id) || 0, seen, dt);
       this.sus.set(t.id, s);
       if (s >= 1 && s >= sureOf) { sure = t; sureOf = s; }
       if (seen > lookSeen) { look = t; lookSeen = seen; }
@@ -1211,7 +1490,10 @@ export class DayNight {
     if (sure) {
       kp.state = 'chase';
       kp.target = sure.id;
-      kp.lx = sure.x; kp.lz = sure.z; kp.lost = 0;
+      kp.lx = sure.x; kp.lz = sure.z;
+      kp.path = null; // (his rounds wait: after the chase he carries on from wherever it ends)
+      kp.detour = false;
+      kp.stuck = 0;
       this.say('chase');
       if (sure.id === 'me') sfx.whistle();
       return;
@@ -1258,6 +1540,7 @@ export class DayNight {
     if (u.length) msg.u = u;
     if (this.lineSeq) msg.l = [this.lineSeq, this.lastLine];
     if (kp.state === 'pray') msg.w = r(kp.pt);
+    if (kp.lift > 0.01) msg.y = r(kp.lift); // (climbing a fence)
     this.online.send(msg);
   }
 
@@ -1307,6 +1590,7 @@ export class DayNight {
     kp.speed = Math.hypot(kp.x - ox, kp.z - oz) / Math.max(dt, 1e-4);
     kp.facing += angleDiff(m.f, kp.facing) * k;
     kp.torch += angleDiff(m.h, kp.torch) * k;
+    kp.lift = (kp.lift || 0) + ((m.y || 0) - (kp.lift || 0)) * k;
     kp.t = (kp.t || 0) + dt;
     this.suspicion = m.u?.find((e) => e[0] === me)?.[1] || 0;
     if (kp.state === 'chase' && kp.target === 'me' && (was !== 'chase' || wasTarget !== 'me')) sfx.whistle();
@@ -1352,6 +1636,7 @@ export class DayNight {
     if (this.keeperDown) { if (kp.state !== 'off') this.removeKeeper(); return; }
     const st = m && performance.now() - m.at < 4000 ? KEEPER_STATES[m.s] : 'off';
     this.setKeeper(keeperFor(this.week));
+    this.planNight();
     if (st === 'off' || st === 'away') { // (gone, or going: nothing to carry on with)
       if (kp.state !== 'off') this.removeKeeper();
       if (this.phase === 'night' && st === 'off' && onShift(this.minutes)) this.arrive();
@@ -1365,7 +1650,7 @@ export class DayNight {
     this.keeperCollider.disabled = false;
     if (st === 'pray') { kp.state = 'pray'; kp.pt = m.w || 0; kp.toPray = true; return; }
     if (st === 'leave' || this.phase === 'day') { kp.state = 'patrol'; this.leave(); return; }
-    const next = this.gates.findIndex((g) => !g.locked);
+    const next = this.nextGate();
     if (next >= 0) { kp.gate = next; this.walkTo(...this.gates[next].inside, 'walk'); } else { kp.state = 'look'; kp.wait = LOOK_TIME; }
   }
 
@@ -1401,13 +1686,30 @@ export class DayNight {
     this.beam.visible = true;
     this.at(x, z).door();
     this.say('arrive');
-    if (this.gates.length) this.walkTo(...this.gates[0].inside, 'walk'); else this.patrol();
+    // to tonight's start gate (left open till last), in through it, then off to the nearest of the others
+    const g = this.gates[this.startGate];
+    if (g) {
+      kp.gate = this.startGate;
+      this.walkTo(...g.outside, 'walk');
+      kp.path.push([g.x, g.z], g.inside);
+      kp.entering = true;
+    } else this.patrol();
     this.placeKeeper(0);
   }
 
   placeKeeper(dt) {
     const kp = this.kp, o = this.keeper.object;
-    o.position.set(kp.x, this.world.heightAt(kp.x, kp.z), kp.z);
+    // up and over a fence he's climbing: highest right on it (online, the host's game says how high: kp y)
+    let lift = this.authority ? 0 : kp.lift || 0;
+    if (this.authority && kp.climb?.length && ON_FOOT.has(kp.state)) {
+      for (const q of kp.climb) {
+        const dx = q.bx - q.ax, dz = q.bz - q.az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((kp.x - q.ax) * dx + (kp.z - q.az) * dz) / l2));
+        lift = Math.max(lift, (q.h || 1.5) * 0.7 * Math.max(0, 1 - Math.hypot(kp.x - q.ax - dx * t, kp.z - q.az - dz * t) / 1.2));
+      }
+    }
+    if (this.authority) kp.lift = lift;
+    o.position.set(kp.x, this.world.heightAt(kp.x, kp.z) + lift, kp.z);
     this.keeperCollider.x = kp.x;
     this.keeperCollider.z = kp.z;
     this.keeper.update(dt, { speed: kp.speed, camera: this.camera, facing: kp.facing });

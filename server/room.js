@@ -430,6 +430,8 @@ export class Room {
     if (Array.isArray(msg.l) && Number.isInteger(msg.l[0]) && msg.l[0] >= 0 && msg.l[0] < 1e7 && Number.isInteger(msg.l[1]) && msg.l[1] >= 0 && msg.l[1] < KEEPER_LINES_MAX) k.l = [msg.l[0], msg.l[1]];
     const w = num(msg.w, 900);
     if (w !== null && w >= 0) k.w = w;
+    const y = num(msg.y, 3); // (how high he is, climbing a fence)
+    if (y !== null && y > 0) k.y = Math.min(2.5, y);
     p.keeperAt = t;
     this.keeper = k;
     this.keeperAt = t;

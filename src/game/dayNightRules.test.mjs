@@ -5,10 +5,11 @@ import {
   facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
   WEEK, dayOf, eveningOf, formatWeek, weekStart, keeperFor, SHIFT, parkShut, onShift, qiblaBearing, prayerTimeline, prayerAt, PRAYER_TIME, PRAYER_POSES,
   bushAt, hiddenInBush, offsetPath, pathLengths, pointAlong, vanSpeed, SHOWDOWN, swingLands, hitOnHim,
+  KEEPER_STARTS, nightNumber, gateRound,
 } from './dayNightRules.js';
 import { CollisionWorld } from '../world/collision.js';
 import { Network } from './life/network.js';
-import { nightOf, parkShutAt, PARK_HOURS, FIGHT_MIN_MS } from '../../shared/protocol.js';
+import { nightOf, parkShutAt, PARK_HOURS, FIGHT_MIN_MS, parkClock, CLOCK_SPEED } from '../../shared/protocol.js';
 import { STRIKES } from './strike.js';
 
 test('an hour goes by every 10 real minutes, from 5 pm, round the clock', () => {
@@ -195,4 +196,30 @@ test('a night on the park clock runs 8 am to 8 am; the gates are locked 8 pm to 
   assert.ok(parkShutAt(PARK_HOURS.SHUT) && parkShutAt(TUE + 3 * 60) && !parkShutAt(PARK_HOURS.OPEN) && !parkShutAt(19 * 60 + 59));
   assert.equal(SHIFT.LOCK, PARK_HOURS.SHUT);
   assert.equal(SHIFT.OPEN, PARK_HOURS.OPEN);
+});
+
+test('he starts from the Bancroft Road and Barnes Road gates a night each in turn (issue 70)', () => {
+  assert.deepEqual(KEEPER_STARTS, ['Bancroft Road', 'Barnes Road']);
+  // on the shared clock, 8 pm on seven nights running, across the turn of a week: one more each night
+  const day = (1440 * 60000) / CLOCK_SPEED; // real ms in a park day
+  let ms = Date.UTC(2026, 11, 16, 12);
+  while (parkClock(ms) % 1440 < 20 * 60 || parkClock(ms) % 1440 > 20 * 60 + 5) ms += 60000 / CLOCK_SPEED;
+  const nights = [];
+  for (let i = 0; i < 9; i++) nights.push(nightNumber(parkClock(ms + i * day), ms + i * day));
+  for (let i = 1; i < nights.length; i++) assert.equal(nights[i] - nights[i - 1], 1, JSON.stringify(nights));
+  // the same night after midnight, and with the clock a few hours on (Z on your own)
+  assert.equal(nightNumber(parkClock(ms + day / 6), ms + day / 6), nights[0]);
+  assert.equal(nightNumber((parkClock(ms) + 120) % WEEK, ms), nights[0]);
+});
+
+test('his round: on to the nearest gate each time, his start gate locked last', () => {
+  const g = [{ x: 0, z: 0 }, { x: 100, z: 0 }, { x: 10, z: 0 }, { x: 50, z: 0 }, { x: 110, z: 5 }];
+  assert.deepEqual(gateRound(g, 0), [2, 3, 1, 4, 0]);
+  assert.deepEqual(gateRound(g, 4), [1, 3, 2, 0, 4]);
+  for (let s = 0; s < g.length; s++) {
+    const r = gateRound(g, s);
+    assert.equal(r.at(-1), s, 'his own gate last');
+    assert.deepEqual([...r].sort(), [0, 1, 2, 3, 4], 'every gate once');
+  }
+  assert.deepEqual(gateRound([], 0), []);
 });
