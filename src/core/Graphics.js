@@ -12,6 +12,7 @@ import { FrameGovernor } from './frameGovernor.js';
 import { SharpenEffect, sharpenFor } from './Sharpen.js';
 import { configureAlphaCoverage } from './alphaCoverage.js';
 import { RefreshTracker, startRefreshProbe } from './refreshRate.js';
+import { updateVisibleMatrices } from './visibleMatrices.js';
 
 /**
  * Renderer + post-processing (ambient occlusion, bloom, colour grade, PBR Neutral tone mapping)
@@ -53,33 +54,6 @@ const STORAGE_KEY = 'explorer.quality';
 const FPS_KEY = 'explorer.fps';
 /** Frame rate dynamic resolution aims for by default: the display's refresh, up to this. */
 const AUTO_FPS_CAP = 120;
-
-/**
- * The scene's world matrices, as three.js' scene.updateMatrixWorld() would compute them, but
- * without walking into hidden subtrees (the off-duty PCSOs and keeper, the shop and pub
- * interiors, Day/Night's night-only props: ~400 objects that recomputed their matrices every
- * frame) or subtrees marked `matrixWorldAutoUpdate = false` (the static world, ~1,000).
- * A hidden object skipped under a parent that moved is flagged, so it catches up the frame it's
- * shown. Code that reads a hidden object's matrixWorld must call updateWorldMatrix() first
- * (getWorldPosition and friends already do).
- */
-function updateVisibleMatrices(o, parentMoved = false) {
-  if (o.matrixAutoUpdate) o.updateMatrix();
-  let moved = parentMoved;
-  if (o.matrixWorldNeedsUpdate || parentMoved) {
-    if (o.parent === null) o.matrixWorld.copy(o.matrix);
-    else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
-    o.matrixWorldNeedsUpdate = false;
-    moved = true;
-  }
-  const c = o.children;
-  for (let i = 0; i < c.length; i++) {
-    const ch = c[i];
-    if (ch.matrixWorldAutoUpdate !== true) continue;
-    if (ch.visible) updateVisibleMatrices(ch, moved);
-    else if (moved) ch.matrixWorldNeedsUpdate = true;
-  }
-}
 
 export class Graphics {
   constructor(container) {
