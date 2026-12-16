@@ -1,19 +1,73 @@
 import * as THREE from 'three';
 
-/** Accumulates triangles into flat arrays, then emits one BufferGeometry (fast merging). */
-export class MeshBuilder {
-  constructor() {
-    this.pos = [];
-    this.nor = [];
-    this.uv = [];
-    this.col = [];
+/**
+ * A growing list of floats in a Float32Array (doubling as it fills). The world's merged meshes
+ * run to millions of vertices: writing straight into typed arrays is about twice as fast as
+ * pushing onto plain arrays and converting them at the end, and makes far less garbage.
+ */
+export class FloatList {
+  constructor(capacity = 3072) {
+    this.a = new Float32Array(capacity);
+    this.length = 0;
   }
 
+  grow(need) {
+    let n = Math.max(64, this.a.length * 2);
+    while (n < need) n *= 2;
+    const b = new Float32Array(n);
+    b.set(this.a.subarray(0, this.length));
+    this.a = b;
+  }
+
+  push2(x, y) {
+    const i = this.length;
+    if (i + 2 > this.a.length) this.grow(i + 2);
+    const a = this.a;
+    a[i] = x; a[i + 1] = y;
+    this.length = i + 2;
+  }
+
+  push3(x, y, z) {
+    const i = this.length;
+    if (i + 3 > this.a.length) this.grow(i + 3);
+    const a = this.a;
+    a[i] = x; a[i + 1] = y; a[i + 2] = z;
+    this.length = i + 3;
+  }
+
+  /** The filled part, as a view: reading or writing it changes the list (no copy). */
+  view() {
+    return this.a.subarray(0, this.length);
+  }
+
+  /** An exact-size copy, for a BufferAttribute. */
+  array() {
+    return this.a.slice(0, this.length);
+  }
+}
+
+/**
+ * Accumulates triangles into flat arrays, then emits one BufferGeometry (fast merging).
+ * pos / nor / uv / col are views of what's been added so far (index and change them in place).
+ */
+export class MeshBuilder {
+  constructor() {
+    this.P = new FloatList();
+    this.N = new FloatList();
+    this.T = new FloatList(2048);
+    this.C = new FloatList(0);
+  }
+
+  get pos() { return this.P.view(); }
+  get nor() { return this.N.view(); }
+  get uv() { return this.T.view(); }
+  get col() { return this.C.view(); }
+
   vertex(x, y, z, nx, ny, nz, u = 0, v = 0, color = null) {
-    this.pos.push(x, y, z);
-    this.nor.push(nx, ny, nz);
-    this.uv.push(u, v);
-    if (color) this.col.push(color.r, color.g, color.b);
+    this.P.push3(x, y, z);
+    this.N.push3(nx, ny, nz);
+    this.T.push2(u, v);
+    if (color) this.C.push3(color.r, color.g, color.b);
   }
 
   /** Triangle with automatic flat normal. Vertices are [x,y,z,u,v]. */
@@ -49,15 +103,15 @@ export class MeshBuilder {
   }
 
   get empty() {
-    return this.pos.length === 0;
+    return this.P.length === 0;
   }
 
   build() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(this.P.array(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.N.array(), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(this.T.array(), 2));
+    if (this.C.length) g.setAttribute('color', new THREE.BufferAttribute(this.C.array(), 3));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

@@ -1,0 +1,5 @@
+# Cloudflare static-asset headers (wrangler.jsonc serves dist/). Vite puts a content hash in every
+# file name under /assets/, so a browser can keep those for good instead of asking again on each
+# visit. Everything else keeps the default (revalidated each visit), since its name doesn't change.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

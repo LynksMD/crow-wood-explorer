@@ -174,6 +174,8 @@ export class Menu {
     const render = async () => { img.src = await this.preview.thumbnail(def.id); };
     if (def.portrait) {
       img.onerror = () => { img.onerror = null; render(); };
+      img.decoding = 'async';
+      img.fetchPriority = 'low'; // (after the park's own downloads: the loading screen waits on those)
       img.src = def.portrait;
     } else await render();
   }

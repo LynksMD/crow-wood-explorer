@@ -59,6 +59,8 @@ function hashId(id) {
   return h >>> 0;
 }
 
+const QUAD = [0, 1, 2, 0, 2, 3], TRI = [0, 1, 2];
+
 /** Wall geometry with the per-wall facade attributes. */
 class WallBuilder {
   constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.a = []; this.b = []; }
@@ -69,15 +71,16 @@ class WallBuilder {
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
-    const idx = p3 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2];
+    const idx = p3 ? QUAD : TRI;
     const P = [p0, p1, p2, p3];
     for (const i of idx) {
-      this.pos.push(...P[i]);
+      const p = P[i], t = uvs[i]; // (no spreads: this runs for every wall vertex in the map)
+      this.pos.push(p[0], p[1], p[2]);
       this.nor.push(nx, ny, nz);
-      this.uv.push(...uvs[i]);
+      this.uv.push(t[0], t[1]);
       this.col.push(color.r, color.g, color.b);
-      this.a.push(...A);
-      this.b.push(...B);
+      this.a.push(A[0], A[1], A[2], A[3]);
+      this.b.push(B[0], B[1], B[2], B[3]);
     }
   }
   build() {

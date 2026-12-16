@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadGlb } from '../core/loadGlb.js';
 
 /**
  * Hand-made models for the park's landmark props (made in Blender: tools/blender/build_models.py,
@@ -119,10 +119,9 @@ export const models = {
   async loadAll(base) {
     // ?nomodels: use the built-in versions (for comparing looks and performance)
     if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('nomodels')) return this;
-    const loader = new GLTFLoader();
     await Promise.all(MODEL_NAMES.map(async (name) => {
       try {
-        const gltf = await loader.loadAsync(`${base}models/${name}.glb`);
+        const gltf = await loadGlb(`${base}models/${name}.glb`, { priority: 'high' }); // (gzipped in a build: core/loadGlb.js)
         this.byName.set(name, new Model(name, gltf.scene));
       } catch (err) {
         this.failed.push(name);
