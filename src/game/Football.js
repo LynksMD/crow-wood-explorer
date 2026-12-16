@@ -574,7 +574,9 @@ export class Football {
     const [u, v] = this.frame.toUV(x, z);
     const first = m.phase === 'flight' && !m.bounced;
     if (this.link && !this.ownBall) {
-      // someone else's ball: their game reports it; here, just bounce it the same way meanwhile
+      // someone else's ball: their game reports it, and ours says where we saw it land (the server
+      // checks the two agree before a landing wins them the point); here, just bounce it the same way meanwhile
+      if (this.link.seat >= 0) this.link.send({ a: 'seen', in: this.inCourt(u, v) ? 1 : 0, h: this.toSeat(this.halfOwner(u)) });
       return first && this.inCourt(u, v) && this.halfOwner(u) === m.turn ? { ...BOUNCE } : null;
     }
     const where = { inCourt: this.inCourt(u, v), half: this.halfOwner(u) };
@@ -596,7 +598,12 @@ export class Football {
   wall() {
     if (!this.m) return;
     if (this.link) {
-      if (!this.ownBall || !(this.m.phase === 'flight' && !this.m.bounced)) return;
+      if (!this.ownBall) {
+        // (their ball hit the fence as we saw it: the server checks with the report from their game)
+        if (this.link.seat >= 0 && this.m.phase === 'flight' && !this.m.bounced) this.link.send({ a: 'seen', fence: 1 });
+        return;
+      }
+      if (!(this.m.phase === 'flight' && !this.m.bounced)) return;
       Rules.hitFence(this.m);
       this.link.send({ a: 'fence' });
       this.localAt = performance.now();

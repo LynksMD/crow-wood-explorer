@@ -4,6 +4,7 @@ import { Ball } from '../Ball.js';
 import { PERSON_SHOVES } from '../../world/collision.js';
 import { addCap } from './Pcso.js';
 import { sfx } from '../sfx.js';
+import { getSaveStore } from '../../account/SaveStore.js';
 
 /**
  * Story Mode: missions on top of the same park (Free Roam and Online never start it).
@@ -20,10 +21,9 @@ import { sfx } from '../sfx.js';
  * sharper witness than the people walking through (Pcso.js / heat.js). Caught by the PCSOs, the
  * ball goes back on the roof and you start again from the climb.
  *
- * Progress is kept in localStorage (explorer.story): which missions are done, best time, and
- * whether you've done one without being seen.
+ * Progress is kept in the save (src/account/SaveStore.js, section `story`): which missions are
+ * done, best time, and whether you've done one without being seen.
  */
-const KEY = 'explorer.story';
 const MISSION = { id: 'roof-ball', title: 'Ball on the Roof' };
 const BALL_AT = [10.6, 1.9]; // on the café roof, by its front edge (pavilion frame)
 const TALK = 2.8; // m
@@ -56,7 +56,6 @@ export class Story {
     Object.assign(this, { world, scene, player, hud, camera, minimap, lano, pavilion, pcsos, follow });
     this.ok = pavilion.ok && !!lano;
     this.active = false;
-    this.progress = load();
     this.step = null; // 'talk' | 'climb' | 'grab' | 'return' | 'done'
     this.line = 0; // the next line of Lano's intro
     this.carrying = false;
@@ -68,6 +67,11 @@ export class Story {
     minimap?.addLayer((ctx, view) => this.drawMap(ctx, view));
     pcsos.extra.push(() => (this.active && this.keeper?.object.visible ? [this.keeperWitness] : []));
     pcsos.onCaught = () => { if (this.active) this.fail(); };
+  }
+
+  /** { v: 1, missions }: read from the save each time (log-in and log-out swap it). */
+  get progress() {
+    return getSaveStore().get('story');
   }
 
   async load() {
@@ -223,7 +227,7 @@ export class Story {
     if (!rec.best || secs < rec.best) rec.best = secs;
     if (clean) rec.clean = true;
     this.progress.missions[MISSION.id] = rec;
-    save(this.progress);
+    save();
     this.step = 'done';
     this.hud.say('Lano', THANKS[Math.floor(Math.random() * THANKS.length)], 6000);
     this.hud.banner('Mission complete!', `${MISSION.title} · ${fmt(secs)}${clean ? ' · nobody saw you' : ''}${rec.best === secs && rec.done > 1 ? ' · best time' : ''}`, 'you', 5000);
@@ -357,16 +361,8 @@ export class Story {
 const NONE = { prompt: '', used: false };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.v === 1 && s.missions) return s;
-  } catch { /* private mode, or nothing saved */ }
-  return { v: 1, missions: {} };
-}
-
-function save(s) {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ }
+function save() {
+  getSaveStore().touch('story');
 }
 
 function makePanel() {

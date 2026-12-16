@@ -165,6 +165,7 @@ test('progress and equipped items are saved and come back next time', async () =
   const h = harness();
   const a = await h.join('Ann');
   const token = a.last('welcome').token;
+  h.clock.advance(3 * 60000); // (three Once Bounce wins take a few minutes: fairplay.js RATE_PER_MIN)
   await h.room.message(a, JSON.stringify({ t: 'save', progress: { onceBounceWins: 3, 'bad key!': 1 }, equipped: ['medal', 'BAD ID'] }));
   h.room.disconnect(a, true);
   const saved = h.store.get(token);
@@ -318,12 +319,17 @@ test('play equipment: what you are on rides with your position, shared state is 
 test('records and cosmetics reach the others (friends leaderboard), only when they change', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');
+  // (online, the server has to see records earned: on a swing just now, and time enough for 3 crows and 3 stars)
+  clock.advance(2 * 60000);
+  const onSwing = () => room.message(a, JSON.stringify({ t: 'st', p: [0, 0, 0], f: 0, s: 0, r: 'swing:0/0' }));
+  await onSwing();
   await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 4.2, crowBits: 0b111, stars: 3, day: '2026-12-14|1,0,0' }, equipped: ['cap'] }));
   clock.advance(100);
   const b = await join('Ben');
   const ann = b.last('welcome').players.find((p) => p.name === 'Ann');
   assert.deepEqual(ann.rec, { swingJump: 4.2, crows: 3, stars: 3 });
   assert.deepEqual(ann.eq, ['cap']);
+  await onSwing();
   await room.message(a, JSON.stringify({ t: 'save', progress: { swingJump: 5, crowBits: 0b111, stars: 3 }, equipped: ['cap'] }));
   assert.deepEqual(b.last('rec'), { t: 'rec', id: ann.id, rec: { swingJump: 5, crows: 3, stars: 3 }, eq: ['cap'] });
   const n = b.inbox.length;
@@ -492,7 +498,8 @@ test('a showdown with the keeper: only just after he caught you; won, he is out 
   await room.message(b, JSON.stringify({ t: 'st', p: [11, 0, 20] }));
   await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
   await room.message(b, JSON.stringify({ t: 'sd', a: 'start' }));
-  clock.advance(20000);
+  clock.advance(3000);
+  for (let i = 0; i < 15; i++) { clock.advance(600); await room.message(b, JSON.stringify({ t: 'sd', a: 'hit', k: 'kick' })); }
   await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
   assert.deepEqual(a.last('sd'), { t: 'sd', a: 'end', id: bid, won: true });
   // late joiners hear the park's open, till 8 in the morning
@@ -515,17 +522,19 @@ test('skipping time online: anyone can skip the night or the day, the whole lobb
   // wind the real clock on till it's 23:00 on the park clock
   clock.advance((((23 * 60 - day()) + 1440) % 1440) * 10000);
   assert.ok(Math.abs(day() - 23 * 60) < 0.05, `at ${day()}`);
-  await room.message(b, JSON.stringify({ t: 'wait', m: 7 * 60 })); // Ben (not the host) waits till 6 am
+  await room.message(b, JSON.stringify({ t: 'wait', m: 7 * 60 })); // 6 am is still dark: refused
+  assert.equal(a.last('clock'), undefined);
+  await room.message(b, JSON.stringify({ t: 'wait', m: 9 * 60 })); // Ben (not the host) waits till 8 am
   const got = a.last('clock');
   assert.ok(got, 'everyone is told');
   assert.equal(got.id, b.last('welcome').id);
-  assert.ok(Math.abs(got.clock % 1440 - 6 * 60) < 0.05, `now ${got.clock % 1440}`);
+  assert.ok(Math.abs(got.clock % 1440 - 8 * 60) < 0.05, `now ${got.clock % 1440}`);
   assert.ok(b.last('clock'), 'the one who waited too');
   // a second press straight after doesn't skip again (nor one 2.5 s later)
   await room.message(a, JSON.stringify({ t: 'wait', m: 60 }));
   clock.advance(2500);
   await room.message(a, JSON.stringify({ t: 'wait', m: 60 }));
-  assert.ok(Math.abs(day() - 6 * 60) < 0.3, `at ${day()}`); // (2.5 real s: a quarter of a park minute)
+  assert.ok(Math.abs(day() - 8 * 60) < 0.3, `at ${day()}`); // (2.5 real s: a quarter of a park minute)
   // 3 s on: the day can be skipped too, to just before 8 pm (by the host this time)
   clock.advance(500);
   const toDusk = 19 * 60 + 55 - day();
@@ -535,7 +544,7 @@ test('skipping time online: anyone can skip the night or the day, the whole lobb
   // a wait that lands in neither the morning nor the early evening, backwards, or too long is ignored
   clock.advance(3000);
   const before = room.parkClock();
-  for (const m of [6 * 60, -60, 20 * 60, 'x', 1]) await room.message(a, JSON.stringify({ t: 'wait', m })); // (1: 19:56 → 19:57 is fine...)
+  for (const m of [6 * 60, -60, 20 * 60, 'x', 8 * 60 + 5, 1]) await room.message(a, JSON.stringify({ t: 'wait', m })); // (1: 19:56 → 19:57 is fine...; 8 h 5: 4 am, dark)
   assert.ok(Math.abs(room.parkClock() - before - 1) < 0.02, 'only the one-minute wait, which still lands before 8 pm');
   clock.advance(3000);
   const later = room.parkClock();
@@ -544,4 +553,141 @@ test('skipping time online: anyone can skip the night or the day, the whole lobb
   // someone joining afterwards gets the lobby's clock, skips included
   const c = await join('Cat');
   assert.ok(Math.abs(c.last('welcome').clock - room.parkClock()) < 0.02);
+});
+
+/* --------------------------------------------------- abuse: a cheater's toolkit, each one refused */
+
+test('abuse: a lobby turns away a flood of sockets that never say hello', () => {
+  const { room, conn } = harness();
+  const socks = Array.from({ length: 20 }, () => conn());
+  assert.equal(room.conns.size, 12);
+  assert.equal(socks.filter((c) => c.closed === 4009).length, 8);
+});
+
+test('abuse: going quiet then "walking" across the map in one message is still a teleport', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const say = (m) => room.message(a, JSON.stringify(m));
+  await say({ t: 'st', p: [0, 0, 0] });
+  clock.advance(60000); // a minute of silence
+  await say({ t: 'st', p: [500, 0, 0], m: 'car', v: 1 });
+  assert.deepEqual(a.last('fix').p, [0, 0, 0]);
+  // a car really can cover a few seconds' worth after a hiccup
+  await say({ t: 'st', p: [100, 0, 0], m: 'car', v: 1 });
+  assert.deepEqual(room.players.get(a.last('welcome').id).p, [100, 0, 0]);
+});
+
+test('abuse: the host can\'t drop the keeper on someone and catch them, or do it in the day', async () => {
+  const { room, clock, join } = harness();
+  room.clockShift = 21 * 60 - parkClock(clock.now()); // (9 pm)
+  const a = await join('Ann'); // host
+  const b = await join('Ben');
+  const bid = b.last('welcome').id;
+  const kp = (p, extra = {}) => room.message(a, JSON.stringify({ t: 'kp', p, f: 0, h: 0, s: 7, g: 0, c: bid, ...extra }));
+  await room.message(b, JSON.stringify({ t: 'st', p: [200, 0, 200] }));
+  await kp([0, 0]);
+  clock.advance(3000);
+  await kp([0, 0]); // (he's been about a while)
+  clock.advance(100);
+  await kp([200, 200]); // 280 m in a tenth of a second
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  assert.equal(b.last('kc'), undefined, 'jumped onto them');
+  // patrolling, not chasing them: no catch either
+  clock.advance(3000);
+  await kp([200, 200], { s: 5, c: undefined });
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  assert.equal(b.last('kc'), undefined, 'not chasing them');
+  // a real chase (he ran there) counts
+  clock.advance(100);
+  await kp([200.5, 200]);
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  assert.ok(b.last('kc'));
+  // in the daytime he isn't there at all
+  b.inbox.length = 0;
+  room.clockShift += 13 * 60; // (10 am)
+  clock.advance(5000);
+  await kp([200.5, 200]);
+  clock.advance(100);
+  await kp([200.5, 200]);
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  assert.equal(b.last('kc'), undefined, 'daytime');
+  // nor can a showdown be started (or won) in the day, host or not
+  await room.message(a, JSON.stringify({ t: 'sd', a: 'start' }));
+  assert.equal(b.last('sd'), undefined);
+});
+
+test('abuse: the host can\'t start a showdown with a keeper who isn\'t after them', async () => {
+  const { room, clock, join } = harness();
+  room.clockShift = 21 * 60 - parkClock(clock.now());
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await room.message(a, JSON.stringify({ t: 'kp', p: [0, 0], f: 0, h: 0, s: 5, g: 0 })); // patrolling
+  await room.message(a, JSON.stringify({ t: 'sd', a: 'start' }));
+  assert.equal(b.last('sd'), undefined);
+  clock.advance(100);
+  await room.message(a, JSON.stringify({ t: 'kp', p: [0, 0], f: 0, h: 0, s: 11, g: 0 })); // fighting
+  await room.message(a, JSON.stringify({ t: 'sd', a: 'start' }));
+  assert.equal(b.last('sd').a, 'start');
+});
+
+test('abuse: asking for the ball back over and over only reaches the host once every few seconds', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  for (let i = 0; i < 4; i++) await room.message(b, JSON.stringify({ t: 'kick', reset: 1 }));
+  assert.equal(a.inbox.filter((m) => m.t === 'kick').length, 1);
+  clock.advance(3000);
+  await room.message(b, JSON.stringify({ t: 'kick', reset: 1 }));
+  assert.equal(a.inbox.filter((m) => m.t === 'kick').length, 2);
+});
+
+test('abuse: invisible, backwards and zalgo text is cleaned out of names and chat', async () => {
+  const { room, join } = harness();
+  const a = await join('Pa\u200bdd\u202ey\u0301\u0301\u0301\u0301\u0301\u0301');
+  const b = await join('Ben');
+  assert.equal(b.last('welcome').players[0].name, 'Pad' + 'dy\u0301'.normalize('NFC') + '\u0301\u0301\u0301', 'at most 3 accents on a letter');
+  await room.message(a, JSON.stringify({ t: 'say', text: '\u202egg ez\u2066  hi\ufeff \u{1f468}\u200d\u{1f469}\u200d\u{1f467}' }));
+  assert.equal(b.last('say').text, 'gg ez hi \u{1f468}\u200d\u{1f469}\u200d\u{1f467}');
+  await room.message(a, JSON.stringify({ t: 'say', text: '\u200b\u200b\u200b' })); // nothing left: not sent
+  assert.equal(b.inbox.filter((m) => m.t === 'say').length, 1);
+});
+
+test('abuse: a save can\'t sneak in prototype keys', async () => {
+  const h = harness();
+  const a = await h.join('Ann');
+  await h.room.message(a, '{"t":"save","progress":{"__proto__":5,"constructor":1,"stars":2},"equipped":[]}');
+  const prog = h.room.players.get(a.last('welcome').id).profile.progress;
+  assert.deepEqual(Object.keys(prog), ['stars']);
+});
+
+test('abuse: nobody can drag cars about on foot, only ones they drove or just shunted', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const say = (m) => room.message(a, JSON.stringify(m));
+  await say({ t: 'st', p: [0, 0, 0] });
+  clock.advance(300);
+  await say({ t: 'car', i: 40, p: [10, 0, 0], r: 0 }); // on foot, never drove it
+  assert.equal(b.last('car'), undefined);
+  await say({ t: 'st', p: [1, 0, 0], m: 'car', v: 40 }); // drives it…
+  clock.advance(300);
+  await say({ t: 'st', p: [2, 0, 0] }); // …gets out
+  await say({ t: 'car', i: 40, p: [5, 0, 0], r: 0 });
+  assert.equal(b.last('car').i, 40);
+  clock.advance(300);
+  await say({ t: 'car', i: 41, p: [8, 0, 0], r: 0, k: 1 }); // shunted a parked one on the way: close by, still locked
+  assert.equal(b.last('car').i, 41);
+  clock.advance(300);
+  await say({ t: 'car', i: 42, p: [8, 0, 0], r: 0 }); // a car they never touched
+  assert.equal(b.last('car').i, 41);
+});
+
+test('abuse: two people can\'t share a name in a lobby', async () => {
+  const { join } = harness();
+  await join('Paddy');
+  const b = await join('paddy');
+  const c = await join('Ben');
+  const names = c.last('welcome').players.map((p) => p.name);
+  assert.deepEqual(names, ['Paddy', 'paddy (2)']);
+  assert.ok(b);
 });

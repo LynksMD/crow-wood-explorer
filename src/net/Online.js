@@ -3,11 +3,10 @@ import { NetClient } from './NetClient.js';
 import { SEND_HZ, makeRoomCode, normaliseCode } from '../../shared/protocol.js';
 import { cleanRecords } from '../../shared/records.js';
 import { mergeValue } from '../game/challenges.js';
+import { getSaveStore } from '../account/SaveStore.js';
 
 const INTERP_DELAY = 120; // ms: other players are drawn this far in the past, so movement is smooth
 const TOKEN_KEY = 'explorer.token';
-const NAME_KEY = 'explorer.name';
-const PROFILE_KEY = 'explorer.profile';
 
 /** Where lobbies live: VITE_LOBBY_URL if set at build time, otherwise the same host as the game. */
 export function lobbyUrl(code) {
@@ -20,40 +19,47 @@ export function inviteLink(code) {
   return `${location.origin}${location.pathname}?room=${code}`;
 }
 
-/** Saved progress + equipped items (kept in the browser, and on the lobby server when online). */
+/**
+ * Saved progress + equipped items: the `profile` section of the save (src/account/SaveStore.js),
+ * kept in the browser, on the lobby server when online, and in your account when signed in.
+ */
 export class Profile {
-  constructor() {
-    this.data = { progress: {}, equipped: [] };
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'); } catch { /* ignore */ }
-    // keep only what has the right shape: hand-edited or corrupt data mustn't break the game at load
-    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-    if (isObj(saved)) {
-      if (isObj(saved.progress)) this.data.progress = saved.progress;
-      if (Array.isArray(saved.equipped)) this.data.equipped = saved.equipped.filter((e) => typeof e === 'string');
-    }
+  constructor(store = getSaveStore()) {
+    this.saveStore = store;
     this.onChange = null;
+  }
+
+  /** { progress, equipped }: live (the save is swapped on log-in and log-out, so don't keep it). */
+  get data() {
+    return this.saveStore.get('profile');
+  }
+
+  set data(v) {
+    this.saveStore.set('profile', v);
   }
 
   /** Keeps the best of what this browser and the server remember. */
   merge(remote) {
     if (!remote) return;
+    const data = this.data;
     for (const [k, v] of Object.entries(remote.progress || {})) {
       // numbers: the higher; crowBits: both sets of crows; dated challenge slots: the later (src/game/challenges.js)
-      this.data.progress[k] = mergeValue(k, this.data.progress[k], v);
+      data.progress[k] = mergeValue(k, data.progress[k], v);
     }
-    if (!this.data.equipped?.length && remote.equipped?.length) this.data.equipped = remote.equipped;
+    if (!data.equipped?.length && remote.equipped?.length) data.equipped = remote.equipped.filter((e) => typeof e === 'string');
     this.store();
   }
 
   add(key, n = 1) {
-    this.data.progress[key] = (this.data.progress[key] || 0) + n;
+    const p = this.data.progress;
+    p[key] = (p[key] || 0) + n;
     this.store();
     this.onChange?.();
   }
 
+  /** Call after changing `data` in place. */
   store() {
-    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(this.data)); } catch { /* ignore */ }
+    this.saveStore.touch('profile');
   }
 }
 
@@ -88,7 +94,7 @@ export class Online {
   }
 
   get savedName() {
-    try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; }
+    return this.profile.saveStore.get('name') || '';
   }
 
   /* ------------------------------------------------------------ join / leave */
@@ -101,11 +107,12 @@ export class Online {
     const code = normaliseCode(codeInput);
     if (!code) return { error: 'That code doesn\'t look right. Codes look like CROW-AB2CD.' };
     if (this.net) this.leave(true);
-    try { localStorage.setItem(NAME_KEY, name); } catch { /* ignore */ }
+    this.profile.saveStore.set('name', name);
     this.code = code;
     const net = new NetClient({ url: lobbyUrl(code), hello: { name, character: this.getCharacterId(), token: this.token, create } });
     this.net = net;
     net.on('status', ({ state, why }) => {
+      if (net.stale) return; // (swapped for a new connection by rejoin())
       this.setBadge(state);
       if (state === 'closed') {
         if (this.net === net) this.cleanup();
@@ -192,6 +199,16 @@ export class Online {
     } else {
       this.hud.toast('Reconnected.');
     }
+  }
+
+  /**
+   * Signed in or out (src/account/Account.js) while in a lobby: connect again, so the lobby loads
+   * the right profile (it reads the session cookie when you connect).
+   */
+  rejoin() {
+    if (!this.net || !this.code) return;
+    this.net.stale = true;
+    this.join(this.code, this.savedName || 'Player', true); // (create: if we were alone, the room may have emptied)
   }
 
   leave(quiet = false) {
