@@ -23,6 +23,18 @@ import { STARS, PER_SET } from '../src/game/challenges.js';
 /** The most money (pence) a player can earn per minute of play: a quick paper round's £2.50 in about a minute. */
 export const MONEY_EARN_PER_MIN = 300;
 
+/** Minutes of that which can be saved up: the bonus at the end of a job lands all at once. */
+export const MONEY_BANK_MIN = 5;
+
+/**
+ * When a player's next earnings count from, after a save at `now`: only the time their wages used up
+ * is gone (the rest is kept, up to MONEY_BANK_MIN), so saving often doesn't cost them any.
+ */
+export function earningSince(since, earnedBefore, earnedAfter, now) {
+  const used = (Math.max(0, pence(earnedAfter) - pence(earnedBefore)) / MONEY_EARN_PER_MIN) * 60000;
+  return Math.min(now, Math.max(now - MONEY_BANK_MIN * 60000, since + used));
+}
+
 /** …and a day, on average, in a save being loaded (there's no telling how long they played): eight rounds. */
 export const MONEY_EARN_PER_DAY = 2000;
 

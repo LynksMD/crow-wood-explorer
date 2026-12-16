@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { fairProgress, fairEquipped, maxStars, maxEarned, MONEY_EARN_PER_MIN, OPENED_MS, RECORD_CEILING } from './fairplay.js';
+import { fairProgress, fairEquipped, maxStars, maxEarned, MONEY_BANK_MIN, MONEY_EARN_PER_MIN, OPENED_MS, RECORD_CEILING } from './fairplay.js';
 import { START_POUNDS } from '../src/game/money.js';
 import { PAPER, bonusTime, roundPay } from '../src/game/jobs/paperRules.js';
 
@@ -31,6 +31,25 @@ test('money: wages from a paper round are kept, saved and loaded again', async (
   const again = lobby();
   again.store.set(token, { progress: { moneyEarned: roundPay(), moneySpent: 120 } });
   assert.equal((await again.join('Ann', { token })).last('welcome').profile.progress.moneyEarned, roundPay());
+});
+
+test('money: a whole round is kept however often it saves, and the limit still holds', async () => {
+  const { room, join, tick } = lobby();
+  const c = await join('Ann');
+  const save = (moneyEarned) => room.message(c, JSON.stringify({ t: 'save', progress: { moneyEarned } }));
+  const kept = () => [...room.players.values()][0].profile.progress.moneyEarned;
+  let earned = 0;
+  for (let i = 0; i < PAPER.papers; i++) { tick(12000); earned += PAPER.perPaper; await save(earned); }
+  earned += PAPER.bonus; // (at the same moment as the last paper)
+  await save(earned);
+  assert.equal(kept(), roundPay());
+  // asking for a fortune every second for a minute gets you the limit and what was left over, no more
+  for (let i = 0; i < 60; i++) { tick(1000); await save(1e8); }
+  assert.ok(kept() <= MONEY_EARN_PER_MIN * (8 * 12 + 60) / 60, `${kept()}p`);
+  // and an hour's idling doesn't save up an hour's wages
+  const was = kept();
+  tick(3600000); await save(was); tick(1000); await save(1e8);
+  assert.ok(kept() - was <= MONEY_EARN_PER_MIN * (MONEY_BANK_MIN + 0.1), `${kept() - was}p`);
 });
 
 test('money: the top-up for a cut starting amount still works', () => {

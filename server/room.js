@@ -6,7 +6,7 @@ import {
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
-import { fairProgress, fairEquipped } from './fairplay.js';
+import { earningSince, fairProgress, fairEquipped } from './fairplay.js';
 
 /**
  * One online lobby (up to 4 players). Runs the same in the local Node server (server/dev.mjs)
@@ -546,10 +546,11 @@ export class Room {
 
   onSave(p, msg) {
     const t = this.now();
-    const minutes = (t - p.saveAt) / 60000; // (since they joined or last saved: what they could have earned meanwhile)
-    p.saveAt = t;
+    const minutes = (t - p.saveAt) / 60000; // (what they could have earned: since they joined, less what's been paid already)
+    const earned = p.profile?.progress?.moneyEarned;
     const before = JSON.stringify([recordsOf(p.profile?.progress), p.profile?.equipped || []]);
     p.profile = fairProfile({ progress: msg.progress, equipped: msg.equipped }, p.profile?.progress, minutes, t);
+    p.saveAt = earningSince(p.saveAt, earned, p.profile.progress.moneyEarned, t);
     p.profile.name = p.name;
     p.profile.character = p.character;
     p.dirty = true;
