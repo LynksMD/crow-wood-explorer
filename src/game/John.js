@@ -8,7 +8,7 @@ import { formatMoney } from './money.js';
 import { applyPose, resetPose } from '../characters/poses.js';
 import {
   TALK_AT, SHOUT_AT, LOSE_AT, COOLDOWN, CHASE_SPEED, STROLL_SPEED, AFTER_ATTACK, STAB,
-  SHOUTS, LOST, PAID, SNAPS, LAST_STRAW, DISARMED, DEATH, HUFFS,
+  SHOUTS, LOST, PAID, SNAPS, LAST_STRAW, DISARMED, DEATH, SKINT, HUFFS,
   pick, pickAsk, askPence, askRound, angerAfter, outcome, overShoulder, fightResult, slowAt,
 } from './johnRules.js';
 
@@ -299,7 +299,7 @@ export class John {
   answer(option) {
     let { kind, text } = option;
     if (kind === 'pay' && !this.money.spend(askPence(this.sc.amount))) {
-      kind = 'broke';
+      kind = 'skint';
       text = this.money.balance ? `I'd give you ${this.sc.amount}, but I've only got ${formatMoney(this.money.balance)}.` : 'I would, but I\'ve got nothing left.';
     }
     this.sc.kind = kind;
@@ -317,7 +317,7 @@ export class John {
     s.end = outcome(s.kind, this.anger, s.round);
     this.next('react');
     // (out of patience, or out of asks: either way it's the knife)
-    const lines = s.end === 'paid' ? PAID : s.end === 'attack' ? (this.anger >= 1 ? SNAPS : LAST_STRAW) : HUFFS[s.kind];
+    const lines = s.kind === 'skint' ? SKINT : s.end === 'paid' ? PAID : s.end === 'attack' ? (this.anger >= 1 ? SNAPS : LAST_STRAW) : HUFFS[s.kind];
     this.show(DEF.name, pick(lines, Math.random).replaceAll('{n}', s.amount));
     this.shot('john');
     if (s.end === 'paid') sfx.ui('confirm');

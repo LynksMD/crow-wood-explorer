@@ -64,8 +64,7 @@ export function pickAsk(rnd = Math.random) {
 }
 
 /** How much each kind of answer adds to his anger (0–1): somewhere between the two numbers. */
-// (broke: you said you'd pay, and couldn't)
-export const TEMPER = { pay: [-0.3, -0.2], broke: [0.05, 0.12], polite: [0.08, 0.18], cheeky: [0.3, 0.42] };
+export const TEMPER = { pay: [-0.3, -0.2], skint: [0, 0], polite: [0.08, 0.18], cheeky: [0.3, 0.42] };
 
 /** His anger after an answer, 0 (calm) to 1 (he snaps). */
 export function angerAfter(anger, kind, rnd = Math.random) {
@@ -74,11 +73,11 @@ export function angerAfter(anger, kind, rnd = Math.random) {
 }
 
 /**
- * What happens after an answer: 'paid' is peaceful, 'again' he asks again, 'attack' the knife.
+ * What happens after an answer: 'paid' is peaceful (so is offering when you turn out to be skint), 'again' he asks again, 'attack' the knife.
  * He snaps early once his anger's full; and if you still haven't paid by his last ask, he snaps anyway.
  */
 export function outcome(kind, anger, round) {
-  if (kind === 'pay') return 'paid';
+  if (kind === 'pay' || kind === 'skint') return 'paid';
   if (anger >= 1) return 'attack';
   return round + 1 >= ROUNDS ? 'attack' : 'again';
 }
@@ -86,12 +85,13 @@ export function outcome(kind, anger, round) {
 export const SHOUTS = ['Ey, mate! Got a sec?', 'Scuse me, pal! Pal!', 'Oi oi! Hang on a minute!', 'Mate! Don\'t walk off, mate!'];
 export const LOST = ['Suit yourself!', 'Alright, be like that!'];
 export const PAID = ['Aw, you\'re a star, you are.', 'Nice one, mate. Proper gent.', 'Get in! God bless ya.'];
+/** You said you'd pay, and haven't got it: he feels sorry for you. */
+export const SKINT = ['Skint as well, are ya? Never mind, pal.', 'You\'re worse off than me! Look after yourself.', 'Forget it. You need it more than I do.'];
 export const SNAPS = ['Right, that\'s it!', 'You\'ve done it now, pal!'];
 export const LAST_STRAW = ['Right. Your choice, pal.', 'Wrong answer, mate.', 'All I wanted was {n}.'];
 export const DISARMED = ['Argh! Me hand!', 'Alright, alright! I\'m going!', 'You\'re mental, you!'];
 export const DEATH = ['All for {n}.', 'He only wanted {n}.', 'Should\'ve given him the {n}.'];
 export const HUFFS = {
-  broke: ['Skint as well, are ya?', 'Pull the other one.', 'You\'re worse off than me!'],
   polite: ['Hmm. Everyone says that.', 'Yeah, yeah. Heard it before.', 'Oh aye? Is that right?'],
   cheeky: ['You what?!', 'Watch your mouth, you!', 'Don\'t get clever with me!'],
 };

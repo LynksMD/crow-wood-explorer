@@ -96,8 +96,8 @@ test('both camera angles stay on the same side of the line between you (180° ru
   }
 });
 
-test('paying him costs what he asked for; not having it winds him up less than an excuse', () => {
+test('paying him costs what he asked for; offering when you\'re skint never ends in the knife', () => {
   assert.deepEqual(ASKS.map((a) => askPence(a.amount)), [20, 50, 100]);
-  assert.ok(TEMPER.broke[1] > 0 && TEMPER.broke[1] < TEMPER.polite[1]);
-  assert.equal(outcome('broke', 0.5, 0), 'again');
+  for (let round = 0; round < ROUNDS; round++) assert.equal(outcome('skint', 1, round), 'paid');
+  assert.equal(angerAfter(0.5, 'skint'), 0.5);
 });

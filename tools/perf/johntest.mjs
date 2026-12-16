@@ -181,16 +181,12 @@ if (mode === 'freeroam') {
   await ev(() => { delete window.game.night.chasingMe; });
 }
 
-// skint: you can't pay him what you haven't got
+// skint: offering what you haven't got takes nothing, and he lets you off
 await meet(6, 0);
 await until(() => window.game.john.sc?.step === 'ask');
 await ev(() => window.game.money.spend(window.game.money.balance - 5));
 await tap('Digit1');
-check('skint: he asks again, nothing taken', await until(() => window.game.john.sc?.step === 'ask' && window.game.john.sc.round === 1) && await ev(() => window.game.money.balance === 5));
-await tap('Digit2');
-await until(() => window.game.john.sc?.round === 2 && window.game.john.sc.step === 'ask');
-await tap('Digit2');
-await until(() => window.game.john.state === 'roam');
+check('skint: he lets you off, nothing taken', await until(() => window.game.john.state === 'roam') && await ev(() => window.game.money.balance === 5));
 await ev(() => window.game.money.earn(2000));
 
 // phone
