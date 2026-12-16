@@ -114,19 +114,29 @@ function barTexture() {
   return t;
 }
 
-function parkGate(b, e, x, z, rot, collision) {
+/**
+ * leaves: gets { x, z, b, bars, segs } for the gate's open leaves. They're kept out of the merged
+ * landmarks mesh, in a mesh of their own: when the keeper locks up at night (src/game/DayNight.js)
+ * the closed pair takes their place, and these are hidden (or the gate would be there twice).
+ */
+function parkGate(b, e, x, z, rot, collision, leaves) {
   const T = frame(x, z, rot);
   const open = e.width || 3.2, half = open / 2;
   const [wl, wr] = e.wings || [2.5, 2.5];
   const at = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
+  const leaf = { x, z, b: new PB(), bars: new MeshBuilder(), segs: [] };
+  leaves.push(leaf);
   for (const s of [-1, 1]) {
     const [px, pz] = at(s * (half + 0.28), 0);
     brickPier(b, px, pz, rot);
     collision.addCircle(px, pz, 0.4, 2.3);
     // gate leaves stand open, folded back against the railings inside the park
     const [hx, hz] = at(s * (half - 0.02), -0.15), [tx, tz] = at(s * (half - 0.02), -0.15 - half + 0.05);
-    barPanel(b, hx, hz, tx, tz, 0.08, 1.85, GATE_GREEN);
-    collision.addSegment(hx, hz, tx, tz, { h: 1.85 });
+    const sink = barSink;
+    barSink = leaf.bars;
+    barPanel(leaf.b, hx, hz, tx, tz, 0.08, 1.85, GATE_GREEN);
+    barSink = sink;
+    leaf.segs.push(collision.addSegment(hx, hz, tx, tz, { h: 1.85 }));
     // railings out to the neighbouring gardens
     const w = s < 0 ? wl : wr;
     if (w > 0.2) {
@@ -664,6 +674,7 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
   const glass = new MeshBuilder(), paving = new MeshBuilder(), face = new MeshBuilder();
   const tinted = new Map();
   const play = []; // working play equipment and seats for the playground kit (src/game/playground)
+  const gateLeaves = []; // the park gates' open leaves, one mesh per gate (see parkGate)
   const ramps = [];
 
   for (const e of config.extras || []) {
@@ -688,7 +699,7 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
         islands.push([here.x, here.z, (e.length || 8) / 2, (e.width || 5) / 2, rot]);
         break;
       case 'park_gate':
-        parkGate(b, e, here.x, here.z, rot, collision);
+        parkGate(b, e, here.x, here.z, rot, collision, gateLeaves);
         keepOut?.rect(here.x, here.z, Math.cos(rot), -Math.sin(rot), (e.width || 3.2) / 2 + Math.max(...(e.wings || [2.5, 2.5])) + 0.8, 2.6);
         break;
       case 'fence': {
@@ -794,18 +805,31 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
   for (const [col, mb] of tinted) flat(mb, surfaceMaterial({ textures, tex: 'asphalt', color: col, scale: 4, order: 6.5, edge: 'pavement' }), 'tinted-surface');
   flat(paving, surfaceMaterial({ textures, tex: 'slabs', color: '#e2ded6', scale: 1.8, order: 3 }), 'terrace');
   flat(soil, new THREE.MeshStandardMaterial({ color: '#4a3a2c', roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }), 'flower-bed');
+  const pm = propMaterial({ uTime: { value: 0 } });
   if (!b.empty) {
-    const m = new THREE.Mesh(b.build(), propMaterial({ uTime: { value: 0 } }));
+    const m = new THREE.Mesh(b.build(), pm);
     m.castShadow = m.receiveShadow = true; m.name = 'landmarks'; m.matrixAutoUpdate = false;
     meshes.push(m);
   }
   barSink = null;
+  const bm = new THREE.MeshStandardMaterial({ map: barTexture(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 });
+  bm.userData.a2c = 'wire'; // see src/core/alphaCoverage.js
   if (!bars.empty) {
-    const bm = new THREE.MeshStandardMaterial({ map: barTexture(), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3 });
-    bm.userData.a2c = 'wire'; // see src/core/alphaCoverage.js
     const m = new THREE.Mesh(bars.build(), bm);
     m.castShadow = m.receiveShadow = true; m.name = 'bar-railings'; m.matrixAutoUpdate = false;
     meshes.push(m);
+  }
+  for (const l of gateLeaves) {
+    l.object = new THREE.Group();
+    l.object.name = 'park-gate-leaves';
+    for (const [mb, mat] of [[l.b, pm], [l.bars, bm]]) {
+      if (mb.empty) continue;
+      const m = new THREE.Mesh(mb.build(), mat);
+      m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false;
+      l.object.add(m);
+    }
+    meshes.push(l.object);
+    delete l.b; delete l.bars;
   }
   if (!glass.empty) {
     // clearer than the bus-shelter glass so the café inside reads from the path
@@ -814,5 +838,5 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
     meshes.push(Object.assign(new THREE.Mesh(glass.build(), gm), { name: 'landmark-glass', renderOrder: 2 }));
   }
   if (!face.empty && atlas) meshes.push(Object.assign(new THREE.Mesh(face.build(), atlas.useIn(new THREE.MeshStandardMaterial({ roughness: 0.45 }))), { name: 'landmark-signs' }));
-  return { meshes, hedges, play };
+  return { meshes, hedges, play, gateLeaves: gateLeaves.map(({ x, z, object, segs }) => ({ x, z, object, segs })) };
 }

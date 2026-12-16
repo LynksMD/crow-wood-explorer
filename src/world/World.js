@@ -367,6 +367,7 @@ export class World {
     const lm = buildLandmarks(this.config, { projection: this.projection, collision: this.collision, hardMask: this.hardMask, keepOut: this.landmarkMask, textures: this.textures, atlas: this.atlas, terrain: this.terrain });
     this.add(lm.meshes);
     this.playDefs.push(...lm.play);
+    this.parkGateLeaves = lm.gateLeaves; // (hidden while the keeper has the gates locked: src/game/DayNight.js)
     this.features.barriers.push(...lm.hedges);
   }
 
