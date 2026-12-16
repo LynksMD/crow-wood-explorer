@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32, FloatList } from './geometryUtils.js';
 import { SPECIES, VARIANTS } from './trees/species.js';
-import { buildLibrary, makeTierMaterials, makeDepthMaterials } from './trees/render.js';
+import { buildLibrary, makeTierMaterials, makeDepthMaterials, LEAF_IBL_NEAR } from './trees/render.js';
 import { makeSprigAtlas } from './trees/sprites.js';
 import { FACE_VIEWER, WIND_GLSL, EDGE_FADE } from './trees/shaderChunks.js';
 
@@ -139,6 +139,7 @@ export class TreeField {
       uTreeIdx: { value: this.library.corners },
       uTime: uniforms.uTime,
       uViewCentre: { value: new THREE.Vector3() },
+      uLeafIblNear: { value: LEAF_IBL_NEAR }, // trees/render.js: leaves past this use the cheap reflection
     };
     const bark = textures.get('bark'), barkNormal = textures.get('bark', 'nor');
     this.depth = makeDepthMaterials(this.shared);

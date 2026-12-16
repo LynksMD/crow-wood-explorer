@@ -13,6 +13,7 @@ import { SharpenEffect, sharpenFor } from './Sharpen.js';
 import { configureAlphaCoverage } from './alphaCoverage.js';
 import { RefreshTracker, startRefreshProbe } from './refreshRate.js';
 import { updateVisibleMatrices } from './visibleMatrices.js';
+import { isSafari, SAFARI_HIGH_RATIO } from './browser.js';
 
 /**
  * Renderer + post-processing (ambient occlusion, bloom, colour grade, PBR Neutral tone mapping)
@@ -107,7 +108,9 @@ export class Graphics {
   /** Render-scale range for the current level on this display. */
   setGovernorBounds() {
     const q = this.q;
-    const max = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
+    // Safari draws the same frame ~1.5× slower than Chrome on the same Mac (the trees' leaves
+    // cost ~3× as much there), so High tops out at 1.5× in it, not 1.75× (src/core/browser.js).
+    const max = Math.min(window.devicePixelRatio || 1, q.pixelRatio, isSafari() && this.level === 'high' ? SAFARI_HIGH_RATIO : Infinity);
     // Aiming above 75 fps (a 120 Hz screen), a level may trade more resolution, down to half
     // size per axis, before it gives up a feature: on a weak GPU that's what reaches 120.
     const fast = this.targetFps > 75;

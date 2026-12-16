@@ -23,6 +23,8 @@ import { WIND_GLSL, FACE_VIEWER, EDGE_FADE } from './shaderChunks.js';
  *               aTreeB = (casts a shadow from this tier, birch bark, wind phase, height).
  */
 const TEX_W = 2048;
+/** Leaf fragments farther than this (m) use the cheap sky reflection (makeTierMaterials). */
+export const LEAF_IBL_NEAR = 30;
 
 function hashName(s) {
   let h = 2166136261;
@@ -176,6 +178,7 @@ const WIND = `
 
 const FRAGMENT_PARS = `
 varying vec3 vTree;
+uniform float uLeafIblNear;
 float treeIGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }`;
 // tier hand-over for leaf cards: each card has its own random threshold, softened by screen noise,
 // so one tier's cards thin out while the other's fill in (coverage holds, no swap frame). It zeroes
@@ -197,7 +200,7 @@ function patchVertex(shader, depth) {
  * `shared` holds the uniforms every tree material references (textures, time, view centre).
  */
 export function makeTierMaterials({ bark, barkNormal, atlas, shared, band }) {
-  const uniforms = { ...shared, uBand: { value: band } };
+  const uniforms = { uLeafIblNear: { value: LEAF_IBL_NEAR }, ...shared, uBand: { value: band } };
   const wood = new THREE.MeshStandardMaterial({ map: bark, normalMap: barkNormal, roughness: 0.95, color: '#ffffff' });
   wood.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -232,9 +235,19 @@ export function makeTierMaterials({ bark, barkNormal, atlas, shared, band }) {
         // (the atlas's mips keep alpha-tested coverage, trees/sprites.js, so far canopies stay dense)
         #include <alphatest_fragment>`,
       )
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.04; // light passing through leaves');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.04; // light passing through leaves')
+      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace(
+        'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );',
+        // Leaves are rough (0.9), so their prefiltered reflection is nearly the sky's irradiance
+        // round the normal. Past LEAF_IBL_NEAR the reflection lookup (two cube-map mip samples per
+        // fragment, the leaves' priciest texture work after the shadow) uses the irradiance
+        // already fetched; up close, where a glint along a leaf could show, it stays exact.
+        `vec3 iblRadiance = length( vViewPosition ) < uLeafIblNear
+          ? getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )
+          : iblIrradiance * RECIPROCAL_PI;`,
+      ));
   };
-  leaves.customProgramCacheKey = () => 'tree-leaves-v2';
+  leaves.customProgramCacheKey = () => 'tree-leaves-v3';
   return { wood, leaves, uniforms };
 }
 
