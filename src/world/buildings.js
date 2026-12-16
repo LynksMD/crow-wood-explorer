@@ -168,14 +168,16 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
     // roofs keep their storey-height walls and get the pitch that puts the ridge at the real height
     const lid = b.lidar && !ov.levels ? b.lidar : null;
     if (lid && (style === 'garage' || style === 'shed')) H = THREE.MathUtils.clamp(lid.ridge, 2, 3.8);
-    else if (lid && (lid.flat || b.flat) && style !== 'derelict') H = THREE.MathUtils.clamp(lid.ridge, 2.4, 40);
     let lidPitch = null;
-    if (lid && !lid.flat && !b.flat && ['house', 'church', 'shop'].includes(style) && b.rings.length === 1) {
-      const r0 = fitRect(outer); // (the same rectangle the roof below is fitted to)
-      if (r0 && b.area / r0.area > 0.76 && r0.area < 1000) {
-        const fit = fitPitchedRoof(lid.ridge, H, Math.min(r0.maxU - r0.minU, r0.maxV - r0.minV), floors * 2.45 + 0.2);
-        if (fit) { H = fit.H; lidPitch = fit.pitch; }
-      }
+    if (lid && style !== 'garage' && style !== 'shed' && style !== 'derelict') {
+      // will the roof below be pitched? (the same test and rectangle as the roof code)
+      const r0 = ['house', 'church', 'shop'].includes(style) && b.rings.length === 1 && !b.flat ? fitRect(outer) : null;
+      const fit = r0 && b.area / r0.area > 0.76 && r0.area < 1000
+        ? fitPitchedRoof(lid.ridge, H, Math.min(r0.maxU - r0.minU, r0.maxV - r0.minV), floors * 2.45 + 0.2) : null;
+      if (fit) { H = fit.H; lidPitch = fit.pitch; }
+      // a flat top: the measured roof itself if it's flat, else the roof's median height (an odd-
+      // shaped pitched building drawn as a block keeps about the real bulk)
+      else H = THREE.MathUtils.clamp(lid.flat ? lid.ridge : lid.median, 2.4, 40);
     }
 
     // front: the wall that faces the nearest street
