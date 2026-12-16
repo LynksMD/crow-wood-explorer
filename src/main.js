@@ -51,6 +51,7 @@ let lobbyGames = null; // games for everyone in an online lobby (src/game/lobby)
 let pavilion = null; // the pavilion roof you can climb onto (src/game/story)
 let pcsos = null; // whoever sees you up there, and the PCSOs they ring
 let hideSeek = null; // hide and seek with Lano in free roam (src/game/hide)
+let wasPeckish = false; // so the "peckish" toast shows once each time hunger comes on (Hunger stat)
 let john = null; // 20p John, after your change (src/game/John.js)
 
 async function loadMapData() {
@@ -505,6 +506,8 @@ async function main() {
     if (!driving && !vehicles.active) {
       player.update(dt, input, follow.yaw, camera);
       hud.setStamina(player.stamina, player.winded);
+      if (player.peckish && !wasPeckish) hud.toast(`${player.character?.def?.name || 'You'}'s peckish. Grab something from the shop or the chippy.`, 4000);
+      wasPeckish = player.peckish;
       vehicles.shoveBins(player.position); // you push a wheelie bin along; it doesn't stop you dead
       shovePeople();
     }

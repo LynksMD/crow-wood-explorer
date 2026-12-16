@@ -28,24 +28,28 @@ The menu (`src/ui/Menu.js`) is a few steps, one at a time:
 
 ## Stats
 
-Every character has five stats from 1 to 10, in `characters.json`:
+Every character has seven stats from 0 to 10, in `characters.json`:
 
 ```json
-"stats": { "pace": 5, "stamina": 6, "hops": 5, "touch": 8, "power": 6 }
+"stats": { "pace": 5, "stamina": 6, "hops": 5, "touch": 8, "power": 6, "brawl": 5, "hunger": 6 }
 ```
 
-**6 is average** and plays exactly as the game did before stats existed. The five may add up to **30 or less** (`STAT_BUDGET`), so a 9 somewhere costs points elsewhere. `npm test` rejects a character over budget or out of range. Missing stats count as 6.
+**6 is average** and plays exactly as the game did before stats existed. The seven may add up to **42 or less** (`STAT_BUDGET`), so a 9 somewhere costs points elsewhere. `npm test` rejects a character over budget or out of range. Missing stats count as 6.
 
-| Stat | Changes | At 1 | At 6 | At 10 |
+**Legends** skip the budget: `"legend": true` on a character lets its stats add up to anything (still 0–10 each). Bobby is the only one, with Pace, Stamina, Strength and Brawling all at 10. Keep it rare, or the budget stops meaning anything.
+
+| Stat | Changes | At 0 | At 6 | At 10 |
 |---|---|---|---|---|
-| **Pace** | walking and sprinting speed | ×0.83 | 4.2 / 8.5 m/s | ×1.14 |
-| **Stamina** | how long you can sprint from a full bar, and how long the bar takes to refill | 6 s / 11.5 s | 16 s / 9 s | 24 s / 7 s |
-| **Hops** | take-off speed (jump height goes with its square), and fence-climb time | ×0.8 / ×1.3 | ×1 | ×1.16 / ×0.76 |
-| **Touch** | Once Bounce: width of the *Perfect* timing band, how far returns stray from the aim; reach for kicking the ball | ×0.65 / ×1.35 / ×0.85 | ×1 | ×1.28 / ×0.72 / ×1.12 |
-| **Power** | how hard you kick the ball in free roam | ×0.7 | ×1 | ×1.24 |
+| **Pace** | walking and sprinting speed | ×0.79 | 4.2 / 8.5 m/s | ×1.14 |
+| **Stamina** | how long you can sprint from a full bar, and how long the bar takes to refill | 4 s / 12 s | 16 s / 9 s | 24 s / 7 s |
+| **Hops** | take-off speed (jump height goes with its square), and fence-climb time | ×0.76 / ×1.36 | ×1 | ×1.16 / ×0.76 |
+| **Touch** | Once Bounce: width of the *Perfect* timing band, how far returns stray from the aim; reach for kicking the ball | ×0.58 / ×1.42 / ×0.82 | ×1 | ×1.28 / ×0.72 / ×1.12 |
+| **Strength** (`power`) | how hard you kick the ball in free roam | ×0.64 | ×1 | ×1.24 |
+| **Brawling** (`brawl`) | punches and kicks on people: how far they're thrown (`mods.hit`), and how many punches in a row floor them (`mods.knockdown`) | ×0.52, 4 | ×1, 3 | ×1.32, 2 |
+| **Hunger** (`hunger`) | above 6 you get *peckish* after a while without food (`mods.peckishAfter`), and sprints last only 60% as long until you eat. Buying anything at a counter (shop, chippy, pub) counts as eating: it refills stamina by `mods.feed` and resets the clock | never peckish, refills 25% | never peckish, refills 70% | peckish after 2 min, refills 100% |
 
 - **Sprinting** (`Shift`) drains stamina, and anything else refills it. The bar next to your name shows only while it isn't full. Run it to empty and you're *winded* (the bar turns orange): no sprinting until it's back to 30%.
-- All the numbers come from one function, `modifiers()` in `src/characters/stats.js`. The player gets them as `player.mods` when its character is set (`Player.setCharacter` → `setStats`), and `Football.js` reads `player.mods.timing`, `.accuracy`, `.reach` and `.kick`. Lano, the CPU opponent in Once Bounce, isn't affected by stats.
+- All the numbers come from one function, `modifiers()` in `src/characters/stats.js`. The player gets them as `player.mods` when its character is set (`Player.setCharacter` → `setStats`), and `Football.js` reads `player.mods.timing`, `.accuracy`, `.reach` and `.kick`. Punching and kicking people (`src/game/Brawl.js`, being built in the kick-punch work) should scale its push by `player.mods.hit` and use `player.mods.knockdown` in place of `COMBO_DOWN`. Until then, Brawling shows on the character screen but changes nothing. Lano, the CPU opponent in Once Bounce, isn't affected by stats.
 - **Online:** each player's stats only change their own movement and kicks. The fastest possible character (Pace 10, 9.7 m/s) is inside the server's speed check (13 m/s), and a test keeps it that way.
 - **Adding a stat** (say *Driving* for the cars, or *Charm* for Story Mode):
   1. Add it to `STATS` in `stats.js`, with a label and what it affects (shown on the character screen).
@@ -108,6 +112,7 @@ Other ways to run it:
 - `npm run characters` builds every spec.
 - `npm run characters -- sam --no-renders` rebuilds only the GLB (a few seconds).
 - `npm run characters -- sam --contact /some/dir` also renders a contact sheet of animation frames, for checking the clips.
+- `npm run characters -- sam --face /some/dir` also renders face close-ups (front, 3/4, side), for working on a likeness.
 - `--blend` also saves `assets/characters/sam/model.blend` (git-ignored), to open in Blender.
 
 The first render of a session takes a minute or more while EEVEE compiles its shaders; after that it's about 30–60 s per character.
@@ -137,16 +142,35 @@ The spec's `notes` field is committed, so keep it to a description of what the m
     "eyes": "#7590a0",         // iris
     "brows": "#5a3a26",        // default: hair colour
     "lips": "#b0645e",         // default: a darker shade of the skin
+    "cheeks": null,            // or "#e0695c": soft rosy cheeks
+    "freckles": false,         // a dusting of freckles over the nose and cheeks
+    "face": {                  // optional; leave it out for the plain cartoon face
+      "jaw": 1.0,              // 0.8–1.4: width of the lower face (higher = rounder)
+      "eyes": 1.0,             // 0.7–1.2: eye size
+      "lids": 0.0,             // 0–0.6: upper lids over the eyes, with a lash line
+      "brow": null,            // or { "arch": 0.5, "weight": 1.0 }: tapered, arched brows
+      "nose": 1.0,             // 0.8–1.5: nose size (adds nostril wings when set)
+      "ears": 1.0,             // 0.8–1.4: ear size
+      "earsOut": 0.0,          // 0–1: how far the ears stick out
+      "smile": "smile",        // "smile" | "grin" (open, teeth showing) | "flat"
+      "braces": false          // braces on a grin
+    },
     "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0 },
-        // style: short | curly | long | buzz | bald | ponytail | bun | quiff
+        // style: short | curly | long | buzz | bald | ponytail | bun | quiff | crop
+        // crop: a short textured top with a fringe of locks, faded back and sides
         // volume 0–2: how much it stands up (curly, short, quiff)
-    "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#..." }
+    "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...", "weight": 1.0 }
+                               //    weight 0.3–1.5: how thick the moustache line is (0.5 = thin and wispy)
     "glasses": { "color": "#2c2c31", "shape": "square" },   // or null; shape: square | round
-    "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false }
+    "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false, "patch": null }
+                               //    patch: cap only, a coloured logo patch on the front of the crown (e.g. "#c8262c")
     "outfit": {
-      "top": "blazer",         // tshirt | hoodie | shirt | blazer | jacket
-      "shirt": "#a9cbee",      // t-shirt / shirt colour, and the shirt under a blazer or jacket
-      "jacket": "#1f2438",     // hoodie / blazer / jacket colour
+      "top": "blazer",         // tshirt | hoodie | shirt | blazer | jacket | puffer
+      "shirt": "#a9cbee",      // t-shirt / shirt colour, and the shirt under a blazer, jacket or puffer
+      "jacket": "#1f2438",     // hoodie / blazer / jacket / puffer colour
+      "lining": null,          // puffer only: the lining along the open front (e.g. "#ec7a24")
+      "trim": null,            // jacket only: coloured piping down both sides of the zip (e.g. "#d42a32")
+      "hood": null,            // puffer only: the hood bunched behind the neck
       "tie": "#7e1f2e",        // or null (shirt and blazer)
       "badge": "#8a2432",      // or null: a crest on the left chest (blazer, jacket, hoodie)
       "legs": "trousers",      // trousers | shorts
@@ -160,7 +184,7 @@ The spec's `notes` field is committed, so keep it to a description of what the m
 }
 ```
 
-The two examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair) and `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge).
+The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge) and `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer) and `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a zip jacket with red trim, shorts).
 
 ### Turning photos into a spec
 
@@ -170,6 +194,8 @@ Pick colours from the photos: skin in good light, hair (the mid-tone, not the hi
 - **Hair:** pick the nearest style. `volume` pushes curls, quiffs and short hair up and out.
 
 The model is a cartoon, so aim for "you can tell who it is from across the park", not a likeness. Build it, look at `portrait.png`, adjust, and build again.
+
+For the face, the `face` block is where a likeness comes from: the shape of the smile, how heavy the lids are, the brows, nose and ears. `npm run characters -- sam --face /tmp/faces` renders front, 3/4 and side close-ups of the head (`sam-face-*.png`). They're for checking your work, so keep them out of the repo.
 
 ### What's in the GLB (the contract with the game)
 

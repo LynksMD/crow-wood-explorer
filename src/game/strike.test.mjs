@@ -69,3 +69,9 @@ test('ballKickYaw: kicks a ball in front of you the way you kick it; not behind 
   const y = ballKickYaw(0, 0, NORTH, { x: -0.8, z: -0.8, h: 0 });
   assert.ok(y > 0.2 && y < Math.PI / 4, `left of straight on (${y.toFixed(2)})`);
 });
+
+test('strikeOutcome: the Brawling stat changes which punch floors them', () => {
+  assert.equal(strikeOutcome('punch', 0, { combo: 2, downAt: 2 }).down, true, 'a 10 in Brawling floors them on the second');
+  assert.equal(strikeOutcome('punch', 0, { combo: 3, downAt: 4 }).down, false, 'a 1 needs a fourth');
+  assert.equal(strikeOutcome('punch', 0, { combo: COMBO_DOWN }).down, true, 'average is unchanged');
+});

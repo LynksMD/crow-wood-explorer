@@ -81,12 +81,13 @@ export function comboCount(rec, now) {
 
 /**
  * What a strike does to someone: { down: knocked flat?, vx, vz: the push (m/s) }. kind 'punch' |
- * 'kick'; yaw: the way the strike goes; power: the striker's Power stat multiplier (mods.kick);
- * combo: which punch in a row this is (comboCount).
+ * 'kick'; yaw: the way the strike goes; power: the striker's Brawling stat multiplier (mods.hit);
+ * combo: which punch in a row this is (comboCount); downAt: the punch that floors them
+ * (mods.knockdown: 2 for a 10 in Brawling, 4 for 1–2).
  */
-export function strikeOutcome(kind, yaw, { power = 1, combo = 1 } = {}) {
+export function strikeOutcome(kind, yaw, { power = 1, combo = 1, downAt = COMBO_DOWN } = {}) {
   const s = STRIKES[kind];
-  const down = kind === 'kick' || combo >= COMBO_DOWN;
+  const down = kind === 'kick' || combo >= downAt;
   const push = s.push * power * (kind === 'punch' && down ? 1.5 : 1);
   return { down, vx: -Math.sin(yaw) * push, vz: -Math.cos(yaw) * push };
 }

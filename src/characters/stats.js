@@ -3,12 +3,13 @@
  *
  * Every character in public/characters/characters.json can have
  *
- *   "stats": { "pace": 7, "stamina": 5, "hops": 6, "touch": 8, "power": 4 }
+ *   "stats": { "pace": 7, "stamina": 5, "hops": 6, "touch": 8, "power": 4, "brawl": 6, "hunger": 6 }
  *
- * Each stat is 1–10. 6 is "average" and plays exactly like the game did before stats
+ * Each stat is 0–10. 6 is "average" and plays exactly like the game did before stats
  * existed, so a character with no stats (or all 6s) is the baseline. The points should add
- * up to STAT_BUDGET (30) or less, so a strength somewhere is paid for with a weakness
- * elsewhere — `npm test` checks this for every character.
+ * up to STAT_BUDGET (42) or less, so a strength somewhere is paid for with a weakness
+ * elsewhere — `npm test` checks this for every character. A character marked
+ * `"legend": true` (Bobby) is exempt from the budget: maxed out on purpose.
  *
  * To add a stat: add it to STATS, give it a multiplier in modifiers(), use the multiplier
  * where it applies (Player.js, Football.js, ...), and give every character a value.
@@ -16,10 +17,10 @@
  * This file has no browser or three.js imports so the tests (and the server, one day) can use it.
  */
 
-export const STAT_MIN = 1;
+export const STAT_MIN = 0;
 export const STAT_MAX = 10;
 export const STAT_AVERAGE = 6;
-export const STAT_BUDGET = 30;
+export const STAT_BUDGET = 42;
 
 /** Shown on the character select screen, in this order. */
 export const STATS = [
@@ -27,12 +28,14 @@ export const STATS = [
   { key: 'stamina', label: 'Stamina', short: 'STA', affects: 'How long you can sprint, and how fast you get your breath back' },
   { key: 'hops', label: 'Hops', short: 'HOP', affects: 'Jump height, and how quickly you climb over fences' },
   { key: 'touch', label: 'Touch', short: 'TCH', affects: 'Once Bounce: a wider "Perfect" timing window and more accurate returns' },
-  { key: 'power', label: 'Power', short: 'POW', affects: 'How hard you kick the ball' },
+  { key: 'power', label: 'Strength', short: 'STR', affects: 'How hard you kick the ball' },
+  { key: 'brawl', label: 'Brawling', short: 'BRL', affects: 'How hard your punches and kicks land on people, and how few punches it takes to floor them' },
+  { key: 'hunger', label: 'Hunger', short: 'HGR', affects: 'Above 6 you get peckish (shorter sprints) until you eat; food from a counter refills more stamina the hungrier you are' },
 ];
 
 export const STAT_KEYS = STATS.map((s) => s.key);
 
-/** A full stats object: missing or bad values become average, the rest are clamped to 1–10. */
+/** A full stats object: missing or bad values become average, the rest are clamped to 0–10. */
 export function normaliseStats(stats = {}) {
   const out = {};
   for (const k of STAT_KEYS) {
@@ -47,15 +50,20 @@ export const statTotal = (stats) => STAT_KEYS.reduce((sum, k) => sum + normalise
 /**
  * Turns stats into the numbers the game uses. Everything is 1 (or the old constant) at 6.
  *
- *   speed       × walk and run speed          pace 1 → 0.83, 10 → 1.14
- *   sprintTime  seconds of sprinting from full stamina 1 → 6 s, 6 → 16 s, 10 → 24 s
- *   recoverTime seconds to refill an empty stamina bar  1 → 11.5 s, 6 → 9 s, 10 → 7 s
- *   jump        × take-off speed (height goes with its square)  hops 1 → 0.8, 10 → 1.16
- *   climbTime   × time to climb a fence                  hops 1 → 1.3, 10 → 0.76
- *   timing      × width of Once Bounce's Perfect window   touch 1 → 0.65, 10 → 1.28
- *   accuracy    × how far returns stray from their aim (lower is better) touch 1 → 1.35, 10 → 0.72
- *   reach       × how far away you can kick the ball      touch 1 → 0.85, 10 → 1.12
- *   kick        × free-roam kick speed                    power 1 → 0.7, 10 → 1.24
+ *   speed       × walk and run speed          pace 0 → 0.79, 10 → 1.14
+ *   sprintTime  seconds of sprinting from full stamina 0 → 4 s, 6 → 16 s, 10 → 24 s
+ *   recoverTime seconds to refill an empty stamina bar  0 → 12 s, 6 → 9 s, 10 → 7 s
+ *   jump        × take-off speed (height goes with its square)  hops 0 → 0.76, 10 → 1.16
+ *   climbTime   × time to climb a fence                  hops 0 → 1.36, 10 → 0.76
+ *   timing      × width of Once Bounce's Perfect window   touch 0 → 0.58, 10 → 1.28
+ *   accuracy    × how far returns stray from their aim (lower is better) touch 0 → 1.42, 10 → 0.72
+ *   reach       × how far away you can kick the ball      touch 0 → 0.82, 10 → 1.12
+ *   kick        × free-roam kick speed                    power 0 → 0.64, 10 → 1.24
+ *   hit         × how far a punch or kick throws someone    brawl 0 → 0.52, 10 → 1.32
+ *   knockdown   punches in a row that floor someone         brawl 0–2 → 4, 3–9 → 3, 10 → 2
+ *   peckishAfter seconds without food before you're peckish  hunger ≤ 6 → never, 7 → 300 s, 10 → 120 s
+ *   peckish     × sprint time while peckish                   0.6
+ *   feed        stamina refilled by food or a drink from a counter (0–1)  hunger 0 → 0.25, 6 → 0.7, 10 → 1
  */
 export function modifiers(stats) {
   const s = normaliseStats(stats);
@@ -70,6 +78,11 @@ export function modifiers(stats) {
     accuracy: 1 - d('touch') * 0.07,
     reach: 1 + d('touch') * 0.03,
     kick: 1 + d('power') * 0.06,
+    hit: 1 + d('brawl') * 0.08,
+    knockdown: s.brawl >= 10 ? 2 : s.brawl <= 2 ? 4 : 3,
+    peckishAfter: s.hunger > STAT_AVERAGE ? 300 - (s.hunger - 7) * 60 : Infinity,
+    peckish: 0.6,
+    feed: 0.25 + s.hunger * 0.075,
   };
 }
 
@@ -104,7 +117,8 @@ export function validateCharacters(data, exists = null) {
           else if (!Number.isInteger(v) || v < STAT_MIN || v > STAT_MAX) errors.push(`${who}: "${k}" must be a whole number ${STAT_MIN}–${STAT_MAX} (is ${v})`);
         }
         const total = statTotal(c.stats);
-        if (total > STAT_BUDGET) errors.push(`${who}: stats add up to ${total}, more than the budget of ${STAT_BUDGET}`);
+        if (c.legend !== undefined && typeof c.legend !== 'boolean') errors.push(`${who}: "legend" must be true or false`);
+        if (total > STAT_BUDGET && c.legend !== true) errors.push(`${who}: stats add up to ${total}, more than the budget of ${STAT_BUDGET}`);
       }
     } else if (c.playable !== false) warnings.push(`${who}: no "stats", plays as all-average`);
     for (const f of ['photo', 'portrait', 'model']) {

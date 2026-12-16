@@ -3,11 +3,12 @@ Crow Wood Explorer: builds the rigged, animated player characters in Blender fro
 spec per character, and renders their select-screen portraits.
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
-        --python tools/blender/build_characters.py -- [id ...] [--contact DIR] [--no-renders] [--blend]
+        --python tools/blender/build_characters.py -- [id ...] [--contact DIR] [--face DIR] [--no-renders] [--blend]
     (or: npm run characters -- [id ...])
 
     id ...          characters to build (default: every assets/characters/<id>/model.json)
     --contact DIR   also render a contact sheet of animation frames to DIR/<id>_contact.png
+    --face DIR      also render face close-ups (front, 3/4, side) to DIR/<id>-face-*.png
     --no-renders    skip portrait.png / fullbody.png (much faster when iterating on the rig)
     --blend         also save assets/characters/<id>/model.blend (for poking at in Blender)
 
@@ -32,18 +33,38 @@ on a bad spec or a failed build.
     "eyes":  "#7590a0",                  iris colour
     "brows": "#5a3a26",                  default: hair colour
     "lips":  "#b0645e",                  default: a darker shade of the skin
-    "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff
+    "cheeks": null | "#e07a6e",          rosy cheeks (blush colour), or null
+    "freckles": false,                   a dusting of freckles over the nose and cheeks
+    "face": {                            optional; every field defaults to the plain cartoon face
+      "jaw":     1.0,                    0.8-1.4, width of the lower face (higher = rounder, fuller cheeks)
+      "eyes":    1.0,                    0.7-1.2, eye size
+      "lids":    0.0,                    0-0.6, how far the upper lids come down (with a lash line)
+      "brow":    null | { "arch": 0.5, "weight": 1.0 },   tapered, arched brows (arch 0-1, weight 0.5-1.6)
+      "nose":    1.0,                    0.8-1.5, nose size (with nostril wings when set)
+      "ears":    1.0,                    0.8-1.4, ear size
+      "earsOut": 0.0,                    0-1, how far the ears stick out
+      "smile":   "smile",                "smile" (closed) | "grin" (open, teeth showing) | "flat"
+      "braces":  false                   train-track braces on a grin
+    },
+    "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff | crop
+                                         (crop: short textured top, faded back and sides)
                "color": "#5e3d27",
                "volume": 1.0 },          0-2, how much the hair stands up (curly/quiff/short)
-    "beard": null | { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#..." },
+    "beard": null | { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...",
+                      "weight": 1.0 },   0.3-1.5, thickness of the moustache line (0.4 = a wispy teenage one)
     "glasses": null | { "color": "#2c2c31", "shape": "square" | "round" },
-    "hat":   null | { "style": "cap" | "beanie", "color": "#...", "pompom": false },
+    "hat":   null | { "style": "cap" | "beanie", "color": "#...", "pompom": false,
+                      "patch": null | "#c8262c" },   cap only: a coloured patch on the front of the crown
     "outfit": {
-      "top":      "tshirt" | "hoodie" | "shirt" | "blazer" | "jacket",
+      "top":      "tshirt" | "hoodie" | "shirt" | "blazer" | "jacket" | "puffer",
+                                         puffer: an open quilted coat over the shirt (a zip top)
       "shirt":    "#a9cbee",             t-shirt / shirt colour (the layer under a blazer or jacket)
-      "jacket":   "#1f2438",             hoodie / blazer / jacket colour
+      "jacket":   "#1f2438",             hoodie / blazer / jacket / puffer colour
+      "lining":   null | "#e8792b",      puffer only: the lining showing along the open front
+      "trim":     null | "#c8262c",      jacket only: coloured piping down both sides of the zip
+      "hood":     null | "#8e9296",      puffer only: the hood bunched behind the neck
       "tie":      null | "#7e1f2e",      shirt and blazer only
-      "badge":    null | "#8a2432",      a crest on the left chest (blazer, jacket, hoodie)
+      "badge":    null | "#8a2432",      a crest on the left chest (blazer, jacket, hoodie, puffer)
       "legs":     "trousers" | "shorts",
       "trousers": "#2d2f33",             trousers or shorts colour
       "socks":    "#f2f2f2",             only seen with shorts
@@ -90,8 +111,8 @@ OUT = os.path.join(ROOT, 'public', 'characters')
 FPS = 30
 WALK_SPEED, RUN_SPEED = 4.2, 8.5
 
-HAIR_STYLES = ('short', 'curly', 'long', 'buzz', 'bald', 'ponytail', 'bun', 'quiff')
-TOPS = ('tshirt', 'hoodie', 'shirt', 'blazer', 'jacket')
+HAIR_STYLES = ('short', 'curly', 'long', 'buzz', 'bald', 'ponytail', 'bun', 'quiff', 'crop')
+TOPS = ('tshirt', 'hoodie', 'shirt', 'blazer', 'jacket', 'puffer')
 LEGS = ('trousers', 'shorts')
 FOOTWEAR = ('shoes', 'trainers', 'boots')
 BUILDS = {'slim': 0.88, 'average': 1.0, 'broad': 1.14}
@@ -392,8 +413,31 @@ def load_spec(cid):
         errs.append('look is required (an object)')
         look = {}
     colour(look, 'skin', 'look', True)
-    for k in ('eyes', 'brows', 'lips'):
+    for k in ('eyes', 'brows', 'lips', 'cheeks'):
         colour(look, k, 'look')
+    if not isinstance(look.get('freckles', False), bool):
+        errs.append('look.freckles must be true or false')
+    F = look.get('face')
+    if F is not None:
+        if not isinstance(F, dict):
+            errs.append('look.face must be an object or null')
+            F = {}
+        for k, lo, hi in (('jaw', 0.8, 1.4), ('eyes', 0.7, 1.2), ('lids', 0, 0.6), ('nose', 0.8, 1.5), ('ears', 0.8, 1.4), ('earsOut', 0, 1)):
+            v = F.get(k)
+            if v is not None and (not isinstance(v, (int, float)) or not lo <= v <= hi):
+                errs.append(f'look.face.{k} must be between {lo} and {hi}, got {v!r}')
+        choice(F, 'smile', ('smile', 'grin', 'flat'), 'look.face')
+        if not isinstance(F.get('braces', False), bool):
+            errs.append('look.face.braces must be true or false')
+        b = F.get('brow')
+        if b is not None:
+            if not isinstance(b, dict):
+                errs.append('look.face.brow must be an object or null')
+            else:
+                for k, lo, hi in (('arch', 0, 1), ('weight', 0.5, 1.6)):
+                    v = b.get(k)
+                    if v is not None and (not isinstance(v, (int, float)) or not lo <= v <= hi):
+                        errs.append(f'look.face.brow.{k} must be between {lo} and {hi}, got {v!r}')
     hair = look.get('hair') or {}
     if not isinstance(hair, dict):
         errs.append('look.hair must be an object')
@@ -411,6 +455,11 @@ def load_spec(cid):
             else:
                 choice(v, 'style', opts, f'look.{key}')
                 colour(v, 'color', f'look.{key}', key == 'hat')
+                if key == 'hat':
+                    colour(v, 'patch', 'look.hat')
+                w = v.get('weight') if key == 'beard' else None
+                if w is not None and (not isinstance(w, (int, float)) or not 0.3 <= w <= 1.5):
+                    errs.append(f'look.beard.weight must be between 0.3 and 1.5, got {w!r}')
     g = look.get('glasses')
     if g is not None:
         if not isinstance(g, dict):
@@ -425,11 +474,11 @@ def load_spec(cid):
     choice(o, 'top', TOPS, 'look.outfit')
     choice(o, 'legs', LEGS, 'look.outfit')
     choice(o, 'footwear', FOOTWEAR, 'look.outfit')
-    for k in ('shirt', 'jacket', 'tie', 'badge', 'trousers', 'socks', 'shoes', 'soles'):
+    for k in ('shirt', 'jacket', 'lining', 'hood', 'trim', 'tie', 'badge', 'trousers', 'socks', 'shoes', 'soles'):
         colour(o, k, 'look.outfit')
-    if o.get('top', 'tshirt') in ('hoodie', 'blazer', 'jacket') and not o.get('jacket'):
+    if o.get('top', 'tshirt') in ('hoodie', 'blazer', 'jacket', 'puffer') and not o.get('jacket'):
         errs.append(f'look.outfit.jacket (colour) is required for top "{o.get("top")}"')
-    if o.get('top', 'tshirt') in ('tshirt', 'shirt', 'blazer', 'jacket') and not o.get('shirt'):
+    if o.get('top', 'tshirt') in ('tshirt', 'shirt', 'blazer', 'jacket', 'puffer') and not o.get('shirt'):
         errs.append(f'look.outfit.shirt (colour) is required for top "{o.get("top", "tshirt")}"')
     if errs:
         raise SpecError(f'{cid}: bad spec {path}:\n  - ' + '\n  - '.join(errs))
@@ -446,6 +495,7 @@ class Body:
         self.wz = 1 + (self.wx - 1) * 0.7
         self.limb = 1 + (self.wx - 1) * 0.8
         self.hs = spec.get('headScale', 1.0)
+        self.jaw = ((spec.get('look') or {}).get('face') or {}).get('jaw', 1.0)
         wx, wz = self.wx, self.wz
         # torso profile (y, rx, rz, cz); front is -z
         T = [(0.775, 0.10, 0.066, 0.0), (0.82, 0.15, 0.094, 0.0), (0.88, 0.17, 0.108, 0.0), (0.93, 0.172, 0.114, 0.0), (0.98, 0.165, 0.112, -0.004),
@@ -489,7 +539,7 @@ class Body:
     # head surface: param direction d on the unit sphere -> point on the (shaped) head
     def head_shape(self, d):
         t = max(0.0, -d.y)
-        return (1 - 0.16 * t * t, 1.0, (1 + 0.06 * t) if d.z < 0 else 1.0)
+        return (1 - (0.16 - 0.3 * (self.jaw - 1)) * t * t, 1.0, (1 + 0.06 * t) if d.z < 0 else 1.0)
 
     def head_point(self, d, off=0.0):
         s = self.head_shape(d)
@@ -530,12 +580,12 @@ def build_mesh(spec, B):
     vol = hair.get('volume', 1.0)
     brows = look.get('brows') or shade(hcol, 0.85)
     lips = look.get('lips') or mix(shade(skin, 0.72), '#a04040', 0.35)
-    outer = jacket if top in ('hoodie', 'blazer', 'jacket') else shirt  # torso / sleeve colour
+    outer = jacket if top in ('hoodie', 'blazer', 'jacket', 'puffer') else shirt  # torso / sleeve colour
     hs = B.hs
     tw = B.torso_w()
 
     # ---------------------------------------------------------------- torso
-    hem = {'tshirt': 0.93, 'hoodie': 0.90, 'shirt': 0.97, 'blazer': 0.86, 'jacket': 0.91}[top]
+    hem = {'tshirt': 0.93, 'hoodie': 0.90, 'shirt': 0.97, 'blazer': 0.86, 'jacket': 0.91, 'puffer': 0.87}[top]
     ys = sorted(set([p[0] for p in B.torso] + [hem, 1.0, 1.1, 1.2, 0.94]))
     prof = [B.prof(y) for y in ys if y >= B.torso[0][0]]
 
@@ -600,7 +650,9 @@ def build_mesh(spec, B):
                 button(0, y, shade(jacket, 0.55))
             ring_at(hem, 0.002, 0.008, shade(jacket, 0.8))
         else:  # zip-up jacket with a stand collar
-            decal(lambda u, v: ((v - 0.5) * 0.012, lerp(1.40, hem, u)), 8, 1, '#9a9ea3', 0.006, surf='gloss')
+            if o.get('trim'):  # coloured piping either side of the zip
+                decal(lambda u, v: ((v - 0.5) * 0.03, lerp(1.40, hem, u)), 8, 1, o['trim'], 0.005)
+            decal(lambda u, v: ((v - 0.5) * 0.012, lerp(1.40, hem, u)), 8, 1, '#9a9ea3', 0.006 + 0.001 * bool(o.get('trim')), surf='gloss')
             m.pipe([(math.cos(a) * 0.072, 1.41, 0.006 + math.sin(a) * 0.066) for a in [2 * math.pi * k / 16 for k in range(16)]],
                    0.02, shade(jacket, 0.9), tw, seg=6, closed=True)
             ring_at(hem, 0.006, 0.014, shade(jacket, 0.8))
@@ -612,6 +664,40 @@ def build_mesh(spec, B):
         if o.get('badge'):
             decal(lambda u, v: (lerp(-0.13, -0.075, u) * B.wx, lerp(1.215, 1.275, v)), 2, 2, o['badge'], 0.006)
             decal(lambda u, v: (lerp(-0.12, -0.085, u) * B.wx, lerp(1.228, 1.262, v)), 2, 2, '#d9b44a', 0.008, surf='gloss')
+    if top == 'puffer':
+        lining = o.get('lining') or shade(jacket, 0.7)
+        hood = o.get('hood') or shade(jacket, 0.88)
+        gap = 0.062 * B.wx  # half-width of the open front
+
+        def open_ring(y, off, r, col, gap=gap):
+            """ring_at round the back only, leaving the open front (|x| < gap) clear."""
+            _, rx, rz, cz = B.prof(y)
+            g = math.asin(min(0.95, gap / (rx + off)))
+            n = 22
+            pts = []
+            for k in range(n + 1):
+                a = lerp(-math.pi / 2 + g, 3 * math.pi / 2 - g, k / n)
+                pts.append((math.cos(a) * (rx + off), y, cz + math.sin(a) * (rz + off)))
+            m.pipe(pts, r, col, tw, seg=6)
+        # the zip top showing down the open front, with its own zip and stand collar
+        decal(lambda u, v: ((v - 0.5) * 2 * lerp(gap * 0.75, gap, u), lerp(1.40, hem, u)), 8, 2, shirt, 0.004)
+        decal(lambda u, v: ((v - 0.5) * 0.008, lerp(1.40, 1.1, u)), 6, 1, shade(shirt, 0.62), 0.007, surf='gloss')
+        m.pipe([(math.cos(a) * 0.066, 1.415, 0.006 + math.sin(a) * 0.06) for a in [2 * math.pi * k / 16 for k in range(16)]],
+               0.013, shirt, tw, seg=6, closed=True)
+        for s in (-1, 1):  # the lining along each edge of the opening
+            decal(lambda u, v, s=s: (s * (lerp(gap * 0.75, gap, u) + 0.016 * v), lerp(1.395, hem + 0.004, u)), 8, 1, lining, 0.009)
+        # puffy quilted bands: ridges round the body, the hem and a big collar with the hood behind it
+        for i, y in enumerate((0.935, 1.015, 1.095, 1.175, 1.255, 1.33)):  # fat baffles; the seams between them shade dark
+            open_ring(y, -0.004, 0.02 - 0.002 * (y > 1.3), shade(jacket, 1.04 if i % 2 else 1.0))
+        open_ring(hem + 0.012, 0.004, 0.02, shade(jacket, 0.86))
+        m.ellipsoid((0, 1.4, 0.075), (0.15 * B.wx, 0.075, 0.09), hood, rigid('chest'), seg=14, rings=8)
+        collar = []
+        for k in range(15):
+            a = lerp(-math.pi / 2 + 0.7, 3 * math.pi / 2 - 0.7, k / 14)
+            collar.append((math.cos(a) * 0.092 * B.wx, 1.4 + 0.012 * math.sin(a), 0.01 + math.sin(a) * 0.084))
+        m.pipe(collar, 0.026, jacket, tw, seg=7)
+        if o.get('badge'):
+            decal(lambda u, v: (lerp(-0.14, -0.095, u) * B.wx, lerp(1.22, 1.26, v)), 2, 2, o['badge'], 0.016)
     if o.get('tie') and top == 'shirt':
         tie = o['tie']
         m.box(B.torso_point(0, 1.37, 0.012), (0.044, 0.034, 0.018), tie, tw)
@@ -637,6 +723,11 @@ def build_mesh(spec, B):
         else:
             cuff = shirt if top == 'blazer' else shade(outer, 0.85)
             m.lathe_y([(0.885, 0.75 * r + 0.006, 0.75 * r + 0.006, 0), (0.85, 0.72 * r + 0.006, 0.72 * r + 0.006, 0)], cuff, aw, seg=10, x0=x)
+        if top == 'puffer':
+            for y in (1.22, 1.14, 1.02, 0.94):
+                rr = rad(y) - 0.004
+                m.pipe([(x + math.cos(a) * rr, y, math.sin(a) * rr) for a in [2 * math.pi * k / 14 for k in range(14)]],
+                       0.016, outer, aw, seg=8, closed=True)
         # hand: mitten + thumb, palm towards the body
         hw = rigid('hand_' + side)
         hy = B.wrist - 0.06
@@ -685,34 +776,109 @@ def build_mesh(spec, B):
     # ---------------------------------------------------------------- head
     hw = rigid('head')
     hc, hr = B.hc, B.hr
+    F = look.get('face') or {}
+    es = F.get('eyes', 1.0)
+    lids = F.get('lids', 0.0)
+    ear_s, ear_out = F.get('ears', 1.0), F.get('earsOut', 0.0)
+    nose_s = F.get('nose', 1.0)
+    smile = F.get('smile', 'smile')
     m.ellipsoid(hc, tuple(hr), skin, hw, seg=24, rings=16, shape=B.head_shape)
     for s in (-1, 1):  # ears
         d = Vector((s * 0.995, -0.08, 0.1)).normalized()
         p = B.head_point(d, -0.004)
-        m.ellipsoid(p, (0.016 * hs, 0.036 * hs, 0.027 * hs), skin, hw, seg=10, rings=6, M=rot_z(s * -0.12))
-        m.ellipsoid(p + Vector((s * 0.008 * hs, 0, -0.002)), (0.008 * hs, 0.022 * hs, 0.014 * hs), shade(skin, 0.86), hw, seg=8, rings=4)
+        Ry = Matrix.Rotation(s * ear_out * 0.75, 3, 'Y')  # sticking out: the ear turns to face forward
+        p = p + Vector((s * 0.008 * ear_out * hs, 0, 0))
+        m.ellipsoid(p, (0.016 * hs * ear_s, 0.036 * hs * ear_s, 0.027 * hs * ear_s), skin, hw, seg=10, rings=6, M=rot_z(s * -0.12) @ Ry)
+        m.ellipsoid(p + Ry @ Vector((s * 0.008 * hs * ear_s, 0, -0.002)), (0.008 * hs * ear_s, 0.022 * hs * ear_s, 0.014 * hs * ear_s),
+                    shade(skin, 0.86), hw, seg=8, rings=4, M=Ry)
     # eyes
     for s in (-1, 1):
         p, n, M = B.face_at(s * 0.37, 0.03)
-        m.ellipsoid(p, (0.026 * hs, 0.03 * hs, 0.013 * hs), '#f7f5f0', hw, seg=12, rings=8, M=M, surf='gloss')
-        ip = p + n * (0.0095 * hs) + M @ Vector((-s * 0.002, -0.002, 0)) * hs
-        m.ellipsoid(ip, (0.0165 * hs, 0.019 * hs, 0.0055 * hs), look.get('eyes') or '#6d8796', hw, seg=12, rings=6, M=M, surf='gloss')
-        pp = p + n * (0.0138 * hs) + M @ Vector((-s * 0.002, -0.002, 0)) * hs
-        m.ellipsoid(pp, (0.0085 * hs, 0.0095 * hs, 0.0032 * hs), '#151517', hw, seg=10, rings=5, M=M, surf='gloss')
-        m.ellipsoid(p + n * (0.0168 * hs) + M @ Vector((0.006, 0.007, 0)) * hs, (0.0038 * hs, 0.0038 * hs, 0.0015 * hs), '#ffffff', hw, seg=6, rings=4, M=M)
-        # brow: chunky bar following the forehead, slightly arched
-        bp, bn, BM = B.face_at(s * 0.37, 0.355, 0.004 * hs)
-        m.box(bp, (0.054 * hs, 0.0125 * hs, 0.012 * hs), brows, hw, M=BM @ rot_z(s * -0.07))
+        e = hs * es
+        m.ellipsoid(p, (0.026 * e, 0.03 * e, 0.013 * e), '#f7f5f0', hw, seg=12, rings=8, M=M, surf='gloss')
+        ip = p + n * (0.0095 * e) + M @ Vector((-s * 0.002, -0.002, 0)) * e
+        m.ellipsoid(ip, (0.0165 * e, 0.019 * e, 0.0055 * e), look.get('eyes') or '#6d8796', hw, seg=12, rings=6, M=M, surf='gloss')
+        pp = p + n * (0.0138 * e) + M @ Vector((-s * 0.002, -0.002, 0)) * e
+        m.ellipsoid(pp, (0.0085 * e, 0.0095 * e, 0.0032 * e), '#151517', hw, seg=10, rings=5, M=M, surf='gloss')
+        m.ellipsoid(p + n * (0.0168 * e) + M @ Vector((0.006, 0.007, 0)) * e, (0.0038 * e, 0.0038 * e, 0.0015 * e), '#ffffff', hw, seg=6, rings=4, M=M)
+        if lids > 0:  # upper lid over the top of the eye, with a dark lash line along its edge
+            c = 1 - 2 * lids
+            lr = (0.0285 * e, 0.0325 * e, 0.0205 * e)
+            m.ellipsoid(p, lr, shade(skin, 0.94), hw, seg=14, rings=10, M=M, keep=lambda d, c=c: d.y > c)
+            q = math.sqrt(max(0.0, 1 - c * c))
+            lash = [p + M @ Vector((q * math.cos(a) * lr[0] * 1.02, c * lr[1], q * math.sin(a) * lr[2] * 1.02))
+                    for a in [lerp(math.pi * 1.02, math.pi * 1.98, k / 8) for k in range(9)]]
+            m.pipe(lash, 0.0019 * hs, mix(brows, '#2a1d16', 0.55), hw, seg=5)
+        brow = F.get('brow')
+        if brow:  # tapered and arched: thick at the inner end, thinning towards the temple
+            arch, wt = brow.get('arch', 0.5), brow.get('weight', 1.0)
+            pts, rs = [], []
+            for k in range(7):
+                t = k / 6
+                bp, _, _ = B.face_at(s * lerp(0.17, 0.58, t), 0.33 + 0.02 * (es - 1) + 0.075 * arch * math.sin(math.pi * min(1.0, t * 1.15)) - 0.03 * t, 0.004 * hs)
+                pts.append(bp)
+                rs.append(lerp(0.0085, 0.0045, t) * wt * hs)
+            m.pipe(pts, rs, brows, hw, seg=6)
+        else:  # brow: chunky bar following the forehead, slightly arched
+            bp, bn, BM = B.face_at(s * 0.37, 0.355, 0.004 * hs)
+            m.box(bp, (0.054 * hs, 0.0125 * hs, 0.012 * hs), brows, hw, M=BM @ rot_z(s * -0.07))
     # nose
     p, n, M = B.face_at(0, -0.19)
-    m.ellipsoid(p + n * (0.004 * hs), (0.019 * hs, 0.026 * hs, 0.022 * hs), shade(skin, 0.97), hw, seg=10, rings=7, M=M)
-    # mouth: a little smile
-    pts = []
-    for k in range(7):
-        u = lerp(-0.25, 0.25, k / 6)
-        p, n, M = B.face_at(u, -0.52 + 0.07 * (u / 0.25) ** 2, 0.002 * hs)
-        pts.append(p)
-    m.pipe(pts, 0.0052 * hs, lips, hw, seg=5)
+    m.ellipsoid(p + n * (0.004 * hs), (0.019 * hs * nose_s, 0.026 * hs * nose_s, 0.022 * hs * nose_s), shade(skin, 0.97), hw, seg=10, rings=7, M=M)
+    if 'nose' in F:  # nostril wings either side of the tip
+        for s in (-1, 1):
+            p, n, M = B.face_at(s * 0.11 * nose_s, -0.25, -0.001 * hs)
+            m.ellipsoid(p, (0.01 * hs * nose_s, 0.009 * hs * nose_s, 0.008 * hs * nose_s), shade(skin, 0.95), hw, seg=10, rings=6, M=M)
+    if smile == 'grin':
+        # an open grin: dark mouth, upper teeth (with braces) and lips, all following the face
+        W = 0.27
+        vtop = lambda u: -0.48 + 0.09 * (u / W) ** 2
+        vbot = lambda u: vtop(u) - 0.006 - 0.13 * math.sqrt(max(0.0, 1 - (u / W) ** 2))
+        vteeth = lambda u: vtop(u) - 0.004 - 0.075 * math.sqrt(max(0.0, 1 - (u / W) ** 2))
+
+        def band(top, bot, lift, col, surf='matte'):
+            m.grid(lambda a, b: B.face_at(lerp(-W, W, a), lerp(top(lerp(-W, W, a)), bot(lerp(-W, W, a)), b), lift)[0],
+                   14, 3, col, hw, lambda c: hc, surf=surf)
+        band(vtop, vbot, 0.0012 * hs, '#5a1f27')
+        band(vtop, vteeth, 0.0024 * hs, '#f3f0e8', 'gloss')
+        if F.get('braces'):
+            mid = lambda u: lerp(vtop(u), vteeth(u), 0.5)
+            wire = [B.face_at(u, mid(u), 0.0034 * hs)[0] for u in [lerp(-W * 0.85, W * 0.85, k / 10) for k in range(11)]]
+            m.pipe(wire, 0.0013 * hs, '#c3c9cf', hw, seg=5, surf='gloss')
+            for k in range(8):
+                u = lerp(-W * 0.75, W * 0.75, k / 7)
+                p, n, M = B.face_at(u, mid(u), 0.0036 * hs)
+                m.box(p, (0.0055 * hs, 0.0055 * hs, 0.0025 * hs), '#b9c0c7', hw, M=M, surf='gloss')
+        for fn, r in ((vtop, 0.0028), (vbot, 0.0042)):
+            pts = [B.face_at(u, fn(u), 0.0026 * hs)[0] for u in [lerp(-W * 1.02, W * 1.02, k / 12) for k in range(13)]]
+            m.pipe(pts, r * hs, lips, hw, seg=5)
+    else:
+        # mouth: a little smile (or a straight line)
+        curve = 0.07 if smile == 'smile' else 0.0
+        pts = []
+        for k in range(7):
+            u = lerp(-0.25, 0.25, k / 6)
+            p, n, M = B.face_at(u, -0.52 + curve * (u / 0.25) ** 2, 0.002 * hs)
+            pts.append(p)
+        m.pipe(pts, 0.0052 * hs, lips, hw, seg=5)
+    if look.get('cheeks'):  # rosy cheeks: three soft rings, strongest in the middle
+        cy = -0.2 if smile == 'grin' else -0.24
+        for s in (-1, 1):
+            for i in range(5):
+                r0, r1 = i / 5, (i + 1) / 5
+                m.grid(lambda a, b, s=s, r0=r0, r1=r1: B.face_at(s * 0.5 + lerp(r0, r1, b) * 0.2 * math.cos(2 * math.pi * a),
+                                                                 cy + lerp(r0, r1, b) * 0.15 * math.sin(2 * math.pi * a), 0.0011 * hs)[0],
+                       18, 1, mix(skin, look['cheeks'], 0.55 * (1 - i / 5) ** 1.3), hw, lambda c: hc)
+    if look.get('freckles'):
+        FR = rng(7)
+        fcol = mix(shade(skin, 0.86), '#c07a4c', 0.3)
+        for i in range(60):
+            u, v = lerp(-0.62, 0.62, FR()), lerp(-0.34, -0.04, FR())
+            if abs(u) < 0.13 and v < -0.12:  # not on the tip of the nose
+                continue
+            p, n, M = B.face_at(u, v, 0.0016 * hs)
+            r = (0.0014 + 0.001 * FR()) * hs
+            m.ellipsoid(p, (r, r, r * 0.3), fcol, hw, seg=6, rings=3, M=M)
 
     # ---------------------------------------------------------------- hair, beard, hat, glasses
     hat = look.get('hat')
@@ -753,7 +919,7 @@ def build_mesh(spec, B):
         hr2 = hr + Vector((off, off, off))
         m.ellipsoid(hc, tuple(hr2), col, w, seg=seg, rings=rings, keep=keep, shape=B.head_shape)
 
-    def hair_cap(col, shape, seg=36, rows=12, w=hw):
+    def hair_cap(col, shape, seg=36, rows=12, w=hw, line=None):
         """A hair shell whose lower edge follows hairline() exactly (no stair steps), from a
         grid in (azimuth, height above the hairline). shape(d) -> radii multipliers."""
         top = 1.0 if hat_line is None else min(1.0, hat_line + 0.1)
@@ -761,7 +927,7 @@ def build_mesh(spec, B):
         for j in range(seg):
             th = 2 * math.pi * j / seg
             d0 = Vector((math.sin(th), 0, -math.cos(th)))
-            y0 = hairline(d0)
+            y0 = (line or hairline)(d0)
             col_ = []
             for i in range(rows + 1):
                 y = lerp(y0, top * 0.995 if hat_line is None else top, (i / rows) ** 0.85)
@@ -785,6 +951,26 @@ def build_mesh(spec, B):
         dark = shade(hcol, 0.82)
         if hstyle == 'buzz':
             hair_cap(mix(hcol, skin, 0.25), hair_shape(0.005 * hs, 0.002 * hs, 0.0))
+        elif hstyle == 'crop':
+            # faded back and sides (a thin shell, half skin), a short textured top, tufts at the front
+            hair_cap(mix(hcol, skin, 0.45), hair_shape(0.0035 * hs, 0.0015 * hs, 0.0))
+
+            def top_line(d):
+                az = abs(math.atan2(d.x, -d.z))
+                return max(hairline(d), lerp(0.42, 0.3, az / math.pi))
+            hair_cap(hcol, hair_shape((0.012 + 0.006 * vol) * hs, 0.004 * hs, 0.0), line=top_line)
+            if not hat:
+                # the fringe: tapered locks from just behind the hairline, pushed forwards and up
+                shades = [shade(hcol, 0.9), hcol, mix(hcol, '#d8b483', 0.15)]
+                for k in range(7):
+                    a = lerp(-0.72, 0.72, k / 6) + (R() - 0.5) * 0.1
+                    d0 = Vector((math.sin(a) * 0.5, 0.82, -math.cos(a) * 0.5)).normalized()
+                    d1 = Vector((math.sin(a) * 0.62, 0.44 + 0.05 * R() + abs(a) * 0.04, -math.cos(a) * 0.82)).normalized()
+                    base = B.head_point(d0, 0.01 * hs)
+                    tip = B.head_point(d1, (0.012 + 0.006 * vol) * hs)
+                    mid = B.head_point((d0 + d1).normalized(), (0.019 + 0.008 * vol) * hs)
+                    w0 = (0.026 + 0.006 * R()) * hs
+                    m.pipe([base, mid, tip], [w0, w0 * 0.75, 0.004 * hs], shades[int(R() * 3)], hw, seg=8)
         elif hstyle == 'curly':
             hair_cap(dark, hair_shape(0.014 * hs, 0.003 * hs, 0.0))
             shades = [shade(hcol, 0.8), hcol, mix(hcol, '#a0714a', 0.22)]
@@ -863,7 +1049,8 @@ def build_mesh(spec, B):
                 u = lerp(-0.3, 0.3, k / 6)
                 p, n, M = B.face_at(u, -0.41 - 0.06 * (u / 0.3) ** 2, 0.008 * hs)
                 pts.append(p)
-            m.pipe(pts, [0.006 * hs, 0.01 * hs, 0.012 * hs, 0.012 * hs, 0.012 * hs, 0.01 * hs, 0.006 * hs], bcol, hw, seg=6)
+            bw = beard.get('weight', 1.0) * hs
+            m.pipe(pts, [0.006 * bw, 0.01 * bw, 0.012 * bw, 0.012 * bw, 0.012 * bw, 0.01 * bw, 0.006 * bw], bcol, hw, seg=6)
 
     if hat:
         hcol2 = hat['color']
@@ -873,6 +1060,10 @@ def build_mesh(spec, B):
             m.ellipsoid(p + Vector((0, 0, -0.05 * hs)), (0.1 * hs, 0.009 * hs, 0.075 * hs), shade(hcol2, 0.85), hw, seg=14, rings=6,
                         keep=lambda d: True, M=Matrix.Rotation(-0.12, 3, 'X'))
             m.ellipsoid(hc + Vector((0, hr.y + 0.03 * hs, 0)), (0.012 * hs, 0.008 * hs, 0.012 * hs), shade(hcol2, 0.8), hw, seg=8, rings=4)
+            if hat.get('patch'):  # a logo patch on the front of the crown, with a dark stripe of lettering
+                v0 = hat_line + 0.13
+                m.grid(lambda a, b: B.face_at(lerp(-0.2, 0.2, a), lerp(v0, v0 + 0.22, b), 0.033 * hs)[0], 6, 3, hat['patch'], hw, lambda c: hc)
+                m.grid(lambda a, b: B.face_at(lerp(-0.15, 0.15, a), lerp(v0 + 0.09, v0 + 0.13, b), 0.0345 * hs)[0], 6, 1, shade(hat['patch'], 0.25), hw, lambda c: hc)
         else:
             def beanie_shape(d):
                 s = B.head_shape(d)
@@ -1570,6 +1761,25 @@ def render_portraits(cid, arm, actions, B, k, H, outdir):
     arm.animation_data.action = None
 
 
+def render_face(cid, arm, actions, B, k, outdir):
+    """Close-ups of the face (front and 3/4), for checking a likeness; not used by the game."""
+    cam = bpy.context.scene.camera
+    arm.animation_data.action = actions['Idle']
+    try:
+        arm.animation_data.action_slot = actions['Idle'].slots[0]
+    except Exception:
+        pass
+    bpy.context.scene.frame_set(0)
+    cam.data.lens = 85
+    target = Vector((0, 0, (B.hc.y - 0.01) * k))
+    frame_h = 0.44 * B.hs * k
+    dist = (frame_h / 2) / math.tan(math.atan(12 / 85))
+    for name, d in (('front', (0, 1.0, 0.04)), ('34', (0.62, 1.0, 0.06)), ('side', (1.0, 0.12, 0.04))):
+        look_from(cam, target, d, dist)
+        render(os.path.join(outdir, f'{cid}-face-{name}.png'), 640, 640)
+    arm.animation_data.action = None
+
+
 def render_contact(cid, arm, actions, clips, H, outdir):
     """Grid of small renders of animation frames, on a floor, side-ish view, labelled."""
     import numpy as np
@@ -1701,6 +1911,11 @@ def build(cid, opts):
     if not opts['no_renders']:
         setup_render()
         render_portraits(cid, arm, actions, B, k, H, outdir)
+    if opts.get('face'):
+        if not bpy.context.scene.camera:
+            setup_render()
+            setup_studio(H)
+        render_face(cid, arm, actions, B, k, opts['face'])
     contact = None
     if opts['contact']:
         if not bpy.context.scene.camera:
@@ -1722,7 +1937,7 @@ def build(cid, opts):
 
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    opts = {'contact': None, 'no_renders': False, 'blend': False}
+    opts = {'contact': None, 'no_renders': False, 'blend': False, 'face': None}
     ids = []
     i = 0
     while i < len(argv):
@@ -1730,6 +1945,10 @@ def main():
         if a == '--contact':
             opts['contact'] = os.path.abspath(argv[i + 1])
             os.makedirs(opts['contact'], exist_ok=True)
+            i += 1
+        elif a == '--face':
+            opts['face'] = os.path.abspath(argv[i + 1])
+            os.makedirs(opts['face'], exist_ok=True)
             i += 1
         elif a == '--no-renders':
             opts['no_renders'] = True
