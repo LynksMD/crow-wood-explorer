@@ -12,15 +12,11 @@ export const NEWS = [
     ],
   },
   {
-  },
-  {
     id: '2026-12-16-leaflets',
     date: '16 Dec 2026',
     items: [
       'Bev at the chippy has a job going too: posting menus through twelve letterboxes. No bikes on this one, you walk up to every door. £3 if you\'re quick',
     ],
-  },
-  {
   },
   {
     id: '2026-12-16-car-washing',
