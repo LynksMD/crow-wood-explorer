@@ -15,7 +15,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.evaluateOnNewDocument(() => {
   localStorage.setItem('explorer.quality', '2');
-  localStorage.removeItem('explorer.profile');
+  localStorage.removeItem('explorer.save');
 });
 await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => window.game?.menu && document.querySelector('#btn-freeroam:not(:disabled)'), { timeout: 180000 });
@@ -112,10 +112,10 @@ try {
   check('car entry, drive, and exit', carSetup && driving && !await state(() => !!window.game.vehicles?.driving), `vehicle available=${carSetup}, entered=${driving}`);
 
   // 10. Browser-backed records survive reload.
-  const storedBefore = await state(() => ({ progress: window.game.profile?.data?.progress, raw: localStorage.getItem('explorer.profile') }));
+  const storedBefore = await state(() => ({ progress: window.game.profile?.data?.progress, raw: localStorage.getItem('explorer.save') }));
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.game?.menu && document.querySelector('#btn-freeroam:not(:disabled)'), { timeout: 180000 });
-  const storedAfter = await state(() => ({ progress: window.game.profile?.data?.progress, raw: localStorage.getItem('explorer.profile') }));
+  const storedAfter = await state(() => ({ progress: window.game.profile?.data?.progress, raw: localStorage.getItem('explorer.save') }));
   check('records persist after reload', JSON.stringify(storedAfter) === JSON.stringify(storedBefore), 'profile data unchanged');
 } finally {
   console.log(`\n${checks.filter((x) => x.passed).length}/${checks.length} flows passed`);

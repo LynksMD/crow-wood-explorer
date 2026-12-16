@@ -43,11 +43,14 @@ export class Room {
   /**
    * @param {string} code
    * @param {{ profiles?: { load(token):Promise<object|null>, save(token, data):Promise<void> },
+   *           accounts?: { load(userId):Promise<{ username, profile }|null>, save(userId, profile):Promise<void> },
    *           now?: () => number, timers?: { setTimeout, clearTimeout }, log?: Function, onEmpty?: Function }} opts
+   *   accounts: signed-in players' progress lives in their account save (server/accounts.js), not the token profile
    */
-  constructor(code, { profiles = null, now = () => Date.now(), timers = globalThis, log = () => {}, onEmpty = () => {}, clockShift = 0 } = {}) {
+  constructor(code, { profiles = null, accounts = null, now = () => Date.now(), timers = globalThis, log = () => {}, onEmpty = () => {}, clockShift = 0 } = {}) {
     this.code = code;
     this.profiles = profiles;
+    this.accounts = accounts;
     this.now = now;
     this.timers = timers;
     this.log = log;
@@ -72,13 +75,16 @@ export class Room {
 
   /* ------------------------------------------------------------ connections */
 
-  /** A new socket. Returns false (and closes it) when the lobby already holds too many. */
-  connect(conn) {
+  /**
+   * A new socket. Returns false (and closes it) when the lobby already holds too many.
+   * `accountId`: the signed-in account behind this connection, as the server resolved it from the session cookie (never from the client).
+   */
+  connect(conn, { accountId = null } = {}) {
     if (this.conns.size >= MAX_CONNS) {
       try { conn.close(4009, 'busy'); } catch { /* gone */ }
       return false;
     }
-    const c = { player: null, tokens: 40, last: this.now(), strikes: 0 };
+    const c = { player: null, tokens: 40, last: this.now(), strikes: 0, accountId: typeof accountId === 'string' && accountId ? accountId : null };
     this.conns.set(conn, c);
     c.helloTimer = this.timers.setTimeout(() => {
       if (!c.player) this.drop(conn, 4000, 'no hello');
@@ -154,7 +160,9 @@ export class Room {
     if (c.player || c.joining) return;
     let name = cleanName(msg.name) || 'Player';
     const character = cleanCharacter(msg.character) || 'explorer';
-    const token = typeof msg.token === 'string' && /^[a-f0-9]{32}$/.test(msg.token) ? msg.token : randomToken();
+    let token = typeof msg.token === 'string' && /^[a-f0-9]{32}$/.test(msg.token) ? msg.token : randomToken();
+    // (a token only gets back into a slot signed in as the same account, or as a guest for a guest's)
+    if ([...this.players.values()].some((p) => p.token === token && (p.account?.id ?? null) !== c.accountId)) token = randomToken();
 
     // Coming back (dropped connection, reload, second tab): same slot, same id.
     const existing = [...this.players.values()].find((p) => p.token === token);
@@ -188,8 +196,11 @@ export class Room {
     }
     this.timers.clearTimeout(c.helloTimer);
     c.joining = true;
-    let profile = null;
-    try { profile = this.profiles ? await this.profiles.load(token) : null; } catch (err) { this.log('profile load failed', err); }
+    let profile = null, account = null;
+    try {
+      const a = c.accountId && this.accounts ? await this.accounts.load(c.accountId) : null;
+      if (a) { account = { id: c.accountId, username: a.username }; profile = a.profile; } else profile = this.profiles ? await this.profiles.load(token) : null;
+    } catch (err) { this.log('profile load failed', err); }
     c.joining = false;
     if (!this.conns.has(conn)) return; // left while we were loading
     if (this.players.size >= MAX_PLAYERS) {
@@ -198,7 +209,7 @@ export class Room {
     }
     name = this.uniqueName(name, null);
     const p = {
-      id: this.nextId++, token, name, character, conn, away: false,
+      id: this.nextId++, token, account, name, character, conn, away: false,
       p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: fairProfile(profile, null, 0, this.now()), saveAt: this.now(), dirty: false, savedAt: 0, graceTimer: null,
       joinedAt: this.now(), seen: {}, wins: 0, // what the server saw them earn here (server/fairplay.js witnessed)
@@ -232,6 +243,7 @@ export class Room {
       clock: Math.round(this.parkClock() * 100) / 100,
       keeper: this.keeper && this.now() - this.keeperAt < 5000 ? this.keeper : null,
       down: this.keeperDownTonight() || undefined,
+      account: p.account ? { username: p.account.username } : null,
     };
   }
 
@@ -638,7 +650,7 @@ export class Room {
 
   /** Writes the profile at most every 20 s (storage writes are limited on the free tier), and on leaving. */
   persist(p, force) {
-    if (!this.profiles || !p.dirty) return;
+    if (!(p.account ? this.accounts : this.profiles) || !p.dirty) return;
     const t = this.now();
     if (!force && t - p.savedAt < 20000) {
       if (!p.saveTimer) p.saveTimer = this.timers.setTimeout(() => { p.saveTimer = null; this.persist(p, true); }, 20000 - (t - p.savedAt));
@@ -648,7 +660,10 @@ export class Room {
     p.saveTimer = null;
     p.dirty = false;
     p.savedAt = t;
-    Promise.resolve(this.profiles.save(p.token, p.profile)).catch((err) => this.log('profile save failed', err));
+    const saving = p.account
+      ? this.accounts.save(p.account.id, { progress: p.profile.progress, equipped: p.profile.equipped })
+      : this.profiles.save(p.token, p.profile);
+    Promise.resolve(saving).catch((err) => this.log('profile save failed', err));
   }
 
   /* --------------------------------------------------------------- output */
