@@ -23,6 +23,7 @@ import { PlayKit } from './game/playground/PlayKit.js';
 import { PERSON_SHOVES } from './world/collision.js';
 import { Life } from './game/life/Life.js';
 import { Interiors } from './game/interiors/Interiors.js';
+import { Money } from './game/money.js';
 import { ChallengeBoard } from './game/ChallengeBoard.js';
 import { feel } from './game/feel.js';
 import { Weather } from './world/weather.js';
@@ -222,6 +223,7 @@ async function main() {
 
   // Saved progress + online lobbies (up to 4 players)
   const profile = new Profile();
+  const money = new Money(profile, document.getElementById('money')); // (START_POUNDS in src/game/money.js)
   football.onResult = (won) => { profile.add('onceBounceGames'); if (won) profile.add('onceBounceWins'); };
   online = new Online({ scene, world, player, library, hud, football, profile, getCharacterId: () => playerCharId });
   // Parked cars and vans you can break into and drive (src/game/Vehicles.js)
@@ -256,6 +258,7 @@ async function main() {
   interiors = new Interiors({ world, scene, player, follow, hud, atmosphere, graphics });
   await interiors.loadStaff();
   interiors.play = play;
+  interiors.money = money;
   interiors.online = online;
   online.interiors = interiors;
   // Ambient life: people on the pavements, dog walkers in the park, traffic, crows (src/game/life)
@@ -299,7 +302,7 @@ async function main() {
     follow.reset(player);
     online.travelled?.(); // (a lobby's server puts you back if you just appear somewhere)
   };
-  john = new John({ world, scene, player, follow, camera, pcsos, hud, respawn });
+  john = new John({ world, scene, player, follow, camera, pcsos, money, hud, respawn });
   await john.load();
   // compile every shader + upload all geometry/textures now, not on first sight of each area
   await graphics.warmUp();
@@ -439,7 +442,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, john, profile, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -663,6 +666,7 @@ async function main() {
     if (!menu.isOpen) pcsos.update(dt, { enabled: STORY_ON && !online.active, hidden: !!interiors.inside }); // witnesses and the PCSOs
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
+    money.update();
     for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
     const shownNpcs = npcLabels.filter((l) => l.npc.object.visible); // (Lano hiding in a den: no name giving him away)
     hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels(), ...pcsos.labels(), ...story.labels()], camera, player.position);

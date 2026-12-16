@@ -4,11 +4,12 @@ import { Character } from '../characters/Character.js';
 import { pointInPoly } from '../../shared/arena.js';
 import { NavGrid } from './story/nav.js';
 import { sfx } from './sfx.js';
+import { formatMoney } from './money.js';
 import { applyPose, resetPose } from '../characters/poses.js';
 import {
   TALK_AT, SHOUT_AT, LOSE_AT, COOLDOWN, CHASE_SPEED, STROLL_SPEED, AFTER_ATTACK, STAB,
   SHOUTS, LOST, PAID, SNAPS, LAST_STRAW, DISARMED, DEATH, HUFFS,
-  pick, pickAsk, askRound, angerAfter, outcome, overShoulder, fightResult, slowAt,
+  pick, pickAsk, askPence, askRound, angerAfter, outcome, overShoulder, fightResult, slowAt,
 } from './johnRules.js';
 
 const DEF = {
@@ -44,8 +45,8 @@ const ease = (x) => x * x * (3 - 2 * x);
  * his lines are in johnRules.js.
  */
 export class John {
-  constructor({ world, scene, player, follow, camera, pcsos, hud = null, respawn = null }) {
-    Object.assign(this, { world, scene, player, follow, camera, pcsos, hud, respawn });
+  constructor({ world, scene, player, follow, camera, pcsos, money, hud = null, respawn = null }) {
+    Object.assign(this, { world, scene, player, follow, camera, pcsos, money, hud, respawn });
     this.state = 'roam';
     this.anger = 0;
     this.shown = 0; // the meter, easing towards anger
@@ -296,11 +297,16 @@ export class John {
 
   /** Your answer: cut to you saying it, over his shoulder. */
   answer(option) {
-    this.sc.kind = option.kind;
+    let { kind, text } = option;
+    if (kind === 'pay' && !this.money.spend(askPence(this.sc.amount))) {
+      kind = 'broke';
+      text = this.money.balance ? `I'd give you ${this.sc.amount}, but I've only got ${formatMoney(this.money.balance)}.` : 'I would, but I\'ve got nothing left.';
+    }
+    this.sc.kind = kind;
     this.next('reply');
-    this.show('You', option.text);
+    this.show('You', text);
     this.shot('you');
-    if (option.kind === 'pay') this.player.character.trigger?.('Use');
+    if (kind === 'pay') this.player.character.trigger?.('Use');
     sfx.ui('select');
   }
 

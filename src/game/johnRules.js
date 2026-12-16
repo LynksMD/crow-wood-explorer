@@ -54,6 +54,9 @@ export const ASKS = [
   { amount: '£1', chance: 0.15 },
 ];
 
+/** '20p' → 20, '£1' → 100: what paying him costs you, in pence. */
+export const askPence = (amount) => (amount.startsWith('£') ? Math.round(amount.slice(1) * 100) : parseInt(amount, 10));
+
 export function pickAsk(rnd = Math.random) {
   let r = rnd();
   for (const a of ASKS) if ((r -= a.chance) < 0) return a.amount;
@@ -61,7 +64,8 @@ export function pickAsk(rnd = Math.random) {
 }
 
 /** How much each kind of answer adds to his anger (0–1): somewhere between the two numbers. */
-export const TEMPER = { pay: [-0.3, -0.2], polite: [0.08, 0.18], cheeky: [0.3, 0.42] };
+// (broke: you said you'd pay, and couldn't)
+export const TEMPER = { pay: [-0.3, -0.2], broke: [0.05, 0.12], polite: [0.08, 0.18], cheeky: [0.3, 0.42] };
 
 /** His anger after an answer, 0 (calm) to 1 (he snaps). */
 export function angerAfter(anger, kind, rnd = Math.random) {
@@ -87,6 +91,7 @@ export const LAST_STRAW = ['Right. Your choice, pal.', 'Wrong answer, mate.', 'A
 export const DISARMED = ['Argh! Me hand!', 'Alright, alright! I\'m going!', 'You\'re mental, you!'];
 export const DEATH = ['All for {n}.', 'He only wanted {n}.', 'Should\'ve given him the {n}.'];
 export const HUFFS = {
+  broke: ['Skint as well, are ya?', 'Pull the other one.', 'You\'re worse off than me!'],
   polite: ['Hmm. Everyone says that.', 'Yeah, yeah. Heard it before.', 'Oh aye? Is that right?'],
   cheeky: ['You what?!', 'Watch your mouth, you!', 'Don\'t get clever with me!'],
 };

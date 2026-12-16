@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-money',
+    date: '16 Dec 2026',
+    items: [
+      'You\'ve got money now: £20 to start with, shown by the minimap. The shops, the chippy and the pub charge for what you buy',
+    ],
+  },
+  {
     id: '2026-12-16-john-knife',
     date: '16 Dec 2026',
     items: [

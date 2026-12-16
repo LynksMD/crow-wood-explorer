@@ -195,6 +195,12 @@ John wanders Crow Wood Park in a mustard bobble hat and a purple trackie, after 
 
 He leaves you be while you're driving, on the play equipment, in a shop or in the middle of a game, and at night while the park keeper's chasing you or you're hiding in a bush.
 
+## Money
+
+Everyone starts with **£20**, shown to the left of the minimap. Paying 20p John comes out of it too. The corner shop, the chippy and the pub take the price off when you buy something (the prompt says how much, and the chippy charges what's on its board). If you can't afford something they tell you how much you're short and offer you the next thing. Your money is saved with your other progress and is the same whichever character you play as. There's no way to earn more yet.
+
+To change the starting amount, change `START_POUNDS` in `src/game/money.js`; people who've already played get the difference too. Prices are in pence, at the end of each line under `buys` in `src/game/interiors/rooms.js`. To give yourself money while testing, use `game.money.earn(500)` (pence) in the browser console.
+
 ## Challenges, hidden crows and things to wear
 
 Press `J` (or **★ Challenges**) for the challenge board. There are three **daily** challenges (new at midnight) and three **weekly** ones (new on Monday), built from the records the game already keeps: swing jumps, slide speed, roundabout spins, monkey bars, skateboard air and spins, drifts, Once Bounce, and the crows. Everyone gets the same challenges on the same day. Today's list sits under the minimap. Challenges earn **stars**, and a daily challenge done keeps your **streak** going.
@@ -543,6 +549,7 @@ src/world/bushes.js         Bushes round the edge of the park: where they go (ne
 src/world/lampGlow.js       The pools of light under the street and park lamps at night
 src/game/John.js            20p John: wandering, chasing, the cutscene and its camera, the anger meter
 src/game/johnRules.js       His ranges, lines and temper (no three.js; tested by npm test)
+src/game/money.js           Your money: the starting amount, spending and earning (tested by npm test)
 src/game/sfx.js             Little synthesised sound effects (Once Bounce, engine, horn, alarm, crashes)
 src/game/vehicleSim.js      Car physics: grip, drift, handbrake, collisions (no three.js; tested by npm test)
 src/game/Vehicles.js        Taking and driving the parked cars and vans (shunts, bins, jumps, drift score), and cars online

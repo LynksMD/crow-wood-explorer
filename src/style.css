@@ -208,7 +208,7 @@ body.touch .on-keys { display: none; }
 }
 
 /* Place */
-#place { top: 14px; left: 14px; max-width: min(360px, calc(100vw - 230px)); }
+#place { top: 14px; left: 14px; max-width: min(360px, calc(100vw - 320px)); }
 #place-name { font-size: 18px; font-weight: 700; }
 #place-sub { font-size: 12px; color: var(--muted); }
 #where { margin-top: 6px; font-size: 13px; color: var(--accent); font-weight: 600; }
@@ -221,6 +221,10 @@ body.touch .on-keys { display: none; }
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
   cursor: pointer;
 }
+
+/* Your money, left of the minimap (src/game/money.js) */
+#money { top: 14px; right: 206px; padding: 5px 11px; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd24a; }
+body.in-match #money { display: none; }
 
 /* Position */
 #position { right: 14px; bottom: 30px; text-align: right; }
@@ -354,7 +358,8 @@ body.in-match #guide, body.in-match #coach { display: none; }
 /* Small screens */
 @media (max-width: 640px) {
   #minimap { width: 120px; height: 120px; }
-  #place { max-width: calc(100vw - 160px); padding: 8px 10px; }
+  #money { right: 142px; padding: 4px 8px; font-size: 14px; }
+  #place { max-width: calc(100vw - 236px); padding: 8px 10px; }
   #place-name { font-size: 15px; }
   #position { bottom: 28px; padding: 8px 10px; }
   #position .buttons button { font-size: 11px; padding: 4px 7px; }
@@ -716,7 +721,8 @@ body.touch .sd-keys { bottom: calc(11vh + 120px); }
 .label-alert { color: #ffd54a; font-size: 24px; font-weight: 900; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
 
 /* 20p John (src/game/John.js): the cutscene (everything else on the screen goes), and the plate over his head */
-body.in-cutscene > :not(#app, #menu, #help, #john-scene, #john-plate, #john-black) { visibility: hidden; }
+body.in-cutscene > :not(#app, #menu, #help, #john-scene, #john-plate, #john-black, #money) { visibility: hidden; }
+body.in-cutscene #money { top: calc(7vh + 12px); right: 14px; } /* (clear of the black bar) */
 #john-scene { position: fixed; inset: 0; z-index: 21; pointer-events: none; }
 #john-scene[hidden], #john-plate[hidden] { display: none; }
 #john-scene::before, #john-scene::after { content: ''; position: absolute; left: 0; right: 0; height: 7vh; background: #000; }
