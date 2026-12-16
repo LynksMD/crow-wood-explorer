@@ -65,6 +65,9 @@ export class Vehicles {
     Object.assign(this, { world, scene, player, hud, follow, renderer });
     this.slots = world.parkedVehicles || [];
     this.live = new Map(); // slot id → Vehicle (taken at least once)
+    // one-off vehicles with their own model and no parking spot (Shep's van, src/game/shepVan):
+    // id → slot { id, x, z, rot, van, color, colliders: [], custom: { label, build(), owned(), keep() } }
+    this.extraSlots = new Map();
     this.driving = null; // the Vehicle I'm in
     this.breakIn = null; // { v, t, alarm }
     this.jack = null; // pulling a driver out of a traffic car: { car, phase, t, … }
@@ -143,7 +146,7 @@ export class Vehicles {
   vehicle(id) {
     let v = this.live.get(id);
     if (v) return v;
-    const slot = id >= AMBIENT ? ambientSlot(id) : this.slots[id];
+    const slot = this.extraSlots.get(id) || (id >= AMBIENT ? ambientSlot(id) : this.slots[id]);
     if (!slot) return null;
     v = new Vehicle(this, slot);
     this.live.set(id, v);
@@ -155,7 +158,7 @@ export class Vehicles {
   respawn(v) {
     v.dispose();
     this.live.delete(v.slot.id);
-    if (!v.slot.ambient) this.setParked(v.slot, true); // (a carjacked one just goes)
+    if (!v.slot.ambient && !v.slot.custom) this.setParked(v.slot, true); // (a carjacked one, or a one-off, just goes)
   }
 
   /** True if nothing else (another live car, or traffic) is sitting where v was parked, so it can go back. */
@@ -297,7 +300,7 @@ export class Vehicles {
         if (moving) this.effects(v, dt, { throttle: 0, handbrake: v.locked });
         if (v.state.vx || v.state.vz) v.touched = now;
         else if (v.left && !v.reported && now - v.reportedAt > 0.4) this.report(v); // (the server takes one every 250 ms)
-        if (now - v.touched > RESPAWN_IDLE && !this.anyoneNear(v, 30) && v !== this.breakIn?.v && this.slotClear(v)) this.respawn(v);
+        if (now - v.touched > RESPAWN_IDLE && !v.slot.custom?.keep?.() && !this.anyoneNear(v, 30) && v !== this.breakIn?.v && this.slotClear(v)) this.respawn(v);
       }
       v.sync(dt);
     }
@@ -328,10 +331,12 @@ export class Vehicles {
     }
     const id = near.v ? near.v.slot.id : near.slot.id;
     const taken = near.v && near.v.driver !== null ? this.online?.driverOf(id) || 'Someone' : this.online?.driverOf(id);
-    const what = (near.v?.type || VEHICLE_TYPES[near.slot.van ? 'van' : 'car']).label;
-    if (taken) return `${taken} is driving this ${what}`;
+    const custom = near.v?.slot.custom;
+    const what = custom?.label || `the ${(near.v?.type || VEHICLE_TYPES[near.slot.van ? 'van' : 'car']).label}`;
+    if (taken) return `${taken} is driving ${custom ? what : what.replace('the ', 'this ')}`;
     if (fPressed) this.startBreakIn(near);
-    return near.v && !near.v.locked ? `F get in the ${what}` : `F break into the ${what}`;
+    if (custom?.owned?.()) return 'F get in your van'; // (your own: no breaking in)
+    return near.v && !near.v.locked ? `F get in ${what}` : `F break into ${what}`;
   }
 
   anyoneNear(v, r) {
@@ -347,7 +352,7 @@ export class Vehicles {
     const p = this.player.position;
     this.player.velocity.set(0, 0, 0);
     this.player.facing = Math.atan2(-(v.state.x - p.x), -(v.state.z - p.z));
-    if (!v.locked) {
+    if (!v.locked || v.slot.custom?.owned?.()) {
       this.breakIn = { v, t: BREAK_IN_TIME - 0.3, alarm: false };
       return;
     }
@@ -1130,7 +1135,7 @@ class Vehicle {
   constructor(mgr, slot) {
     this.mgr = mgr;
     this.slot = slot;
-    this.type = VEHICLE_TYPES[slot.van ? 'van' : 'car'];
+    this.type = slot.custom?.type || VEHICLE_TYPES[slot.van ? 'van' : 'car'];
     this.state = createVehicleState(slot.x, slot.z, slot.rot);
     this.driver = null; // 'me', a remote player's id, or null
     this.locked = true;
@@ -1146,12 +1151,37 @@ class Vehicle {
     this.airTime = 0;
     this.landed = null; // { airTime, hit } the frame it comes down
 
-    const m = mgr.model(slot.van);
-    const { paint, trim } = mgr.materials;
     this.group = new THREE.Group();
     this.group.name = `vehicle:${slot.id}`;
     this.chassis = new THREE.Group();
     this.group.add(this.chassis);
+    if (slot.custom) this.buildCustom(slot.custom);
+    else this.buildShared(slot);
+    this.solid = this.type.circles.map(() => mgr.world.collision.addDynamicCircle(slot.x, slot.z, this.type.radius, { kind: 'car' }));
+    this.prevSolid = true;
+    this.placeSolid();
+    mgr.scene.add(this.group);
+    this.sync(0);
+  }
+
+  /** A one-off with its own model (src/game/shepVan): its meshes, four wheel groups, its brake-light quads. */
+  buildCustom(custom) {
+    const m = custom.build();
+    this.model = m;
+    this.chassis.add(m.object);
+    this.wheelPos = m.wheelPos;
+    this.wheelObjs = m.wheels;
+    for (const w of m.wheels) this.group.add(w);
+    this.lights = new THREE.Mesh(m.lights, this.mgr.fx.lights.brake);
+    this.lights.visible = false;
+    this.chassis.add(this.lights);
+  }
+
+  /** A parked car's look: count-1 instanced meshes on the parked cars' own geometry and materials. */
+  buildShared(slot) {
+    const mgr = this.mgr;
+    const m = mgr.model(slot.van);
+    const { paint, trim } = mgr.materials;
     const one = (geo, mat, n = 1) => {
       const mesh = new THREE.InstancedMesh(geo, mat, n);
       for (let i = 0; i < n; i++) mesh.setMatrixAt(i, _m.identity());
@@ -1173,11 +1203,6 @@ class Vehicle {
     this.lights = new THREE.Mesh(m.lights, mgr.fx.lights.brake);
     this.lights.visible = false;
     this.chassis.add(this.lights);
-    this.solid = this.type.circles.map(() => mgr.world.collision.addDynamicCircle(slot.x, slot.z, this.type.radius, { kind: 'car' }));
-    this.prevSolid = true;
-    this.placeSolid();
-    mgr.scene.add(this.group);
-    this.sync(0);
   }
 
   /** Dynamic collision circles on (parked / someone else driving) or off (I'm driving it). */
@@ -1281,14 +1306,16 @@ class Vehicle {
     this.wheelPos.forEach(([x, y0, z], i) => {
       const front = z < 0;
       _q.setFromAxisAngle(UP, front ? -s.steer : 0).multiply(_q2);
-      this.wheels.setMatrixAt(i, _m.compose(_v.set(x, y0, z), _q, _one));
+      if (this.wheelObjs) { this.wheelObjs[i].position.set(x, y0, z); this.wheelObjs[i].quaternion.copy(_q); }
+      else this.wheels.setMatrixAt(i, _m.compose(_v.set(x, y0, z), _q, _one));
     });
-    this.wheels.instanceMatrix.needsUpdate = true;
+    if (!this.wheelObjs) this.wheels.instanceMatrix.needsUpdate = true;
     if (this.driver !== 'me') this.placeSolid();
   }
 
   dispose() {
     this.group.removeFromParent();
+    this.model?.dispose?.();
     const dyn = this.mgr.world.collision.dynamic;
     for (const c of this.solid) {
       c.disabled = true;
