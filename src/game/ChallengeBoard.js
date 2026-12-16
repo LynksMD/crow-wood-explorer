@@ -192,10 +192,15 @@ export class ChallengeBoard {
     if (key === this.trackerKey) return;
     this.trackerKey = key;
     el.replaceChildren();
-    const head = h('div', 'goals-head', 'Today');
+    const allDone = list.every((ch, i) => C.isDone(ch, slot.values[i]));
+    const doneCount = list.filter((ch, i) => C.isDone(ch, slot.values[i])).length;
+    // collapsed it's just this line; it opens up on hover, and for a few seconds when something changes
+    const head = h('div', 'goals-head', `Today ${doneCount}/${list.length}`);
     head.append(h('span', 'goals-stars', `★ ${this.p.stars || 0}`));
     el.append(head);
-    const allDone = list.every((ch, i) => C.isDone(ch, slot.values[i]));
+    // (not straight away on a phone: it'd sit on top of Lano's guide)
+    if (this.trackerShown || window.innerWidth > 640) this.peek(this.trackerShown ? 6 : 8);
+    this.trackerShown = true;
     if (allDone) {
       el.append(h('div', 'goal done', 'All done! New ones tomorrow.'));
     } else {
@@ -207,6 +212,15 @@ export class ChallengeBoard {
       });
     }
     el.append(h('div', 'goals-key', 'J: challenge board'));
+  }
+
+  /** Open the "Today" list up for a few seconds (it's a single line otherwise). */
+  peek(seconds) {
+    const el = this.$('goals');
+    if (!el) return;
+    el.classList.add('peek');
+    clearTimeout(this.peekTimer);
+    this.peekTimer = setTimeout(() => el.classList.remove('peek'), seconds * 1000);
   }
 
   render() {

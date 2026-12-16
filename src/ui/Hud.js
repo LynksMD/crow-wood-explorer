@@ -10,8 +10,6 @@ export class Hud {
   constructor({ config }) {
     this.config = config;
     this.$ = (id) => document.getElementById(id);
-    this.$('place-name').textContent = config.name;
-    this.$('place-sub').textContent = config.subtitle || '';
     document.title = `${config.name} — Explorer`;
     this.labelsEl = this.$('labels');
     this.labelEls = new Map();
@@ -23,6 +21,21 @@ export class Hud {
     this.$('btn-copy').addEventListener('click', () => this.copyPosition());
     this.$('btn-help').addEventListener('click', () => this.toggleHelp());
     this.$('help-close').addEventListener('click', () => this.toggleHelp(false));
+
+    // ☰: the options list (challenges, character, wait, graphics, controls, main menu). Picking
+    // one, clicking anywhere else or Esc closes it.
+    this.$('btn-more').addEventListener('click', (e) => { e.currentTarget.blur(); this.toggleOptions(); });
+    this.$('hud-menu').addEventListener('click', (e) => { if (e.target.closest('button')) this.toggleOptions(false); });
+    document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#character')) this.toggleOptions(false); });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.optionsOpen) { e.stopImmediatePropagation(); this.toggleOptions(false); } }, true);
+  }
+
+  toggleOptions(force) {
+    const open = force ?? !this.optionsOpen;
+    if (open === !!this.optionsOpen) return;
+    this.optionsOpen = open;
+    this.$('hud-menu').hidden = !open;
+    this.$('btn-more').setAttribute('aria-expanded', String(open));
   }
 
   setLoading(text, progress) {
@@ -143,6 +156,11 @@ export class Hud {
     if (text !== this.lastWhere) {
       this.lastWhere = text;
       this.$('where').textContent = text;
+      // show the new place for a few seconds, then fade it out of the way
+      const el = this.$('place');
+      el.classList.add('show');
+      clearTimeout(this.whereTimer);
+      this.whereTimer = setTimeout(() => el.classList.remove('show'), 5000);
     }
   }
 
