@@ -1,6 +1,12 @@
 # Player accounts: the server
 
-Accounts are optional. Guests play as before, with progress in the browser and a token profile for lobbies. A player who signs up gets a **username + password** account, and their progress is saved on the server and follows them to any browser. Recovery is through a **one-time recovery code** shown at sign-up. There's no email and no personal data.
+Accounts are optional. Guests play as before, with progress in the browser and a token profile for lobbies. A player who signs up gets a **username + password** account, and their progress is saved on the server and follows them to any browser.
+
+**Progress belongs to the account.** Everything the game keeps (Story Mode, free roam, online: money earned and spent, crows, stars and challenges, records, cosmetics, the character you play) is one save, `save.data` below, held per account. [`src/account/Account.js`](../src/account/Account.js) decides what a browser shows:
+
+- **Sign-up** moves what was just played as a guest into the new account (it's the same person). It moves, not copies: the browser's guest save and the old pre-account keys are cleared, so after log-out the browser is a fresh guest.
+- **Log-in** (and recovery) loads only that account's progress. Nothing of the browser's guest is mixed in. The guest save is put aside and comes back on log-out, so on a shared computer nobody's progress ends up in someone else's account. (If the account hasn't picked a character yet, it keeps the one being played.)
+- **Log-out** puts the guest save back. Nothing of the account is left in the browser. Recovery is through a **one-time recovery code** shown at sign-up. There's no email and no personal data.
 
 The logic is in [`server/accounts.js`](../server/accounts.js). It runs in two places, like the lobby:
 

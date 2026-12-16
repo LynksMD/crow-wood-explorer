@@ -1,8 +1,12 @@
 /**
  * Player accounts on the client (the accounts contract, ACCOUNTS-CONTRACT.md: username +
  * password, a recovery code, amendments 1 and 4): signing up, in and out, and keeping the
- * SaveStore (SaveStore.js) in step with the server's copy. Signing up or in merges this browser's
- * guest progress into the account; the guest save is kept, and put back on log-out.
+ * SaveStore (SaveStore.js) in step with the server's copy. Progress belongs to the account:
+ *  - signing up moves this browser's guest progress into the new account (it's the same person who
+ *    just played), and the browser's guest starts fresh after log-out, so it isn't in both places
+ *  - logging in (or recovering) loads only that account's progress. Whatever this browser had as a
+ *    guest isn't mixed in: it's put aside and comes back on log-out. So nobody's progress leaks into
+ *    someone else's account on a shared computer
  *
  * The session is an HttpOnly cookie that this code never sees: every request is a same-origin
  * fetch with credentials: 'same-origin'.
@@ -100,7 +104,7 @@ export class Account extends EventTarget {
 
   /**
    * Makes an account and signs in. The guest's progress (this browser's save, and the lobby
-   * token's profile via guestToken) goes into it; the guest save is kept to put back on log-out.
+   * token's profile via guestToken) moves into it: after log-out this browser is a fresh guest.
    * (The UI checks the "type it again" password field; the server only gets one.)
    * @returns {Promise<{ recoveryCode: string }>} shown once: the only way back in without the password
    */
@@ -110,11 +114,11 @@ export class Account extends EventTarget {
     const body = { username, password };
     if (guestToken && /^[a-f0-9]{32}$/.test(guestToken)) body.guestToken = guestToken;
     const r = await this._call('POST', '/api/auth/signup', body);
-    await this._adopt(r.user, r.save, r.verified);
+    await this._adopt(r.user, r.save, r.verified, { claim: true });
     return { recoveryCode: r.recoveryCode };
   }
 
-  /** Signs in; this browser's guest progress is merged into the account. */
+  /** Signs in to that account's own progress (this browser's guest save is put aside till log-out). */
   async logIn(username, password) {
     const r = await this._call('POST', '/api/auth/login', { username, password });
     await this._adopt(r.user, r.save, r.verified);
@@ -229,10 +233,11 @@ export class Account extends EventTarget {
 
   /**
    * Becomes `user`, whose server save is `save`: after sign-up, log-in, recover or /api/me.
-   * A guest's progress is merged into the account (the guest save is kept, to be put back on
-   * log-out); our own cached copy merges in only what the server hasn't had.
+   * claim (sign-up only): the guest's progress moves into the new account. Otherwise the account's
+   * own progress is loaded as it is, and the guest save is kept aside for log-out. Our own cached
+   * copy of this account merges in only what the server hasn't had yet.
    */
-  async _adopt(user, save, verified) {
+  async _adopt(user, save, verified, { claim = false } = {}) {
     this._listen(); // (in case log-in came before init)
     if (verified !== undefined) this.verified = verified && typeof verified === 'object' ? verified : null;
     const meta = this.store.meta;
@@ -242,9 +247,16 @@ export class Account extends EventTarget {
     let data;
     if (meta.owner === user.id) {
       data = meta.dirty ? mergeSaves(this.store.data, server, when) : server;
-    } else if (!meta.owner) {
-      this.store.snapshotGuest();
+    } else if (!meta.owner && claim) {
+      // a new account: what was just played as a guest is its progress now (moved, not copied)
+      this.store.clearGuest();
       data = mergeSaves(this.store.data, server, when);
+    } else if (!meta.owner) {
+      // an existing account: its progress only. Keep the guest's aside, and the character they're
+      // playing if the account hasn't picked one yet
+      const character = this.store.data.character;
+      this.store.snapshotGuest();
+      data = server.character ? server : { ...server, character };
     } else {
       // another account's copy was cached here: keep what it hadn't sent for its next log-in
       this.store.stashPending();
