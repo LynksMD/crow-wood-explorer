@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ASKS, pickAsk, TEMPER, angerAfter, outcome, askRound, overShoulder, ROUNDS,
-  TALK_AT, SHOUT_AT, LOSE_AT, CHASE_SPEED,
+  TALK_AT, SHOUT_AT, LOSE_AT, CHASE_SPEED, STAB, fightResult, slowAt,
 } from './johnRules.js';
 import { modifiers, STAT_MIN } from '../characters/stats.js';
 
@@ -29,26 +29,45 @@ test('paying calms him, cheek winds him up more than an excuse, and it stays bet
   assert.equal(angerAfter(0, 'pay', () => 0), 0);
 });
 
-test('paying never ends in an attack; a full meter does; calm to the end and he leaves', () => {
+test('paying never ends in an attack; a full meter does; no 20p by his last ask and it\'s the knife', () => {
   assert.equal(outcome('pay', 1, 0), 'paid');
+  assert.equal(outcome('pay', 0.9, ROUNDS - 1), 'paid');
   assert.equal(outcome('cheeky', 1, 0), 'attack');
   assert.equal(outcome('polite', 0.4, 0), 'again');
-  assert.equal(outcome('polite', 0.99, ROUNDS - 1), 'leaves');
+  assert.equal(outcome('polite', 0.1, ROUNDS - 1), 'attack');
 });
 
-test('anger carries over: polite every time is fine at first, but he snaps in the end', () => {
-  let anger = 0, meetings = 0, end = '';
-  while (end !== 'attack' && meetings < 20) {
-    meetings++;
+test('cheek gets you the knife sooner than excuses do', () => {
+  const rounds = (kind) => {
+    let anger = 0.3;
     for (let round = 0; ; round++) {
-      anger = angerAfter(anger, 'polite', () => 0.5);
-      end = outcome('polite', anger, round);
-      if (end !== 'again') break;
+      anger = angerAfter(anger, kind, () => 0.5);
+      if (outcome(kind, anger, round) === 'attack') return round;
     }
-    if (meetings === 1) assert.equal(end, 'leaves');
+  };
+  assert.equal(rounds('polite'), ROUNDS - 1);
+  assert.ok(rounds('cheeky') < ROUNDS - 1);
+});
+
+test('the fight: enough punches in time and you win, too slow and you\'re stabbed', () => {
+  assert.equal(fightResult(0, 0), null);
+  assert.equal(fightResult(STAB.HITS - 1, STAB.WINDOW - 0.01), null);
+  assert.equal(fightResult(STAB.HITS, 0.5), 'won');
+  assert.equal(fightResult(STAB.HITS - 1, STAB.WINDOW), 'lost');
+  // mashing at a steady 3 presses a second is enough, but not with half the window gone
+  assert.ok(STAB.HITS / 3 < STAB.WINDOW && STAB.HITS / 3 > STAB.WINDOW / 2);
+});
+
+test('slow motion: the world slows (never stops or speeds up) and the disarm eases back to full speed', () => {
+  for (const step of Object.keys(STAB.SLOW)) {
+    for (const t of [0, 0.5, 1, 2, 10]) {
+      const s = slowAt(step, t);
+      assert.ok(s > 0 && s <= 1, `${step} ${t}: ${s}`);
+    }
   }
-  assert.equal(end, 'attack');
-  assert.ok(meetings > 1 && meetings <= 4, `${meetings} meetings`);
+  assert.ok(slowAt('fight', 1) < slowAt('draw', 1));
+  assert.equal(slowAt('disarm', STAB.DISARM), 1);
+  assert.equal(slowAt('roam', 0), 1);
 });
 
 test('every round has three answers, with the amount filled in', () => {

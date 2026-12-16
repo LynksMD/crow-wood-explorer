@@ -716,7 +716,7 @@ body.touch .sd-keys { bottom: calc(11vh + 120px); }
 .label-alert { color: #ffd54a; font-size: 24px; font-weight: 900; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
 
 /* 20p John (src/game/John.js): the cutscene (everything else on the screen goes), and the plate over his head */
-body.in-cutscene > :not(#app, #menu, #help, #john-scene, #john-plate) { visibility: hidden; }
+body.in-cutscene > :not(#app, #menu, #help, #john-scene, #john-plate, #john-black) { visibility: hidden; }
 #john-scene { position: fixed; inset: 0; z-index: 21; pointer-events: none; }
 #john-scene[hidden], #john-plate[hidden] { display: none; }
 #john-scene::before, #john-scene::after { content: ''; position: absolute; left: 0; right: 0; height: 7vh; background: #000; }
@@ -731,6 +731,54 @@ body.in-cutscene > :not(#app, #menu, #help, #john-scene, #john-plate) { visibili
 .john-picks button:first-child { margin-top: 10px; }
 .john-picks button[hidden] { display: none; }
 .john-picks kbd { margin-right: 9px; }
+/* no 20p: the knife scene. Wider bars, the picture drained and darker at the edges in the slow
+   motion, red and grey once he's got you; the big FIGHT HIM button to mash (or tap) */
+#john-scene::before, #john-scene::after { transition: height 0.35s ease-out; }
+#john-scene.stab::before, #john-scene.stab::after { height: 12vh; }
+#john-scene.stab .john-talk { display: none; }
+#john-scene.stab { background: radial-gradient(ellipse at center, transparent 45%, rgba(40, 0, 0, 0.55) 100%); }
+#john-scene.dead { background: radial-gradient(ellipse at center, rgba(120, 0, 0, 0.15) 30%, rgba(90, 0, 0, 0.75) 100%); animation: jf-flash 0.5s ease-out; }
+@keyframes jf-flash { from { background-color: rgba(255, 30, 20, 0.55); } }
+#app canvas { transition: filter 0.4s; }
+body.john-slowmo #app canvas { filter: saturate(0.5) contrast(1.12); }
+body.john-dead #app canvas { filter: saturate(0.12) contrast(1.2) brightness(0.8); }
+.john-fight[hidden], .jf-title[hidden], .jf-cta[hidden] { display: none; }
+.jf-title { position: absolute; left: 0; right: 0; top: 24%; display: grid; gap: 6px; justify-items: center; text-align: center; color: #fff; padding: 0 16px; }
+.jf-title.low { top: auto; bottom: calc(12vh + 28px); }
+.jf-title b { font-size: clamp(40px, 8vw, 96px); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: 0.03em; line-height: 1; color: #ffcf4a; -webkit-text-stroke: 2px #1a1206; text-shadow: 0 6px 0 #1a1206, 0 10px 30px rgba(0, 0, 0, 0.7); }
+#john-scene.dead .jf-title b { color: #e8251b; -webkit-text-stroke-color: #1a0303; text-shadow: 0 6px 0 #1a0303, 0 10px 40px rgba(0, 0, 0, 0.9); }
+.jf-title small { font-size: clamp(16px, 2.4vw, 24px); font-weight: 700; text-shadow: 0 2px 6px #000; }
+.jf-title.stamp b { animation: jf-stamp 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.jf-title.stamp small { animation: jf-fade 0.6s 0.25s both; }
+@keyframes jf-stamp { from { transform: scale(2.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes jf-fade { from { opacity: 0; transform: translateY(6px); } }
+.jf-cta {
+  position: absolute; left: 50%; bottom: calc(12vh + 18px); transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 6px; box-sizing: border-box; width: min(360px, calc(100vw - 32px)); padding: 14px 20px 12px;
+  border: 3px solid #1a0303; border-radius: 18px; background: #d8261c; color: #fff; cursor: pointer; pointer-events: auto;
+  box-shadow: 0 7px 0 #6e0d08, 0 14px 40px rgba(0, 0, 0, 0.6); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  animation: jf-pulse 0.45s ease-in-out infinite alternate;
+}
+.jf-cta:active { transform: translateX(-50%) translateY(4px); box-shadow: 0 3px 0 #6e0d08, 0 10px 30px rgba(0, 0, 0, 0.6); }
+.jf-cta:hover { background: #d8261c; }
+.jf-cta.hit { animation: jf-hit 0.18s ease-out; }
+.jf-cta.late, .jf-cta.late:hover { background: #ff3b2e; }
+@keyframes jf-pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.06); } }
+@keyframes jf-hit { from { transform: translateX(-50%) scale(1.15); } to { transform: translateX(-50%) scale(1); } }
+.jf-big { font-size: clamp(32px, 6vw, 52px); font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: 0.04em; line-height: 1; text-shadow: 0 3px 0 #6e0d08; }
+.jf-how { font-size: 15px; font-weight: 700; }
+.jf-how kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin: 0 2px; border-radius: 6px; background: #fff; color: #111; font-family: inherit; font-weight: 800; box-shadow: 0 3px 0 #9aa39a; }
+.jf-pips { display: flex; gap: 7px; }
+.jf-pips i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, 0.25); transition: background 0.1s, transform 0.1s; }
+.jf-pips i.on { background: #ffcf4a; transform: scale(1.2); }
+.jf-time { display: block; width: 100%; height: 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.35); overflow: hidden; }
+.jf-time i { display: block; height: 100%; background: #fff; transform-origin: left; }
+#john-black { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; transition: opacity 0.8s; pointer-events: none; }
+#john-black.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .jf-cta, .jf-cta.hit, .jf-title.stamp b, .jf-title.stamp small, #john-scene.dead { animation: none; }
+  #john-black, #app canvas { transition: none; }
+}
 #john-plate { position: fixed; left: 0; top: 0; z-index: 22; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; font-size: 12px; white-space: nowrap; }
 #john-plate q { quotes: none; font-weight: 700; background: rgba(20, 26, 22, 0.8); padding: 3px 9px; border-radius: 10px; }
 #john-plate q:empty { display: none; }

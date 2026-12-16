@@ -1,5 +1,6 @@
 // 20p John (src/game/John.js) with real key presses: he shouts and chases from 18 m, gives up at 35 m,
-// the cutscene and its three answers, paying, the cooldown, snapping, anger carried over, at phone size too.
+// the cutscene and its three answers, paying, the cooldown; no 20p and the knife scene (stabbed and
+// back at the start, or mash punch and disarm him), anger carried over, at phone size too.
 // Usage: node johntest.mjs [url] [quality] [screenshot dir] [freeroam|story|online]   (story needs a VITE_STORY=1 build)
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
@@ -107,24 +108,55 @@ await until(() => window.game.john.cooldown < 1);
 await ev(() => { const j = window.game.john, p = window.game.player.position; j.at.x = p.x + 3; j.at.z = p.z; });
 check('then he is back', await until(() => ['chase', 'scene'].includes(window.game.john.state)));
 
-// cheek until he snaps (he's already wound up), then the knife
-await meet(6, 0.6);
+// no 20p: excuses all three times (and him calm) and the knife comes out anyway, in slow motion
+await meet(6, 0);
 for (let i = 0; i < 3; i++) {
-  if (!await until(() => window.game.john.sc?.step === 'ask' || window.game.john.state === 'attack')) break;
-  if ((await john()).state === 'attack') break;
-  await tap('Digit3');
+  if (!await until(() => window.game.john.sc?.step === 'ask' || window.game.john.state === 'stab')) break;
+  if ((await john()).state === 'stab') break;
+  await tap('Digit2');
   await until(() => window.game.john.sc?.step !== 'ask' && window.game.john.sc?.step !== 'reply');
-  if (i === 1 || (await john()).anger >= 1) { await new Promise((r) => setTimeout(r, 900)); await shot('snaps'); }
 }
-check('he snaps', await until(() => window.game.john.state === 'attack'));
-const p0 = await ev(() => window.game.player.position.toArray());
-check('gets you', await until(() => window.game.john.swing > 0 && window.game.john.swing < 0.45));
-await shot('attack');
-check('then legs it', await until(() => window.game.john.state === 'roam'));
-const p1 = await ev(() => window.game.player.position.toArray());
-const hit = await john();
-check('you were knocked back', Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) > 0.5, `${Math.hypot(p1[0] - p0[0], p1[2] - p0[2]).toFixed(1)} m`);
-check('half his anger is left for next time', hit.anger === 0.5 && hit.cooldown > 15);
+check('no 20p by his last ask: the knife', await until(() => window.game.john.state === 'stab'));
+check('slow motion', await until(() => window.game.john.timeScale < 0.5));
+await new Promise((r) => setTimeout(r, 700));
+await shot('knife');
+check('FIGHT HIM comes up', await until(() => window.game.john.st?.step === 'fight' && document.querySelector('.jf-cta').checkVisibility()));
+await new Promise((r) => setTimeout(r, 600));
+await shot('fight');
+check('too slow: stabbed', await until(() => window.game.john.st?.step === 'stab'));
+await shot('stabbed');
+check('you go down', await until(() => window.game.john.st?.step === 'down'));
+await new Promise((r) => setTimeout(r, 1500));
+await shot('down');
+check('then come round', await until(() => window.game.john.state === 'roam'));
+const back = await ev(() => {
+  const g = window.game, p = g.player.position, s = g.config.spawn ? g.projection.toLocal(g.config.spawn.lat, g.config.spawn.lon) : { x: 0, z: 0 };
+  return { d: Math.hypot(p.x - s.x, p.z - s.z), frozen: g.player.frozen, slow: g.john.timeScale, posed: !!g.player.character.posed, cut: document.body.classList.contains('in-cutscene'), cooldown: g.john.cooldown, locked: !!g.follow.view, fov: g.camera.fov };
+});
+check('back at the start, free to move, full speed, camera back', back.d < 4 && !back.frozen && back.slow === 1 && !back.posed && !back.cut && back.cooldown > 20 && !back.locked, JSON.stringify(back));
+await new Promise((r) => setTimeout(r, 1200));
+check('the black-out lifts', await ev(() => !document.getElementById('john-black').classList.contains('on')));
+
+// cheek with him wound up: he snaps straight away. Mash punch and it's out of his hand
+await meet(6, 0.9);
+await until(() => window.game.john.sc?.step === 'ask');
+await tap('Digit3');
+check('cheek with a full meter: the knife at once', await until(() => window.game.john.state === 'stab'));
+await until(() => window.game.john.st?.step === 'fight');
+const angles = new Set();
+for (let i = 0; i < 10 && (await ev(() => window.game.john.st?.step)) === 'fight'; i++) {
+  await tap('KeyV');
+  angles.add(await ev(() => window.game.john.st?.shot));
+  if (i === 2) await shot('punching');
+  await new Promise((r) => setTimeout(r, 110));
+}
+check('each punch cuts to another angle', angles.size >= 3, [...angles].join(' '));
+check('mashed V: disarmed', await until(() => window.game.john.st?.step === 'disarm' || window.game.john.state === 'roam') && await ev(() => !!window.game.john.flying));
+await new Promise((r) => setTimeout(r, 500));
+await shot('disarmed');
+check('he legs it and you are fine', await until(() => window.game.john.state === 'roam'));
+const after = await john();
+check('free to move, half his anger left, cooldown', !after.frozen && !after.locked && after.anger === 0.5 && after.cooldown > 15, JSON.stringify(after));
 
 // getting away
 await meet(12);
@@ -160,6 +192,17 @@ check('phone: a tap answers', await until(() => window.game.john.sc?.step === 'r
 await new Promise((r) => setTimeout(r, 400));
 await shot('phone-reply');
 check('phone: peaceful end', await until(() => window.game.john.state === 'roam'));
+// phone: tapping FIGHT HIM fights him off
+await meet(6, 0.95);
+await until(() => window.game.john.sc?.step === 'ask');
+await page.click('.john-picks button:nth-child(3)');
+await until(() => window.game.john.st?.step === 'fight');
+const cta = await ev(() => { const el = document.querySelector('.jf-cta'); el.style.animation = 'none'; const r = el.getBoundingClientRect(); el.style.animation = ''; return { ok: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.height >= 60, r: [r.left, r.right, r.bottom, r.height].map(Math.round), w: innerWidth, h: innerHeight }; });
+check('phone: FIGHT HIM fits and is big', cta.ok, JSON.stringify(cta));
+await shot('phone-fight');
+for (let i = 0; i < 10 && (await ev(() => window.game.john.st?.step)) === 'fight'; i++) { await page.click('.jf-cta'); await new Promise((r) => setTimeout(r, 110)); }
+check('phone: taps disarm him', await until(() => window.game.john.st?.step === 'disarm' || (window.game.john.state === 'roam' && !!window.game.john.flying)));
+await until(() => window.game.john.state === 'roam');
 check('no errors', !errors.length, errors.join('\n'));
 console.log(failed ? `${failed} failed` : 'all ok');
 await browser.close();
