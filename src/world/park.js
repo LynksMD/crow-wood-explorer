@@ -514,6 +514,7 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
   const props = [], trees = [], colliders = [];
   let cageBin = null;
   let cage = null; // the fenced court (football cage), for the ball game
+  const pitchGoals = []; // the grass pitches' goal mouths
   const swingGates = []; // working gates, built by SwingGates (they move, so not merged here)
   const play = []; // working play equipment for the playground kit (see PLAY)
   const swingGateDefs = (config.extras || []).filter((e) => e.type === 'swing_gate' && e.lat !== undefined).map((e) => {
@@ -675,7 +676,7 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
         if (nx * (cx - best.x) + nz * (cz - best.z) < 0) { nx = -nx; nz = -nz; }
         // the exit is on the side of the goal nearer the main path (north)
         const side = best.dz < 0 ? 1 : -1;
-        goals.push({ ...best, half: GOAL_W / 2, nx, nz, width: GOAL_W, height: GOAL_H, side, exitW: EXIT_W });
+        goals.push({ ...best, half: GOAL_W / 2, nx, nz, width: GOAL_W, height: GOAL_H, depth: BACK_D, side, exitW: EXIT_W });
       }
       // drawn with the Blender railing bay when it's loaded (the kit then only adds the collision)
       const RAIL = models.get('cage_rail');
@@ -783,6 +784,8 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
         const [x, z] = ob.at(s > 0 ? ob.u1 - 0.06 : ob.u0 + 0.06, (ob.v0 + ob.v1) / 2); // posts on the painted goal line
         const r = ob.rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2); // goal frame's +z (the net) points out of the pitch
         goal(kit, eq, x, z, r, w, h);
+        // the goal mouth, for goal confetti (src/game/Football.js): along the line, inward normal
+        pitchGoals.push({ x, z, dx: Math.cos(r), dz: -Math.sin(r), nx: -Math.sin(r), nz: -Math.cos(r), half: w / 2, height: h, depth: Math.min(1.5, h * 0.8) });
         const T = frame(x, z, r);
         for (const lx of [-w / 2, w / 2]) { const [cx, , cz] = T(lx, 0, 0); colliders.push({ x: cx, z: cz, r: 0.1 }); }
       }
@@ -862,7 +865,7 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
   flat(lines, decal({ color: '#f1f1ea', roughness: 0.7, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }), 'court-lines');
   for (const m of meshes) { if (m.name === 'play-equipment' || m.name === 'fences' || m.name === 'fence-posts') m.castShadow = true; m.matrixAutoUpdate = false; }
   for (const g of swingGateDefs) if (!g.used) console.warn('[park] swing_gate isn\'t on a playground fence, so it was skipped', g);
-  return { meshes, props, trees, colliders, cage, swingGates, play };
+  return { meshes, props, trees, colliders, cage, pitchGoals, swingGates, play };
 }
 
 function facing(p, road) {

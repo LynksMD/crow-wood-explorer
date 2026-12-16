@@ -4,6 +4,7 @@ import * as Rules from './onceBounceRules.js';
 import { sfx } from './sfx.js';
 import { feel, strikeFeel, impactFeel } from './feel.js';
 import { ImpactFx } from './impactFx.js';
+import { ConfettiFx } from './confettiFx.js';
 import { weatherUniforms } from '../world/wetSurface.js';
 import { resetPose } from '../characters/poses.js';
 
@@ -99,6 +100,11 @@ export class Football {
     // game feel: hit-stop, camera kick, puffs, net ripple and sounds on hard contacts (feel.js)
     this.fx = new ImpactFx(scene, world);
     this.ball.onImpact = (...a) => this.impact(...a);
+    // goal confetti: when the ball goes in through a goal mouth (the cage's or a grass pitch's)
+    this.confetti = new ConfettiFx(scene, world);
+    this.goalMouths = world.goalMouths || this.cage?.goals || [];
+    this.goalState = this.goalMouths.map(() => ({ front: -1e9, fired: -1e9, inside: false }));
+    this.serverGoals = false; // cage football online: the server decides the cage's goals (CageMode.event)
     this.lastImpact = { kind: '', at: 0 };
     this.opponent = opponent; // an Npc (Lano) who plays the CPU side
     this.m = null; // the Once Bounce match (onceBounceRules state) or null
@@ -641,6 +647,7 @@ export class Football {
    */
   update(dt, { kickPressed, fPressed = kickPressed, spacePressed = false, move = { x: 0, y: 0 }, yaw }) {
     this.fx.update(dt); // impact puffs run in real time (they're the feedback)
+    this.confetti.update(dt);
     dt *= feel.timeScale(); // hit-stop: the ball game freezes for a moment on a hard contact
     if (this.m && this.link) return this.updateOnline(dt, { fPressed, spacePressed, move });
     if (this.m) return this.updateMatch(dt, { fPressed, spacePressed, move });
@@ -655,6 +662,7 @@ export class Football {
       this.ball.position.addScaledVector(this.correction, k);
       this.correction.multiplyScalar(1 - k);
     }
+    this.watchGoals();
 
     const reach = this.canReach(p);
     let prompt = '';
@@ -673,6 +681,36 @@ export class Football {
       prompt = 'Walk up to the ball and press F to kick';
     }
     return prompt;
+  }
+
+  /**
+   * Free play: confetti when the ball goes in a goal. It must come in through the mouth (seen
+   * just in front of the line a moment before), not drop in over the net, and only once until
+   * it's out again. Guests see the host's ball, so everyone in a lobby gets it.
+   */
+  watchGoals() {
+    const b = this.ball.position, now = performance.now();
+    this.goalMouths.forEach((g, i) => {
+      const st = this.goalState[i];
+      const rx = b.x - g.x, rz = b.z - g.z;
+      if (Math.abs(rx) + Math.abs(rz) > 8) { st.inside = false; return; }
+      const along = Math.abs(rx * g.dx + rz * g.dz), behind = -(rx * g.nx + rz * g.nz);
+      const h = b.y - this.world.heightAt(b.x, b.z);
+      if (along > g.half + 0.3 || h > g.height + 0.3) { st.inside = false; return; }
+      if (behind > -2.5 && behind < 0.1 && along < g.half && h < g.height) st.front = now;
+      const inside = along < g.half - BALL_RADIUS * 0.5 && behind > 0.2 && behind < (g.depth ?? 1.5) + 0.3 && h < g.height;
+      if (inside && !st.inside && now - st.front < 600 && !(this.serverGoals && i < (this.cage?.goals.length ?? 0))) this.goalConfetti(i);
+      st.inside = inside;
+    });
+  }
+
+  /** Confetti (and a pop) at goal mouth i; colors: an optional palette (cage football: the scorers'). */
+  goalConfetti(i, colors) {
+    const g = this.goalMouths[i], st = this.goalState[i], now = performance.now();
+    if (!g || now - st.fired < 2500) return;
+    st.fired = now;
+    this.confetti.goal(g, colors);
+    sfx.at({ x: g.x, y: this.world.heightAt(g.x, g.z) + g.height, z: g.z }).popper();
   }
 
   updateMatch(dt, { fPressed, spacePressed, move }) {

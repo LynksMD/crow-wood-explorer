@@ -373,6 +373,13 @@ Object.assign(sfx, {
     burst({ dur: 0.25 + s * 0.2, vol: 0.18 + s * 0.25, freq: 2600, q: 0.7, type: 'bandpass', pj: 0.12, vj: 0.12 });
     burst({ dur: 0.12, vol: 0.12 + s * 0.12, freq: 600, pj: 0.1, delay: 0.02 });
   },
+  /** Goal confetti: two soft party-popper pops, one from each post. */
+  popper() {
+    for (let i = 0; i < 2; i++) {
+      burst({ dur: 0.06, vol: 0.22, freq: 1600, q: 0.8, type: 'bandpass', pj: 0.15, vj: 0.15, delay: i * 0.07 });
+      burst({ dur: 0.35, vol: 0.05, freq: 5200, q: 0.5, type: 'highpass', delay: 0.03 + i * 0.07 }); // the paper rustle after
+    }
+  },
   /** Off a fence or railing: a metallic rattle. */
   rattle(strength = 0.5) {
     const s = clamp01(strength);
