@@ -60,7 +60,9 @@ export class CarFx {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     const mat = new THREE.MeshBasicMaterial({
       vertexColors: true, transparent: true, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+      // Pulled further forward than every road layer (paint is -4.5 / -28, src/world/surfaceMaterial.js):
+      // with less, the road won the depth test in bands and the marks broke up into flickery stripes.
+      polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -32,
     });
     this.skidMesh = new THREE.Mesh(g, mat);
     this.skidMesh.name = 'skid-marks';
@@ -78,7 +80,7 @@ export class CarFx {
   skid(key, x, y, z, ax, az, strength, grass = false) {
     const prev = this.strips.get(key);
     const hw = SKID_W / 2;
-    const p = { x, z, lx: x - ax * hw, lz: z - az * hw, rx: x + ax * hw, rz: z + az * hw, y: y + 0.015, a: strength };
+    const p = { x, z, lx: x - ax * hw, lz: z - az * hw, rx: x + ax * hw, rz: z + az * hw, y: y + 0.02, a: strength };
     if (!prev) { this.strips.set(key, p); return; }
     const d = Math.hypot(x - prev.x, z - prev.z);
     if (d < SKID_STEP) return;
