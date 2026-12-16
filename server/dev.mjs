@@ -10,7 +10,7 @@ import { Room } from './room.js';
 import { ROOM_CODE, parkClock } from '../shared/protocol.js';
 
 const PORT = Number(process.env.PORT || 8787);
-// PARK_CLOCK_AT=22:20: the park's clock (normally everyone's, from real time) reads that time of day when
+// PARK_CLOCK_AT=20:00: the park's clock (normally everyone's, from real time) reads that time of day when
 // this server starts, so night can be tested online without waiting for it (tools/perf/onlinenight.mjs)
 const at = /^(\d{1,2}):(\d{2})$/.exec(process.env.PARK_CLOCK_AT || '');
 const clockShift = at ? ((+at[1] * 60 + +at[2]) - (parkClock(Date.now()) % 1440) + 1440) % 1440 : 0;

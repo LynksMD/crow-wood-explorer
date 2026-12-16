@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   CLOCK, NIGHT, clockAt, formatClock, sunPosition, sunAtClock, darknessAt, minutesUntil,
   facingTo, angleDiff, sightOf, stepSuspicion, sightBlocked, nearestNode, route,
-  WEEK, dayOf, eveningOf, formatWeek, weekStart, keeperFor, qiblaBearing, prayerTimeline, prayerAt, PRAYER_TIME, PRAYER_POSES,
-  bushAt, hiddenInBush, offsetPath, pathLengths, pointAlong, vanSpeed,
+  WEEK, dayOf, eveningOf, formatWeek, weekStart, keeperFor, SHIFT, parkShut, onShift, qiblaBearing, prayerTimeline, prayerAt, PRAYER_TIME, PRAYER_POSES,
+  bushAt, hiddenInBush, offsetPath, pathLengths, pointAlong, vanSpeed, SHOWDOWN, swingLands, hitOnHim,
 } from './dayNightRules.js';
 import { CollisionWorld } from '../world/collision.js';
 import { Network } from './life/network.js';
+import { nightOf, parkShutAt, PARK_HOURS, FIGHT_MIN_MS } from '../../shared/protocol.js';
+import { STRIKES } from './strike.js';
 
 test('an hour goes by every 10 real minutes, from 5 pm, round the clock', () => {
   assert.equal(clockAt(0), 17 * 60);
@@ -102,7 +104,7 @@ test('the keeper finds the way round along the paths', () => {
   assert.equal(nearestNode(net, 2, 1, (n) => n.id !== 1).id !== 1, true);
 });
 
-test('the clock runs through the week, and Yusuf has the Friday night shift', () => {
+test('the clock runs through the week; Yusuf keeps the park, 8 pm to 9:15, locked till 8 am', () => {
   const fri = 4 * 1440;
   assert.equal(dayOf(0), 0);
   assert.equal(dayOf(fri + 21 * 60), 4);
@@ -110,10 +112,10 @@ test('the clock runs through the week, and Yusuf has the Friday night shift', ()
   assert.equal(formatWeek(fri + 21 * 60 + 5), 'Fri 21:05');
   assert.equal(eveningOf(fri + 21 * 60), 4, 'Friday evening');
   assert.equal(eveningOf(fri + 1440 + 3 * 60), 4, '3 am on Saturday is still Friday night');
-  assert.equal(keeperFor(fri + 21 * 60), 1);
-  assert.equal(keeperFor(fri + 1440 + 4 * 60), 1, 'he stays till morning');
-  assert.equal(keeperFor(fri - 1440 + 21 * 60), 0, 'Thursday night: the usual keeper');
-  assert.equal(keeperFor(fri + 1440 + 21 * 60), 0, 'Saturday night: the usual keeper');
+  for (const d of [0, 3, 4, 6]) assert.equal(keeperFor(d * 1440 + 21 * 60), 1, 'Yusuf, every night');
+  assert.ok(!parkShut(19 * 60 + 59) && parkShut(20 * 60) && parkShut(23 * 60) && parkShut(3 * 60) && parkShut(7 * 60 + 59) && !parkShut(8 * 60), 'locked 8 pm to 8 am');
+  assert.ok(!onShift(19 * 60 + 59) && onShift(20 * 60) && onShift(21 * 60 + 14) && !onShift(21 * 60 + 15) && !onShift(2 * 60), 'he\'s there 8 pm to 9:15');
+  assert.deepEqual(SHIFT, { LOCK: 1200, LEAVE: 1275, OPEN: 480 });
   assert.equal(weekStart(new Date(2026, 4, 22), 17 * 60), fri + 17 * 60, '22 May 2026 is a Friday');
   assert.equal(weekStart(new Date(2026, 4, 24), 0), 6 * 1440, 'Sunday');
 });
@@ -164,4 +166,33 @@ test('the van keeps left and pulls up gently', () => {
   assert.deepEqual([p.x, p.z, p.dx, p.dz], [5, -10, 1, 0]);
   assert.equal(vanSpeed(500), 8);
   assert.ok(vanSpeed(3) < 4 && vanSpeed(0) > 0, 'slow near the end, never quite stopped till there');
+});
+
+test('a showdown with him: tougher than you, but beatable', () => {
+  // his swings land only close and in front of him
+  assert.ok(swingLands(1.2, 0.3));
+  assert.ok(!swingLands(SHOWDOWN.REACH + 0.1, 0), 'step back and it misses');
+  assert.ok(!swingLands(1, SHOWDOWN.CONE + 0.1), 'beside him it misses');
+  // blocked hits only sting; he takes a dozen-odd clean hits, you take fewer of his
+  assert.equal(hitOnHim('kick', true), SHOWDOWN.BLOCKED);
+  assert.equal(hitOnHim('punch', false), SHOWDOWN.HIT.punch);
+  assert.equal(hitOnHim('headbutt', false), 0);
+  assert.ok(SHOWDOWN.HIM > SHOWDOWN.ME);
+  const kicks = Math.ceil(SHOWDOWN.HIM / SHOWDOWN.HIT.kick), his = Math.ceil(SHOWDOWN.ME / SHOWDOWN.HURT.kick);
+  assert.ok(kicks >= 10 && kicks <= 18, `${kicks} kicks to beat him`);
+  assert.ok(his >= 4 && his < kicks / 2, `${his} of his kicks to beat you`);
+  // you can't win quicker than the server allows (the intro, then every clean kick as fast as they come)
+  assert.ok((SHOWDOWN.INTRO + kicks * STRIKES.kick.cooldown) * 1000 > FIGHT_MIN_MS);
+  // you see his swing coming in time to step back
+  assert.ok(SHOWDOWN.TELL >= 0.3);
+});
+
+test('a night on the park clock runs 8 am to 8 am; the gates are locked 8 pm to 8 am', () => {
+  const MON = 0, TUE = 1440;
+  assert.equal(nightOf(MON + 20 * 60), nightOf(TUE + 7 * 60 + 59), 'Monday night is one night');
+  assert.notEqual(nightOf(TUE + 7 * 60 + 59), nightOf(TUE + 8 * 60), 'a new one at 8 am');
+  assert.equal(nightOf(7 * 60), nightOf(WEEK - 60), 'Sunday night runs into Monday morning');
+  assert.ok(parkShutAt(PARK_HOURS.SHUT) && parkShutAt(TUE + 3 * 60) && !parkShutAt(PARK_HOURS.OPEN) && !parkShutAt(19 * 60 + 59));
+  assert.equal(SHIFT.LOCK, PARK_HOURS.SHUT);
+  assert.equal(SHIFT.OPEN, PARK_HOURS.OPEN);
 });

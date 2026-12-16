@@ -283,7 +283,7 @@ async function main() {
   await story.load();
   // Day and night: the clock runs (an hour every 10 minutes); at dark the park keeper locks the gates and
   // searches with a torch till morning. Z waits till dark / till morning (src/game/DayNight.js)
-  const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek });
+  const night = new DayNight({ scene, world, config, projection, player, camera, follow, hud, life, npcs, play, football, online, interiors, vehicles, atmosphere, profile, hideSeek, brawl });
   await night.init();
   online.dayNight = night; // (the park clock, everyone's; the keeper from the host's game)
   onboarding.night = night; // (Lano's at home at night: the first-visit guide waits for morning)

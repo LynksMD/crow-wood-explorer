@@ -2,7 +2,7 @@ import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED,
   cleanName, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
-  parkClock, WEEK, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX,
+  parkClock, WEEK, WAIT_LIMITS, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
@@ -122,6 +122,8 @@ export class Room {
       case 'in': return this.onSpace(p, msg);
       case 'kp': return this.onKeeper(p, msg);
       case 'kc': return this.onCaught(p, msg);
+      case 'sd': return this.onShowdown(p, msg);
+      case 'wait': return this.onWait(p, msg);
       case 'g': return this.games.message(p, msg);
       default: return undefined;
     }
@@ -177,7 +179,7 @@ export class Room {
       p: null, f: 0, s: 0, m: 'walk', v: null, at: 0, travelAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: sanitiseProfile(profile), dirty: false, savedAt: 0, graceTimer: null,
     };
-    if (this.players.size === 0) this.keeper = null; // (a new lobby)
+    if (this.players.size === 0) { this.keeper = null; this.keeperDown = null; } // (a new lobby)
     this.players.set(p.id, p);
     c.player = p;
     if (this.hostId === null) this.hostId = p.id;
@@ -196,6 +198,7 @@ export class Room {
       game: this.games.state(),
       clock: Math.round(this.parkClock() * 100) / 100,
       keeper: this.keeper && this.now() - this.keeperAt < 5000 ? this.keeper : null,
+      down: this.keeperDownTonight() || undefined,
     };
   }
 
@@ -381,7 +384,22 @@ export class Room {
     this.broadcast({ t: 'ball', p: pos, v }, p.id);
   }
 
-  /** The park's clock now (everyone's: shared/protocol.js parkClock). */
+  /**
+   * Someone skipped the night (Z at night, src/game/DayNight.js wait): this lobby's clock jumps on to the
+   * morning for everyone in it. Only forwards, only into the morning, at most once every 10 s.
+   */
+  onWait(p, msg) {
+    const m = Number(msg.m), t = this.now();
+    if (!Number.isFinite(m) || m <= 0 || m > WAIT_LIMITS.max) return;
+    if (t - (this.waitAt ?? -Infinity) < WAIT_LIMITS.every) return;
+    const day = (this.parkClock() + m) % 1440;
+    if (day < WAIT_LIMITS.from || day > WAIT_LIMITS.to) return;
+    this.waitAt = t;
+    this.clockShift += m;
+    this.broadcast({ t: 'clock', clock: Math.round(this.parkClock() * 100) / 100, id: p.id });
+  }
+
+  /** The park's clock now (everyone's: shared/protocol.js parkClock, plus any night skipped in this lobby). */
   parkClock() {
     return (((parkClock(this.now()) + this.clockShift) % WEEK) + WEEK) % WEEK;
   }
@@ -427,6 +445,33 @@ export class Room {
     target.caughtAt = t;
     target.warpUntil = t + 5000; // (their game walks them out of the park: that move is allowed, like a game's)
     this.send(target.conn, { t: 'kc' });
+  }
+
+  /**
+   * A showdown with the keeper (src/game/Showdown.js), fought in the caught player's game: { a: 'start' }
+   * just after he caught them (kc; the host, whose game runs him, can be caught by him too), then
+   * { a: 'end', won }. Passed on to everyone; won, he's out for the night (late joiners: welcome.down).
+   */
+  onShowdown(p, msg) {
+    const t = this.now();
+    if (msg.a === 'start') {
+      if (p.fightAt || (p.id !== this.hostId && (!p.caughtAt || t - p.caughtAt > 4000))) return;
+      p.fightAt = t;
+      this.broadcast({ t: 'sd', a: 'start', id: p.id }, p.id);
+    } else if (msg.a === 'end') {
+      if (!p.fightAt) return;
+      const won = msg.won === true && t - p.fightAt >= FIGHT_MIN_MS;
+      p.fightAt = 0;
+      if (won) this.keeperDown = nightOf(this.parkClock());
+      else p.warpUntil = t + 5000; // (knocked out: their game puts them outside the park)
+      this.broadcast({ t: 'sd', a: 'end', id: p.id, won }, p.id);
+    }
+  }
+
+  /** Someone beat the keeper tonight (and it's still night): the park's open. */
+  keeperDownTonight() {
+    const m = this.parkClock();
+    return this.keeperDown != null && this.keeperDown === nightOf(m) && parkShutAt(m);
   }
 
   /**

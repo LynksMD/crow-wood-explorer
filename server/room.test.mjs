@@ -408,3 +408,72 @@ test('the park keeper comes from the host, is passed on, and catches only someon
   await room.message(b, JSON.stringify({ t: 'tp', p: [70, 0, 90] }));
   assert.deepEqual(room.players.get(bid).p, [60, 0, 90]);
 });
+
+test('a showdown with the keeper: only just after he caught you; won, he is out for the night', async () => {
+  const { room, clock, join } = harness();
+  room.clockShift = 20.5 * 60 - parkClock(clock.now()); // (8:30 pm)
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const bid = b.last('welcome').id;
+  await room.message(a, JSON.stringify({ t: 'kp', p: [10, 20], f: 0, h: 0, s: 7, g: 63, c: bid }));
+  // not caught: no showdown, and no ending one that never started
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'start' }));
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
+  assert.equal(a.last('sd'), undefined);
+  // caught: it starts, everyone hears
+  clock.advance(5000);
+  await room.message(b, JSON.stringify({ t: 'st', p: [11, 0, 20] }));
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'start' }));
+  assert.deepEqual(a.last('sd'), { t: 'sd', a: 'start', id: bid });
+  // a win quicker than he could be beaten doesn't count (lost, so put outside the park)
+  clock.advance(1000);
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
+  assert.deepEqual(a.last('sd'), { t: 'sd', a: 'end', id: bid, won: false });
+  assert.equal(room.keeperDownTonight(), false);
+  // caught again, and beat him properly
+  clock.advance(5000);
+  await room.message(b, JSON.stringify({ t: 'st', p: [11, 0, 20] }));
+  await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'start' }));
+  clock.advance(20000);
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
+  assert.deepEqual(a.last('sd'), { t: 'sd', a: 'end', id: bid, won: true });
+  // late joiners hear the park's open, till 8 in the morning
+  const c = await join('Cat');
+  assert.equal(c.last('welcome').down, true);
+  clock.advance((12 * 60 / 6) * 60000); // (12 park hours: 8:30 am)
+  const d = await join('Dan');
+  assert.equal(d.last('welcome').down, undefined);
+  // the host's own game can be caught by him (no kc): its showdown still counts
+  room.clockShift += 12 * 60; // (8:30 pm again, the next night)
+  await room.message(a, JSON.stringify({ t: 'sd', a: 'start' }));
+  assert.equal(b.last('sd').a, 'start');
+});
+
+test('skipping the night online: anyone can, the whole lobby jumps to the morning, once', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const day = () => room.parkClock() % 1440;
+  // wind the real clock on till it's 23:00 on the park clock
+  clock.advance((((23 * 60 - day()) + 1440) % 1440) * 10000);
+  assert.ok(Math.abs(day() - 23 * 60) < 0.05, `at ${day()}`);
+  await room.message(b, JSON.stringify({ t: 'wait', m: 7 * 60 })); // Ben (not the host) waits till 6 am
+  const got = a.last('clock');
+  assert.ok(got, 'everyone is told');
+  assert.equal(got.id, b.last('welcome').id);
+  assert.ok(Math.abs(got.clock % 1440 - 6 * 60) < 0.05, `now ${got.clock % 1440}`);
+  assert.ok(b.last('clock'), 'the one who waited too');
+  // a second press straight after doesn't skip another night
+  await room.message(a, JSON.stringify({ t: 'wait', m: 60 }));
+  assert.ok(Math.abs(day() - 6 * 60) < 0.05);
+  // not the day: a wait that doesn't land in the morning, backwards, or too long is ignored
+  clock.advance(11000);
+  const before = room.parkClock();
+  for (const m of [12 * 60, -60, 20 * 60, 'x']) await room.message(a, JSON.stringify({ t: 'wait', m }));
+  assert.ok(Math.abs(room.parkClock() - before) < 0.01);
+  // someone joining afterwards gets the lobby's clock, skip included
+  const c = await join('Cat');
+  assert.ok(Math.abs(c.last('welcome').clock - room.parkClock()) < 0.02);
+});

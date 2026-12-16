@@ -116,6 +116,8 @@ export class Online {
     net.on('welcome', (m) => this.onWelcome(m));
     net.on('full', (m) => this.onStatus?.('closed', `That lobby is full (${m.max}/${m.max} players).`));
     net.on('nolobby', () => this.onStatus?.('closed', `Nobody is in lobby ${code} right now. Check the code, or create a new lobby.`));
+    // someone (maybe you) skipped the night: the lobby's clock jumps to the morning
+    net.on('clock', ({ clock, id }) => this.dayNight?.onSkipped(clock, id === this.myId ? 'You' : this.remotes.get(id)?.name || 'Someone'));
     net.on('join', ({ player }) => { this.addRemote(player); this.hud.toast(`${player.name} joined the lobby`); this.renderPanel(); });
     net.on('leave', ({ id }) => { const r = this.remotes.get(id); if (r) this.hud.toast(`${r.name} left the lobby`); this.removeRemote(id); this.renderPanel(); });
     net.on('away', ({ id }) => { const r = this.remotes.get(id); if (r) { r.away = true; this.renderPanel(); } });
@@ -145,6 +147,7 @@ export class Online {
     // the park's keeper (src/game/DayNight.js), run by the host's game (the clock is everyone's: welcome.clock)
     net.on('kp', (m) => this.dayNight?.onKeeper(m));
     net.on('kc', () => this.dayNight?.onCaught());
+    net.on('sd', (m) => this.dayNight?.onShowdown(m));
     // lobby games (src/game/lobby/LobbyGames.js; the server referees them in server/games.js)
     net.on('g', (m) => { this.games?.onState(m.g); this.renderPanel(); });
     net.on('ge', (m) => this.games?.onEvent(m));
@@ -179,6 +182,7 @@ export class Online {
     this.games?.onState(m.game ?? null);
     if (m.clock != null) this.dayNight?.onLobbyClock(m.clock);
     this.dayNight?.onKeeper(m.keeper ?? null);
+    if (m.down) this.dayNight?.beatKeeper(); // (someone beat him tonight)
     if (this.interiors?.inside) this.enterSpace(this.interiors.spaceId); // (joined while in a shop)
     else this.sendState(true);
     this.renderPanel();
@@ -288,6 +292,13 @@ export class Online {
   }
 
   /** You kicked ('k') or punched ('p'), hitting player `to` (an id) or nobody. */
+  /** Skip the night (Z at night): asks the server to move the lobby's clock on m minutes. */
+  sendWait(m) {
+    if (!this.net?.open) return false;
+    this.net.send({ t: 'wait', m: Math.round(m * 100) / 100 });
+    return true;
+  }
+
   sendAct(a, to = null) {
     if (!this.net?.open) return;
     this.sendState(true); // (so the server knows you're really next to them)

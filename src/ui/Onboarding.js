@@ -466,7 +466,7 @@ export class Onboarding {
     const where = this.target ? this.whereText(this.target) : '';
     let html;
     if (!this.state.met && this.lanoGone) {
-      const z = !this.isOnline() && !this.isTouch() ? ' (<kbd>Z</kbd> waits till morning)' : '';
+      const z = !this.isTouch() ? ' (<kbd>Z</kbd> waits till morning)' : '';
       html = `<div class="guide-head"><span>Getting started</span><button data-skip title="Turn the guide off">Skip</button></div>
         <div class="guide-goal">Say hiya to <b>Lano</b> · <em>in the morning</em></div>
         <div class="guide-how">He's gone home for the night${z}</div>`;
