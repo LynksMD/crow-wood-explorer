@@ -362,7 +362,9 @@ export class DayNight {
       const frontIn = this.inPark(...front) && !this.inPark(...back);
       const inside = frontIn ? front : back, outside = frontIn ? back : front;
       // (a gate between two parts of the park, like the one into The Bongs, isn't a way out)
-      this.gates.push({ group: g, seg, x: p.x, z: p.z, inside, outside, exit: !this.inPark(...outside), locked: false });
+      // a gate on the map stands open all day (src/world/landmarks.js): those leaves go while it's locked
+      const open = q.built ? (this.world.parkGateLeaves || []).find((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.5) : null;
+      this.gates.push({ group: g, seg, open, x: p.x, z: p.z, inside, outside, exit: !this.inPark(...outside), locked: false });
     }
   }
 
@@ -724,6 +726,10 @@ export class DayNight {
     g.locked = on;
     g.group.visible = on;
     g.seg.off = !on;
+    if (g.open) {
+      g.open.object.visible = !on;
+      for (const s of g.open.segs) s.off = on;
+    }
   }
 
   removeKeeper() {
