@@ -35,6 +35,7 @@ export class Player {
     this.bounds = null; // mini-games: (x, z) => [x, z] keeps the player inside an area
     this.noJump = false; // mini-games that use Space for something else (no jumping or climbing)
     this.stamina = 1; // 0–1: sprinting uses it up, it refills when you're not sprinting
+    this.extraStamina = 0; // 0–1: on top of that from a drink (addStamina); used first, and doesn't refill
     this.winded = false; // ran out: no sprinting until it's back to WINDED_UNTIL
     this.sinceFood = 0; // seconds since you last ate; past mods.peckishAfter you're peckish (Hunger stat)
     this.peckish = false; // peckish: sprints are shorter (mods.peckish) until you eat
@@ -127,9 +128,9 @@ export class Player {
     this.mods = modifiers(stats);
   }
 
-  /** Food or a drink from a counter: no longer peckish, some stamina back (Hunger stat), and some health. */
-  eat() {
-    this.health?.heal(HEALTH.FOOD, 'food');
+  /** Something to eat: `health` back (what it's worth is in interiors/stock.js), no longer peckish, and some stamina (Hunger stat). */
+  eat(health = HEALTH.FOOD) {
+    this.health?.heal(health, 'food');
     this.sinceFood = 0;
     this.peckish = false;
     this.stamina = Math.min(1, this.stamina + this.mods.feed);
@@ -142,12 +143,22 @@ export class Player {
     this.peckish = this.sinceFood > this.mods.peckishAfter;
     this.sprinting = wantsToRun && moving && !this.winded && this.grounded;
     if (this.sprinting) {
-      this.stamina = Math.max(0, this.stamina - dt / (this.mods.sprintTime * (this.peckish ? this.mods.peckish : 1)));
-      if (this.stamina === 0) this.winded = true;
+      // peckish, it goes quicker; what's left of a drink goes before your own
+      const used = dt / (this.mods.sprintTime * (this.peckish ? this.mods.peckish : 1));
+      const extra = Math.min(this.extraStamina || 0, used);
+      if (extra) this.extraStamina -= extra;
+      this.stamina = Math.max(0, this.stamina - (used - extra));
+      if (this.stamina === 0 && !this.extraStamina) this.winded = true;
     } else if (this.grounded || !wantsToRun) {
       this.stamina = Math.min(1, this.stamina + dt / this.mods.recoverTime);
       if (this.winded && this.stamina >= WINDED_UNTIL) this.winded = false;
     }
+  }
+
+  /** A drink: `amount` of a bar on top of your own stamina (up to one whole extra bar), and you've got your breath back. */
+  addStamina(amount) {
+    this.extraStamina = Math.min(1, this.extraStamina + amount);
+    this.winded = false;
   }
 
   /** Hit by a kick or punch going (vx, vz) m/s: knocked back a step or two. Not on equipment or mid-climb. */

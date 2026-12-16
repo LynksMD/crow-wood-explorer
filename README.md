@@ -92,7 +92,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Hide and seek with Lano (Lano near you, or following you) / stop it | `K` | **Hide & seek** / **Stop hide & seek** button |
 | Answer 20p John | `1` / `2` / `3` | Tap an answer |
 | Hide in a den, log pile or bushes / come out · seeker: look in a hiding spot | `F` at the spot | **Hide** / **Look** button |
-| Go into a shop, the chippy or a pub / buy something at the counter / back out | `F` at the door / at the counter / at the door inside | **Door** / **Buy** button |
+| Go into a shop, the chippy or a pub / see what's on a shelf, in a fridge or at the counter / back out | `F` at the door / facing it, then `1`–`9` to buy / at the door inside | **Door** / **Buy** button |
 | Break into a parked car or van (jiggle the door; sometimes the alarm goes off) / get in one you've taken before | `F` next to it | **Car** button |
 | Drive: accelerate / brake, then reverse / steer | `W` / `S` / `A` `D` | Joystick |
 | Handbrake: at speed, tap it while steering into a corner, then hold `W` to drift (slides score points; mounds in the park give you air) · horn | `Space` · `X` | **Drift** button |
@@ -199,9 +199,21 @@ He leaves you be while you're driving, on the play equipment, in a shop or in th
 
 ## Money
 
-Everyone starts with **£20**, shown to the left of the minimap. Paying 20p John comes out of it too. The corner shop, the chippy and the pub take the price off when you buy something (the prompt says how much, and the chippy charges what's on its board). If you can't afford something they tell you how much you're short and offer you the next thing. Your money is saved with your other progress and is the same whichever character you play as. There's no way to earn more yet.
+Everyone starts with **£20**, shown to the left of the minimap. Paying 20p John comes out of it too. The chippy charges what's on its board. If you can't afford something, they tell you how much you're short. Your money is saved with your other progress and is the same whichever character you play as. There's no way to earn more yet.
 
-To change the starting amount, change `START_POUNDS` in `src/game/money.js`; people who've already played get the difference too. Prices are in pence, at the end of each line under `buys` in `src/game/interiors/rooms.js`. To give yourself money while testing, use `game.money.earn(500)` (pence) in the browser console.
+To change the starting amount, change `START_POUNDS` in `src/game/money.js`; people who've already played get the difference too. To give yourself money while testing, use `game.money.earn(500)` (pence) in the browser console.
+
+## Shopping
+
+Walk up to a shelf, a fridge or the counter, face it and press `F` to see what's there and what it costs. `1`–`9` or a tap buys, `F` or `Esc` puts it away. What you can't afford is greyed out.
+
+- **The corner shops** have shelves of crisps and nuts, sweets and chocolate, biscuits and cakes, bread and sandwiches, and tins; fridges of cold drinks and energy drinks; and an ice-cream freezer. Alcohol, tobacco and vapes are behind the counter: ask Raj. He won't serve Lano, who's in his school uniform.
+- **The chippy and the pubs** sell everything from the counter.
+- **Drinks give you extra stamina:** blue on your stamina bar, on top of what you've got, and used first when you sprint. Energy drinks give the most, up to a whole extra bar.
+- **Food gives you health back:** the bigger the meal, the more (fish and chips is 55 out of 100, a bag of crisps 5). It stops you being peckish too, and a hungry character gets some stamina back with it.
+- **Alcohol, tobacco and vapes don't do anything yet.**
+
+Everything on sale, with its price, is in `src/game/interiors/stock.js`.
 
 ## Challenges, hidden crows and things to wear
 

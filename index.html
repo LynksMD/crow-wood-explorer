@@ -184,6 +184,13 @@
     </div>
     <div id="john-black"></div>
     <div id="john-plate" hidden><q></q><b>20p John</b><div class="john-meter"><i></i></div></div>
+    <!-- What's on the shelf, in the fridge or behind the counter (src/game/interiors/ShopMenu.js) -->
+    <div id="shop-menu" class="panel" role="dialog" aria-label="Shop" hidden>
+      <div class="shop-head"><span class="game-title"></span><span class="shop-cash"></span></div>
+      <div class="shop-items"></div>
+      <div class="shop-said" role="status"></div>
+      <button type="button" class="shop-close"><span class="on-keys"><kbd>F</kbd> </span>Done</button>
+    </div>
 
     <!-- Top-left: where am I -->
     <div id="place" class="panel">
@@ -211,7 +218,7 @@
     <div id="character" class="panel">
       <span id="char-name"></span>
       <div id="health" title="Health: hard crashes, long drops and fights take it; food and a rest bring it back" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span aria-hidden="true">♥</span><i><s id="health-fill"></s></i></div>
-      <div id="stamina" title="Stamina: sprinting uses it up"><i id="stamina-fill"></i></div>
+      <div id="stamina" title="Stamina: sprinting uses it up"><i id="stamina-fill"></i><i id="stamina-extra"></i></div>
       <button id="char-switch" title="Change character (C)">Change (C)</button>
       <button id="btn-quality" title="Graphics quality (G)">Graphics: <span id="quality-label">High</span></button>
       <button id="btn-board" title="Challenges, crows, wardrobe and friends' records (J)">★ Challenges</button>

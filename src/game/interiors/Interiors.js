@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { Character } from '../../characters/Character.js';
 import { buildRooms } from './rooms.js';
 import { formatMoney } from '../money.js';
+import { sfx } from '../sfx.js';
+import { STOCK, served, shelfAt, effect } from './stock.js';
+import { ShopMenu } from './ShopMenu.js';
 
 const DOOR_REACH = 1.7; // how close to a shop door you need to be (from its middle, out on the pavement)
 const EXIT_REACH = 1.3;
@@ -41,7 +44,7 @@ export class Interiors {
     this.current = null; // { entrance, room } while inside
     this.fade = null; // { t, dir, then } during the fade
     this.hidden = new Map(); // what we hid on the way in → whether it was showing
-    this.buyIndex = {};
+    this.menu = null; // ShopMenu: what's on the shelf you're looking at
     this.lineIndex = {};
     this.overlay = document.createElement('div');
     Object.assign(this.overlay.style, { position: 'fixed', inset: '0', background: '#050505', opacity: '0', pointerEvents: 'none', zIndex: '40', transition: 'none' });
@@ -119,7 +122,7 @@ export class Interiors {
    * `free`: nothing else wants F and we're on foot. Returns the prompt text or null.
    */
   interact(fPressed, free) {
-    if (this.fade) return '';
+    if (this.fade || this.menu?.open) return '';
     const p = this.player.position;
     if (this.current) {
       const { room } = this.current;
@@ -128,10 +131,14 @@ export class Interiors {
         return 'F go back outside';
       }
       if (room.counter && Math.hypot(p.x - room.counter.x, p.z - room.counter.z) < COUNTER_REACH) {
-        const k = room.kind, i = this.buyIndex[k] || 0;
-        const [item, , price] = room.buys[i % room.buys.length];
-        if (fPressed) this.buy(room);
-        return `F buy ${item.charAt(0).toLowerCase()}${item.slice(1)} from ${room.staffName} (${formatMoney(price)})`;
+        if (fPressed) this.browse('counter');
+        return `F buy from ${room.staffName}`;
+      }
+      const shelf = shelfAt(room.shelves, p.x, p.z, this.player.facing);
+      if (shelf) {
+        if (fPressed) this.browse(shelf.id);
+        const { title } = STOCK[room.kind][shelf.id];
+        return `F buy ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
       }
       return null;
     }
@@ -146,20 +153,33 @@ export class Interiors {
     return `F go into ${e.name}`;
   }
 
-  buy(room) {
-    const k = room.kind, i = this.buyIndex[k] || 0;
-    const [item, line, price] = room.buys[i % room.buys.length];
-    this.buyIndex[k] = i + 1; // (too dear: they offer you the next thing instead)
-    if (!this.money.spend(price)) {
-      this.hud.say(room.staffName, `That's ${formatMoney(price)}. You're ${formatMoney(price - this.money.balance)} short, sorry.`);
-      this.hud.pop('Not enough money', 'warn');
-      return;
-    }
-    this.hud.say(room.staffName, line);
-    this.hud.pop(`${item}! −${formatMoney(price)}`, 'good');
-    this.player.eat?.(); // a bite or a drink: stamina back, and not peckish any more
+  /** Opens the menu for a shelf, a fridge or the counter (stock.js). */
+  browse(id) {
+    const { room } = this.current;
+    this.menu ||= new ShopMenu({ player: this.player, money: this.money });
+    this.menu.onBuy = (item) => this.buy(item);
+    this.menu.show(STOCK[room.kind][id]);
+  }
+
+  /** Returns what they say about it. */
+  buy(item) {
+    const { room } = this.current, who = room.staffName;
+    if (item.over18 && this.player.character?.def?.under18) return `${who}: Not in that uniform, you're not. Nice try.`;
+    if (!this.money.spend(item.price)) return `${who}: That's ${formatMoney(item.price)}. You're ${formatMoney(item.price - this.money.balance)} short, sorry.`;
     this.player.character?.trigger?.('Use'); // hand it over the counter
-    this.waveAt = performance.now();
+    sfx.ui('confirm');
+    const got = this.use(item);
+    return `${who}: ${served(room.kind)}${got && ` (${got})`}`;
+  }
+
+  /** Eaten or drunk there and then (there's nowhere to carry it yet). Returns what it did for you. */
+  use(item) {
+    const { health } = this.player, was = health.hp;
+    if (item.health) this.player.eat(item.health);
+    if (item.stamina) this.player.addStamina(item.stamina);
+    // (alcohol, tobacco and vapes have neither: they don't do anything yet)
+    if (item.health) return health.hp > was ? `+${Math.ceil(health.hp - was)} health` : 'health already full';
+    return effect(item);
   }
 
   /* ------------------------------------------------------------ in and out */
@@ -179,6 +199,7 @@ export class Interiors {
   /** Out at once, no fade (travelling on the map, the lobby putting us somewhere else). */
   leaveNow({ tell = true } = {}) {
     if (!this.current) return;
+    this.menu?.close();
     this.fade = null;
     this.overlay.style.opacity = '0';
     this.player.frozen = this.frozenBefore ?? false;

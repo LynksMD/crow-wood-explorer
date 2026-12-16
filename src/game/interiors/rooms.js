@@ -253,6 +253,7 @@ class RoomKit {
       ...extra,
       staff: extra.staff ? L(extra.staff) : null,
       counter: extra.counter ? L(extra.counter) : null,
+      shelves: (extra.shelves || []).map((s) => ({ ...s, ax: this.ox + s.ax, az: this.oz + s.az, bx: this.ox + s.bx, bz: this.oz + s.bz })),
     };
   }
 }
@@ -298,63 +299,89 @@ export function buildShop() {
   k.box(2.0, 1.0, 1.4, 0.3, 0.32, 0.9, '#e7e2d6'); // sweets rack
   k.goods(rnd, { x: 1.95, z: 1.4, along: 'z', len: 0.85, y: 1.02, depth: 0.25, h: 0.12, palette: PACKS });
   k.goods(rnd, { x: 1.95, z: 1.4, along: 'z', len: 0.85, y: 1.17, depth: 0.25, h: 0.12, palette: PACKS });
-  // the gantry behind the counter (packets on shelves) and a lottery sign over it
+  // the gantry behind the counter: bottles up top, the tobacco shut away underneath, and the shop sign over it
   k.set(0.6);
   k.box(3.8, 0.9, 2.0, 0.4, 1.5, 3.2, '#2f3236');
-  for (const y of [1.0, 1.35, 1.7, 2.05]) {
+  for (const y of [1.7, 2.05]) {
     k.box(3.7, y - 0.02, 2.0, 0.42, 0.02, 3.1, '#c8ccd0');
-    k.goods(rnd, { x: 3.68, z: 2.0, along: 'z', len: 3.0, y, depth: 0.3, h: 0.28, palette: ['#e9e4da', '#c9c2b4', '#2f6fd1', '#d8332f', '#1a1a1a'] });
+    k.goods(rnd, { x: 3.68, z: 2.0, along: 'z', len: 3.0, y, depth: 0.2, h: 0.28, palette: ['#4a2413', '#1f4d2e', '#8a1f2b', '#c98a2b', '#e9e4da'] });
   }
+  k.set(0.5, 0.3);
+  k.box(3.57, 1.0, 2.0, 0.06, 0.66, 3.1, '#8b9095');
+  k.sign(512, shelfLabel('Tobacco · 18+', '#4a4f54'), { x: 3.53, y: 1.33, z: 2.0, w: 1.5, h: 0.2, face: 'right' });
 
-  // two gondolas down the middle and wall shelving on the left
-  const gondola = (x, z0, z1) => {
+  // two gondolas down the middle and wall shelving on the left: what's on each is in stock.js
+  const shelves = [];
+  const gondola = (x, z0, z1, sides) => {
     const len = z1 - z0, zc = (z0 + z1) / 2;
     k.set(0.5, 0.2);
     k.box(x, 0, zc, 0.95, 0.12, len, '#5d6166');
     k.box(x, 0, zc, 0.12, 1.6, len, '#e8eaeb');
     k.box(x, 1.6, zc, 1.0, 0.04, len + 0.05, '#2f6f4f'); // shelf-edge strip on top
+    k.box(x, 1.64, zc, 0.03, 0.26, 1.9, '#2f6f4f');
     for (const s of [-1, 1]) {
+      const { id, label, palette } = sides[s < 0 ? 0 : 1];
+      shelves.push({ id, ax: x + s * 0.5, az: z0, bx: x + s * 0.5, bz: z1, nx: s, nz: 0 });
+      k.sign(512, shelfLabel(label), { x: x + s * 0.02, y: 1.77, z: zc, w: 1.8, h: 0.22, face: s < 0 ? 'right' : 'left' });
       for (const y of [0.15, 0.55, 0.95, 1.3]) {
         k.set(0.5, 0.2);
         k.box(x + s * 0.27, y, zc, 0.42, 0.025, len, '#d9dcde');
-        k.goods(rnd, { x: x + s * 0.3, z: zc, along: 'z', len: len - 0.05, y: y + 0.025, depth: 0.34, h: 0.28, palette: PACKS });
+        k.goods(rnd, { x: x + s * 0.3, z: zc, along: 'z', len: len - 0.05, y: y + 0.025, depth: 0.34, h: 0.28, palette });
       }
     }
     k.solid(x, zc, 1.0, len, 1.7);
   };
-  gondola(-2.0, -3.5, 1.6);
-  gondola(0.1, -3.5, 0.2);
+  // (far enough from the fridges to walk along the front of them)
+  gondola(-2.0, -3.05, 1.6, [
+    { id: 'sweets', label: 'Sweets and chocolate', palette: ['#5b2a86', '#c2185b', '#f2c230', '#6b3a1e', '#e0559a', '#00a0b0'] },
+    { id: 'biscuits', label: 'Biscuits and cakes', palette: ['#c8872e', '#d8332f', '#8a5a2b', '#e8c98a', '#2f6fd1'] },
+  ]);
+  gondola(0.1, -3.05, 0.2, [
+    { id: 'bakery', label: 'Bread and sandwiches', palette: ['#d9a55c', '#e9d3a3', '#b87a3a', '#f3ead2', '#7fb069'] },
+    { id: 'tins', label: 'Tins and cupboard', palette: ['#00808a', '#c62828', '#b9bec3', '#e39b1f', '#2e7d4f'] },
+  ]);
   k.set(0.6);
   k.box(-3.78, 0, -0.4, 0.44, 1.95, 7.6, '#e8eaeb');
   for (const y of [0.15, 0.55, 0.95, 1.35, 1.7]) {
     k.box(-3.7, y, -0.4, 0.46, 0.025, 7.6, '#d9dcde');
-    k.goods(rnd, { x: -3.68, z: -0.4, along: 'z', len: 7.5, y: y + 0.025, depth: 0.36, h: 0.26, palette: PACKS });
+    k.goods(rnd, { x: -3.68, z: -0.4, along: 'z', len: 7.5, y: y + 0.025, depth: 0.36, h: 0.26, palette: ['#2f9bd1', '#1f9a52', '#e2558b', '#d8332f', '#f07f1d'] });
   }
+  shelves.push({ id: 'snacks', ax: -3.5, az: -4.2, bx: -3.5, bz: 3.4, nx: 1, nz: 0 });
+  k.sign(512, shelfLabel('Crisps and nuts'), { x: -3.97, y: 2.12, z: -0.4, w: 2.2, h: 0.27, face: 'left' });
   k.solid(-3.78, -0.4, 0.44, 7.6, 1.95);
 
-  // chillers along the back wall: lit glass doors over rows of bottles
+  // chillers along the back wall: rows of bottles, lit from behind (three of cold drinks, two of energy drinks)
   k.set(0.4, 0.3);
   k.box(-1.3, 0, -4.62, 5.2, 2.05, 0.75, '#e4e6e8');
   for (let i = 0; i < 5; i++) {
     const x = -3.65 + i * 1.04 + 0.52;
-    k.set(0.2, 0, 1.0);
-    k.box(x, 0.2, -4.25, 0.94, 1.7, 0.02, '#cfe6ff');
+    k.set(0.3, 0, 0.5);
+    k.box(x, 0.2, -4.245, 0.94, 1.7, 0.02, i < 3 ? '#9fc4dd' : '#2b3440'); // the lit inside, with the bottles stood in front of it
     for (const y of [0.3, 0.72, 1.14, 1.56]) {
       for (let b = 0; b < 8; b++) {
         k.set(0.3, 0, 0.35);
-        k.box(x - 0.4 + b * 0.11, y, -4.36, 0.07, 0.3, 0.07, ['#d8332f', '#f2c230', '#2f6fd1', '#1f9a52', '#f07f1d', '#e9e4da'][Math.floor(rnd() * 6)]);
+        k.box(x - 0.385 + b * 0.11, y, -4.2, 0.07, 0.3, 0.07, (i < 3 ? ['#d8332f', '#f2c230', '#2f6fd1', '#1f9a52', '#f07f1d', '#e9e4da'] : ['#16181c', '#b6ff2e', '#16181c', '#ff2e88', '#22d3ee', '#16181c'])[Math.floor(rnd() * 6)]);
       }
     }
     k.set(0.5, 0.4);
-    k.box(x + 0.4, 0.8, -4.23, 0.03, 0.5, 0.04, '#8d949a'); // handle
+    for (const y of [0.27, 0.69, 1.11, 1.53]) k.box(x, y, -4.2, 0.94, 0.02, 0.1, '#aab2b8'); // wire shelves
+    k.box(x + 0.46, 0.2, -4.16, 0.04, 1.7, 0.04, '#8d949a'); // door frame
   }
   k.solid(-1.3, -4.62, 5.2, 0.75, 2.1);
+  for (const [id, label, x0, x1, bg] of [['drinks', 'Cold drinks', -3.5, -0.53, '#1d5fa8'], ['energy', 'Energy drinks', -0.53, 1.55, '#16181c']]) {
+    shelves.push({ id, ax: x0, az: -4.24, bx: x1, bz: -4.24, nx: 0, nz: 1 });
+    k.set(0.5);
+    k.box((x0 + x1) / 2, 2.05, -4.4, x1 - x0 - 0.04, 0.3, 0.1, bg);
+    k.sign(512, shelfLabel(label, bg), { x: (x0 + x1) / 2, y: 2.2, z: -4.34, w: 1.7, h: 0.21 });
+  }
   // ice-cream freezer chest
   k.set(0.5, 0.2);
   k.box(2.8, 0, -4.4, 1.7, 0.82, 0.8, '#f2f3f4');
   k.set(0.15, 0, 0.8);
   k.box(2.8, 0.82, -4.4, 1.5, 0.03, 0.66, '#d6ecff');
   k.solid(2.8, -4.4, 1.7, 0.8, 0.9);
+  shelves.push({ id: 'freezer', ax: 1.95, az: -4, bx: 3.65, bz: -4, nx: 0, nz: 1 });
+  k.sign(512, shelfLabel('Ice creams', '#c2185b'), { x: 2.8, y: 1.5, z: -4.97, w: 1.6, h: 0.2 });
   // newspaper rack by the door
   k.set(0.7);
   k.box(-3.4, 0, 4.72, 1.1, 0.85, 0.36, '#3a3d40');
@@ -363,10 +390,10 @@ export function buildShop() {
   // posters
   k.set(0.8);
   k.box(-3.97, 2.05, 2.6, 0.02, 0.6, 0.85, '#f2c230');
-  k.box(-0.4, 2.0, -4.98, 1.1, 0.55, 0.02, '#d8332f');
 
   const sign = k.sign(1024, (ctx, w, h) => drawShopSign(ctx, w, h, ''), { x: 3.95, y: 2.45, z: 2.0, w: 3.0, h: 0.6, face: 'right' });
   return k.finish({
+    shelves,
     staff: { x: 3.15, z: 2.0, facing: Math.PI / 2 },
     counter: { x: 1.55, z: 2.0 },
     sign: (name) => sign.redraw((ctx, w, h) => drawShopSign(ctx, w, h, name)),
@@ -374,13 +401,6 @@ export function buildShop() {
       id: 'shopkeeper', name: 'Raj', style: 'cartoon', height: 1.72, color: '#3c5a7a',
       look: { skin: '#b98563', eyes: '#3b2a20', brows: '#1d1512', hair: { style: 'short', color: '#1d1714' }, outfit: { top: 'shirt', shirt: '#3c5a7a', trousers: '#2b2d31', shoes: '#151517' } },
     },
-    buys: [ // [what, what they say, price in pence]
-      ['A can of pop', 'There you go. Sixty pence, cheers.', 60],
-      ['A bag of crisps', 'Salt and vinegar, good choice.', 70],
-      ['A 10p mix-up', 'Proper old-school. Don\'t eat it all at once.', 10],
-      ['A bottle of water', 'Hot out there, is it?', 50],
-      ['A choc ice', 'Out of the freezer at the back. Enjoy.', 120],
-    ],
     lines: ['Alright? Shout if you can\'t find anything.', 'No ball games in the shop, lad.', 'We\'re open till ten, every day.'],
   });
 }
@@ -461,13 +481,6 @@ export function buildTakeaway() {
       look: { skin: '#f0c9ad', eyes: '#56708a', brows: '#8a6a4a', hair: { style: 'short', color: '#c9a26a' }, outfit: { top: 'shirt', shirt: '#f4f1e6', trousers: '#2b2d31', shoes: '#151517' } },
       apron: '#b3261e',
     },
-    buys: [ // (prices: added up from the board, drawMenu)
-      ['Chips and curry sauce', 'Salt and vinegar on them, love?', 370],
-      ['Fish and chips', 'Fresh out the fryer, mind your fingers.', 820],
-      ['A chip barm', 'Butter\'s on. Lovely.', 290],
-      ['Chips, peas and gravy', 'That\'ll warm you up.', 490],
-      ['A battered sausage', 'Ketchup\'s on the side.', 160],
-    ],
     lines: ['What can I get you, love?', 'Five minutes on the fish, if you don\'t mind waiting.', 'We\'re busy Fridays. Come early.'],
   });
 }
@@ -603,13 +616,6 @@ export function buildPub() {
       id: 'barman', name: 'Mick', style: 'cartoon', height: 1.8, color: '#1f2a22',
       look: { skin: '#e8b99a', eyes: '#4d6b5a', brows: '#6b6b6b', hair: { style: 'short', color: '#8f8f8f' }, outfit: { top: 'shirt', shirt: '#1f2a22', trousers: '#26282b', shoes: '#151517' } },
     },
-    buys: [
-      ['A pint of lemonade', 'Lemonade it is. Don\'t tell anyone.', 220],
-      ['An orange juice', 'Ice in that? There you go.', 180],
-      ['A packet of pork scratchings', 'Mind your teeth.', 120],
-      ['A bag of dry roasted', 'Last bag. Lucky you.', 100],
-      ['A cola with a straw', 'Living dangerously.', 200],
-    ],
     lines: ['Alright, what are you having?', 'Darts team\'s in Thursday. Fancy a go?', 'Pool table\'s free if you want a game.', 'Quiz night Sunday. We never win.'],
   });
   // carpet floor (its own textured mesh, with the same baked light as the rest of the room)
@@ -887,6 +893,19 @@ function drawShopSign(ctx, w, h, name, bg = '#3c5a7a') {
   const text = name || 'Open';
   fitText(ctx, text, w - 90, Math.round(h * 0.55), '700');
   ctx.fillText(text, w / 2, h / 2 + 4);
+}
+
+/** The strip over a shelf or fridge saying what's on it. */
+function shelfLabel(text, bg = '#2f6f4f') {
+  return (ctx, w, h) => {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    fitText(ctx, text, w - 20, Math.round(h * 0.62), '700');
+    ctx.fillText(text, w / 2, h / 2 + 1);
+  };
 }
 
 function drawPubSign(ctx, w, h, name) {

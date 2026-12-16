@@ -13,7 +13,7 @@
     "fetch-textures": "node scripts/fetch-textures.mjs",
     "fetch:bake-textures": "node scripts/fetch-bake-textures.mjs",
     "server": "node server/dev.mjs",
-    "test": "node --test src/core/*.test.mjs server/*.test.mjs src/game/*.test.mjs src/characters/*.test.mjs src/audio/*.test.mjs src/game/life/*.test.mjs src/game/story/*.test.mjs src/world/*.test.mjs src/world/trees/*.test.mjs",
+    "test": "node --test src/core/*.test.mjs server/*.test.mjs src/game/*.test.mjs src/characters/*.test.mjs src/audio/*.test.mjs src/game/interiors/*.test.mjs src/game/life/*.test.mjs src/game/story/*.test.mjs src/world/*.test.mjs src/world/trees/*.test.mjs",
     "deploy": "vite build && wrangler deploy",
     "models": "/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/blender/build_models.py",
     "characters": "/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/blender/build_characters.py --",

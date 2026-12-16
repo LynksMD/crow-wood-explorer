@@ -25,6 +25,7 @@
     {
       "id": "friend",
       "name": "Lano",
+      "under18": true,
       "tagline": "Once Bounce regular",
       "bio": "Always in the cage with a ball. Not the quickest, but the first touch is silk and the ball never drops.",
       "stats": {

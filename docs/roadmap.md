@@ -183,6 +183,8 @@ Legend: **NOW** = build next; **LATER** = after Online Mode is stable.
 - **Tests:** `npm test` (lobby rules for `in`), `tools/perf/shoptest.mjs` (real key presses in headless Chrome: a door of each kind, in, walk, buy, camera stays in the room, out by the same door, a shut unit stays shut).
 - **Not built yet:** Blender models for the exteriors; NPC customers; sitting on the pub seats; playing pool or darts.
 
+- **Stocked shelves (December 2026):** each shelf, fridge and counter has its own things to buy (`src/game/interiors/stock.js`, menu in `ShopMenu.js`). Drinks add extra stamina. Food heals by each item's own `health` (`Player.eat`). Alcohol, tobacco and vapes have no effect yet.
+
 The original plan follows.
 
 **Goal:** walk into the shop parade units and the pub; their outsides read as real shopfronts.
