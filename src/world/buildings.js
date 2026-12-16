@@ -25,6 +25,8 @@ const SLATE_TINTS = ['#c7cbd1', '#b5b9be'];
 const FASCIA = ['#f2f2ee', '#f2f2ee', '#f2f2ee', '#3a3532', '#e9e6df'];
 
 const PITCH = THREE.MathUtils.degToRad(35);
+// a brick tint times the brick texture, as it comes out on screen (for flat-coloured brickwork elsewhere)
+const BRICK_ON_SCREEN = new THREE.Color(0.56, 0.38, 0.34);
 
 function signedArea(ring) {
   let s = 0;
@@ -283,6 +285,8 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
 
     // remembered for the gardens, fences and drives laid out around each house (estate.js)
     b.style = style; b.front = frontInfo; b.ring = rings[0]; b.H = H;
+    // (for the dwarf wall of a conservatory, estate.js: brick is darker on screen than its tint)
+    b.wallHex = `#${(matId === MAT.brick ? c.clone().multiply(BRICK_ON_SCREEN) : c).getHexString()}`;
     if (frontInfo) collectEntrances(entrances, b, frontInfo, myShops, ov, style);
 
     // ---- porch canopy over house doors ----

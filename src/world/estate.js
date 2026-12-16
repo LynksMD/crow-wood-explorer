@@ -16,6 +16,7 @@ import { canClimb } from './collision.js';
  *    walls topped with black railings, privet hedges, low timber fences or open drives
  *  - block-paved driveways with a car on most of them, slab paths to the front door
  *  - back gardens closed off with 1.8 m timber lap panels or grey concrete panel fencing
+ *  - a white uPVC lean-to conservatory on the back of about one home in nine (EPC register)
  *    (the long runs of concrete fencing are what you see from the park)
  *  - cars and vans parked along the kerbs, wheelie bins by the front doors
  *  - wooden telegraph poles with wires fanning out to the houses
@@ -438,6 +439,98 @@ function instanced(mb, mat, items, name, { color = null, shadow = true } = {}) {
   return mesh;
 }
 
+/* ------------------------------------------------------------- conservatories */
+
+export const CONSERVATORY_SHARE = 0.12;
+
+/**
+ * Is there room for a conservatory w wide and dep deep at distance a along a back wall? Clear of
+ * buildings (an L-shaped house's wing), roads, hand-placed landmarks and every fence or wall.
+ * P(t, v) maps (along the wall, out from it) to world x, z.
+ */
+export function conservatoryFits(collision, roadIndex, kept, P, g, a, w, dep) {
+  const t0 = a - w / 2 - 0.15, t1 = a + w / 2 + 0.15, v0 = 0.1, v1 = dep + 0.25;
+  if (t0 < 0.2 || t1 > g.l - 0.2) return false;
+  for (let i = 0; i <= 3; i++) for (let j = 0; j <= 3; j++) {
+    const [x, z] = P(t0 + ((t1 - t0) * i) / 3, v0 + ((v1 - v0) * j) / 3);
+    if (collision.insideBuilding(x, z) || roadIndex.isNear(x, z, 0.4) || kept(x, z)) return false;
+  }
+  const [cx, cz] = P(a, dep / 2);
+  let hit = false;
+  collision.eachSegment(cx, cz, w / 2 + dep + 1, (s) => {
+    if (hit) return;
+    // the segment in the wall's frame, clipped against the footprint (Liang–Barsky)
+    const L = (x, z) => [(x - g.px) * g.ux + (z - g.pz) * g.uz, (x - g.px) * g.ox + (z - g.pz) * g.oz];
+    const [pa, pv] = L(s.ax, s.az), [qa, qv] = L(s.bx, s.bz);
+    let lo = 0, hi = 1;
+    for (const [p, q] of [[-(qa - pa), pa - t0], [qa - pa, t1 - pa], [-(qv - pv), pv - v0], [qv - pv, v1 - pv]]) {
+      if (Math.abs(p) < 1e-9) { if (q < 0) { lo = 2; break; } continue; }
+      const t = q / p;
+      if (p < 0) lo = Math.max(lo, t); else hi = Math.min(hi, t);
+    }
+    if (lo <= hi) hit = true;
+  });
+  return !hit;
+}
+
+const UPVC = new THREE.Color('#f1f1ec'), GLASS = new THREE.Color('#3b4950'), ROOF_SHEET = new THREE.Color('#d8dcd8'), ROOF_UNDER = new THREE.Color('#b9bdb9');
+const _wall = new THREE.Color();
+
+/**
+ * A lean-to uPVC conservatory against a back wall: a dwarf wall in the house's brick (or render),
+ * glazed sides and front between white frames, and a polycarbonate roof sloping down from the house.
+ */
+export function addConservatory(mb, P, g, a, w, dep, wallHex, r) {
+  const rot = Math.atan2(-g.uz, g.ux); // addBox: local x along the wall, local z out from it
+  const box = (t, y, v, bw, bh, bd, col) => { const [x, z] = P(t, v); addBox(mb, x, y, z, bw, bh, bd, rot, col); };
+  const V = (t, y, v) => { const [x, z] = P(t, v); return [x, y, z]; };
+  const out = [g.ox, 0, g.oz], hw = w / 2, DW = 0.6, EH = 2.2 + r() * 0.15, RH = EH + 0.35 + dep * 0.12;
+  _wall.set(wallHex ?? '#a8847c');
+  // dwarf wall and its white sill
+  mb.set(0.9, 0);
+  box(a, 0, dep - 0.1, w, DW, 0.2, _wall);
+  for (const sgn of [-1, 1]) box(a + sgn * (hw - 0.1), 0, (dep - 0.2) / 2, 0.2, DW, dep - 0.2, _wall);
+  mb.set(0.5, 0);
+  box(a, DW, dep - 0.1, w + 0.04, 0.05, 0.26, UPVC);
+  for (const sgn of [-1, 1]) box(a + sgn * (hw - 0.1), DW, (dep - 0.2) / 2, 0.26, 0.05, dep - 0.2, UPVC);
+  // glass: front and sides up to the eaves, and the triangles under the sloping roof at the sides
+  mb.set(0.1, 0.4);
+  const gy = DW + 0.05;
+  mb.quadToward(out, V(a - hw, gy, dep - 0.08), V(a + hw, gy, dep - 0.08), V(a + hw, EH, dep - 0.08), V(a - hw, EH, dep - 0.08), GLASS);
+  for (const sgn of [-1, 1]) {
+    const t = a + sgn * (hw - 0.08), n = [g.ux * sgn, 0, g.uz * sgn];
+    mb.quadToward(n, V(t, gy, 0.02), V(t, gy, dep - 0.08), V(t, EH, dep - 0.08), V(t, EH, 0.02), GLASS);
+    mb.triToward(n, V(t, EH, 0.02), V(t, EH, dep - 0.08), V(t, RH - 0.05, 0.02), GLASS);
+  }
+  // frames: corner posts and mullions about every 0.75 m, a head rail at the eaves
+  mb.set(0.5, 0);
+  const ph = EH - gy;
+  // (flat strips just proud of the glass: the glass is opaque, so their other faces never show)
+  const strip = (t, v, n, along) => {
+    const q = (dt, y) => V(t + along[0] * dt + n[0] * 0.012, y, v + along[1] * dt + n[1] * 0.012);
+    mb.quadToward([n[0] * g.ux + n[1] * g.ox, 0, n[0] * g.uz + n[1] * g.oz], q(-0.04, gy), q(0.04, gy), q(0.04, EH), q(-0.04, EH), UPVC);
+  };
+  const nf = Math.max(2, Math.round(w / 0.75));
+  for (let i = 0; i <= nf; i++) strip(a - hw + 0.04 + ((w - 0.08) * i) / nf, dep - 0.08, [0, 1], [1, 0]);
+  const ns = Math.max(2, Math.round(dep / 0.75));
+  for (const sgn of [-1, 1]) for (let i = 0; i <= ns; i++) strip(a + sgn * (hw - 0.08), 0.06 + ((dep - 0.18) * i) / ns, [sgn, 0], [0, 1]);
+  box(a, EH - 0.06, dep - 0.08, w + 0.06, 0.12, 0.1, UPVC);
+  for (const sgn of [-1, 1]) box(a + sgn * (hw - 0.08), EH - 0.06, (dep - 0.08) / 2, 0.1, 0.12, dep - 0.08, UPVC);
+  // roof: sheet on top, paler underside, glazing bars, a flashing against the house and a gutter
+  mb.set(0.45, 0);
+  const ov = 0.1, y0 = RH, y1 = EH + 0.04;
+  const R = (t, v) => V(t, y0 + ((y1 - y0) * v) / (dep + ov), v);
+  mb.quadToward([0, 1, 0], R(a - hw - 0.04, 0), R(a + hw + 0.04, 0), R(a + hw + 0.04, dep + ov), R(a - hw - 0.04, dep + ov), ROOF_SHEET);
+  mb.quadToward([0, -1, 0], R(a - hw - 0.04, 0), R(a + hw + 0.04, 0), R(a + hw + 0.04, dep + ov), R(a - hw - 0.04, dep + ov), ROOF_UNDER);
+  for (let i = 0; i <= nf; i++) {
+    const t = a - hw + ((w) * i) / nf, lift = [0, 0.03, 0];
+    const p = (tt, v) => { const q = R(tt, v); return [q[0], q[1] + lift[1], q[2]]; };
+    mb.quadToward([0, 1, 0], p(t - 0.03, 0), p(t + 0.03, 0), p(t + 0.03, dep + ov), p(t - 0.03, dep + ov), UPVC);
+  }
+  box(a, RH - 0.02, 0.06, w + 0.12, 0.1, 0.12, UPVC);
+  box(a, EH - 0.04, dep + ov, w + 0.12, 0.1, 0.12, UPVC);
+}
+
 /* ------------------------------------------------------------- the estate */
 
 function strHash(id) {
@@ -612,7 +705,7 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
           for (let d = 1; toPark && d <= D + 8; d += 0.25) if (inOpen(rear.px + ux * t + rear.ox * d, rear.pz + uz * t + rear.oz * d)) return Math.max(2.5, D - 8, d - 0.3);
           return D;
         };
-        gardens.push({ px: rear.px, pz: rear.pz, ux, uz, ox: rear.ox, oz: rear.oz, l: rear.l, at: at.map((t) => [t, deep(t)]), rnd });
+        gardens.push({ id: b.id, wall: b.wallHex, px: rear.px, pz: rear.pz, ux, uz, ox: rear.ox, oz: rear.oz, l: rear.l, at: at.map((t) => [t, deep(t)]), rnd });
       }
     }
   }
@@ -671,7 +764,29 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
     if (best && bd > 0.15) kit.run(x, z, ...best, type, { clearance: 0.1, short: true });
   }
 
-  // --- cars parked along residential kerbs
+  // --- conservatories on the back of about one home in eight (EPC register for the estate, 651
+  // certificates, Dec 2026: 12% of homes have one). Placed after the fences, so they sit inside
+  // their own plot, and added to the collision as small buildings so trees, dens and players keep out.
+  const cons = new PB();
+  let nCons = 0, nPlots = 0;
+  for (const g of gardens) {
+    nPlots += g.at.length - 1;
+    for (let k = 0; k + 1 < g.at.length; k++) {
+      const [a0, d0] = g.at[k], [a1, d1] = g.at[k + 1];
+      const r = mulberry32((strHash(g.id) ^ 0xc0a5) + k * 7919); // own seed: no other choice shifts
+      const pick = r(), dep = 2.4 + r() * 0.9, side = r() * 2 - 1;
+      if (pick >= CONSERVATORY_SHARE) continue;
+      const pw = a1 - a0, w = Math.min(3.9, pw - 1.3);
+      if (w < 2.4 || Math.min(d0, d1) < dep + 3) continue;
+      const a = (a0 + a1) / 2 + side * Math.max(0, (pw - w) / 2 - 0.65);
+      const P = (t, v) => [g.px + g.ux * t + g.ox * v, g.pz + g.uz * t + g.oz * v];
+      if (!conservatoryFits(collision, roadIndex, kept, P, g, a, w, dep)) continue;
+      addConservatory(cons, P, g, a, w, dep, g.wall, r);
+      collision.addPolygon([[P(a - w / 2, 0.02), P(a + w / 2, 0.02), P(a + w / 2, dep), P(a - w / 2, dep)]], 3.3);
+      nCons++;
+    }
+  }
+
   const kerbCars = [];
   for (const road of f.roads) {
     if (road.kind !== 'minor' || road.highway === 'service') continue;
@@ -775,6 +890,11 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
     m.receiveShadow = true; m.name = 'garden-paths';
     meshes.push(m);
   }
+  if (!cons.empty) {
+    const m = new THREE.Mesh(cons.build(), body);
+    m.castShadow = m.receiveShadow = true; m.name = 'conservatories';
+    meshes.push(m);
+  }
   for (const [list, van] of [[cars, false], [vans, true]]) {
     if (!list.length) continue;
     const model = carModel(van);
@@ -803,5 +923,5 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
     lines.name = 'overhead-wires';
     meshes.push(lines);
   }
-  return { meshes, hedges: kit.hedges, colliders, vehicles, bins, stats: { houses: houses.length, cars: cars.length, vans: vans.length, bins: bins.length, poles: poles.length } };
+  return { meshes, hedges: kit.hedges, colliders, vehicles, bins, stats: { houses: houses.length, cars: cars.length, vans: vans.length, bins: bins.length, poles: poles.length, conservatories: nCons, backGardens: nPlots } };
 }
