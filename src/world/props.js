@@ -243,6 +243,23 @@ const builders = {
     addBox(glass, x0, 0.1, (z0 + 0.3 + z1) / 2, 0.015, H - 0.15, z1 - z0 - 0.3, 0, C('#cfe0e4'));
     addBox(glass, x1, 0.1, (z0 + 0.3 + z1) / 2, 0.015, H - 0.15, z1 - z0 - 0.3, 0, C('#cfe0e4'));
   },
+  cycle_stand(b) {
+    // Sheffield stand: one bent stainless tube, an inverted U 0.7 m wide and 0.75 m tall, its
+    // plane along local x (Crow Wood: three by the junior play area, council photos Aug 2026)
+    b.set(0.25, 0.9);
+    const S = C('#c4c8ca'), r = 0.024, w = 0.35, h = 0.62, R = 0.13;
+    tube(b, [-w, 0, 0], [-w, h, 0], r, S, 8);
+    tube(b, [w, 0, 0], [w, h, 0], r, S, 8);
+    tube(b, [-w + R, h + R, 0], [w - R, h + R, 0], r, S, 8);
+    for (const s of [-1, 1]) {
+      // rounded corners: quarter arcs of radius R
+      for (let k = 0; k < 4; k++) {
+        const a0 = (k / 4) * (Math.PI / 2), a1 = ((k + 1) / 4) * (Math.PI / 2);
+        const P = (a) => [s * (w - R + R * Math.cos(a)), h + R * Math.sin(a), 0];
+        tube(b, P(a0), P(a1), r, S, 8);
+      }
+    }
+  },
   bollard(b) {
     b.set(0.45, 0.3);
     lathe(b, [[0, 0], [0.1, 0], [0.1, 0.72], [0.1, 0.72], [0.1, 0.84]], BLACK, { seg: 12 });
@@ -300,7 +317,7 @@ const builders = {
 /** Collision radius for each prop kind (0 = walk through). */
 export const PROP_RADIUS = {
   lamp: 0.14, park_lamp: 0.12, bench: 0.65, bin: 0.3, bus_stop: 0.08, bus_shelter: 0.08, post_box: 0.3, phone_box: 0.6,
-  bollard: 0.12, beacon: 0.08, signal: 0.1, rock: 0.7, sign: 0.08, info_board: 0.3, noticeboard: 0.3,
+  bollard: 0.12, cycle_stand: 0.3, beacon: 0.08, signal: 0.1, rock: 0.7, sign: 0.08, info_board: 0.3, noticeboard: 0.3,
 };
 /** Props drawn with a Blender model when it's loaded (src/world/models.js). */
 const MODEL_PROPS = { bench: 'park_bench', bin: 'litter_bin' };

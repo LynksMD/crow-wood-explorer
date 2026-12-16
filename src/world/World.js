@@ -271,7 +271,7 @@ export class World {
   }
 
   buildRoads() {
-    const { meshes, props } = buildRoads(this.features, { textures: this.textures, atlas: this.atlas, bounds: this.bounds });
+    const { meshes, props } = buildRoads(this.features, { textures: this.textures, atlas: this.atlas, bounds: this.bounds, terrain: this.terrain });
     this.add(meshes);
     this.props.push(...props);
   }

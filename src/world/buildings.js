@@ -262,6 +262,10 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
         walls, roof: slate ? slates : tiles, trims, rect, H, wallColor: c, roofColor: rc, fasciaColor: fc,
         hip, pitch, rnd, plainA, plainB,
         chimney: style === 'house' && b.area > 28 && rnd() < 0.85, potCol, coping, gutter: fc.r > 0.5 ? white : gutterBlack,
+        // solar panels: about 3% of homes on the estate have them (EPC register, 651 certificates,
+        // Dec 2026); an outline is often a semi or a short terrace, so ~4% of house roofs. Own seed,
+        // so it doesn't shift the random choices for every other house.
+        solar: style === 'house' && !ov.noSolar && (ov.solar || mulberry32(hashId(b.id) ^ 0x2f6b1d)() < 0.04) ? mulberry32(hashId(b.id) ^ 0x51a7) : null,
       });
     } else {
       const cop = style === 'derelict' ? gutterBlack : coping; // charred
@@ -468,7 +472,9 @@ function addFlatRoof({ walls, flats, trims, rings, H, parapet, plainA, plainB, w
   }
 }
 
-function addPitchedRoof({ walls, roof, trims, rect, H, wallColor, roofColor, fasciaColor, hip, pitch, rnd, plainA, plainB, chimney, potCol, coping, gutter }) {
+const PANEL = new THREE.Color('#1c2431'), PANEL_SEAM = new THREE.Color('#596270');
+
+function addPitchedRoof({ walls, roof, trims, rect, H, wallColor, roofColor, fasciaColor, hip, pitch, rnd, plainA, plainB, chimney, potCol, coping, gutter, solar }) {
   let { ux, uz, minU, maxU, minV, maxV } = rect;
   if (maxV - minV > maxU - minU) {
     [ux, uz] = [-uz, ux];
@@ -538,6 +544,28 @@ function addPitchedRoof({ walls, roof, trims, rect, H, wallColor, roofColor, fas
   }
   // ridge tiles
   if (rl > 0.05) ridgeStrip(trims, P(-rl, 0, ridgeY + 0.05), P(rl, 0, ridgeY + 0.05), roofColor, true);
+
+  // solar panel array on the slope that faces most nearly south (+z), one home's worth (≤ 4.2 m)
+  if (solar) {
+    const s = dirAcross[1] >= 0 ? 1 : -1;
+    const f0 = 0.3, f1 = 0.85; // across the slope, as fractions of the way from ridge to eaves
+    const room = (hip ? rl + (La - rl) * f0 : L / 2 - 0.5) - 0.25; // half-length free at the panel's top edge
+    const len = Math.min(4.2, 2 * room);
+    if (len > 1.6) {
+      const a0 = (solar() - 0.5) * (2 * room - len);
+      const yAt = (f) => ridgeY - f * (ridgeY - eaveY) + 0.09;
+      const up = [dirAcross[0] * s * 0.6, 1, dirAcross[1] * s * 0.6];
+      const Q = (a, f) => P(a, s * f * Wa, yAt(f));
+      trims.quadToward(up, Q(a0 - len / 2, f1), Q(a0 + len / 2, f1), Q(a0 + len / 2, f0), Q(a0 - len / 2, f0), PANEL);
+      const n = Math.max(2, Math.round(len / 1.05)); // seams between panels, and one across
+      for (let k = 1; k < n; k++) {
+        const a = a0 - len / 2 + (k * len) / n;
+        trims.quadToward(up, P(a - 0.02, s * f1 * Wa, yAt(f1) + 0.005), P(a + 0.02, s * f1 * Wa, yAt(f1) + 0.005), P(a + 0.02, s * f0 * Wa, yAt(f0) + 0.005), P(a - 0.02, s * f0 * Wa, yAt(f0) + 0.005), PANEL_SEAM);
+      }
+      const fm = (f0 + f1) / 2;
+      trims.quadToward(up, P(a0 - len / 2, s * (fm + 0.01) * Wa, yAt(fm + 0.01) + 0.005), P(a0 + len / 2, s * (fm + 0.01) * Wa, yAt(fm + 0.01) + 0.005), P(a0 + len / 2, s * (fm - 0.01) * Wa, yAt(fm - 0.01) + 0.005), P(a0 - len / 2, s * (fm - 0.01) * Wa, yAt(fm - 0.01) + 0.005), PANEL_SEAM);
+    }
+  }
 
   // chimney stacks: one per ~8.5 m of terrace, on the ridge
   if (chimney) {

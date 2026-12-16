@@ -262,7 +262,7 @@
         3.3
       ],
       "rotation": 8,
-      "note": "South entrance off the lane: red-brick piers with stone caps and dark-green gates; opening about 2.6 m (Street View 2025)",
+      "note": "South entrance off the lane: red-brick piers with stone caps and dark-green gates; opening about 2.6 m (Street View 2025). The 2016 planning drawings (16/00518/HBCFUL) give double gates about 3.2 m wide, so tape it (see docs/sources-2026.md). The position matches an OS Open Greenspace access point (2026-10, OGL) to within 1 m",
       "lat": 53.3770386,
       "lon": -2.7145392
     },
@@ -504,7 +504,7 @@
         0.7
       ],
       "rotation": 90,
-      "note": "Bancroft Road entrance at the end of the alley: brick piers and tall dark-green gates like the Bongs entrance, open by day, locked by the keeper at night (issue #73; layout estimated, not from Street View)",
+      "note": "Bancroft Road entrance at the end of the alley: brick piers and tall dark-green gates like the Bongs entrance, open by day, locked by the keeper at night (issue #73; layout estimated, not from Street View). The position matches an OS Open Greenspace access point (2026-10, OGL) to within 2 m. Overnight locking was reinstated in Sept 2026 (HBC newsroom, 18 Sep 2026)",
       "lat": 53.3779131,
       "lon": -2.7125002
     },
@@ -886,7 +886,26 @@
       "lat": 53.377786,
       "lon": -2.714232,
       "width": 1.2,
-      "note": "Self-closing gate into the playground on its north side, by the main path near where Lano stands (local knowledge; exact spot estimated). F opens it"
+      "note": "Self-closing gate into the playground on its north side, by the main path near where Lano stands (local knowledge; exact spot estimated). F opens it. A yellow gate in the north railing is also in the council's Aug 2026 photos (planning 26/00326/COND)"
+    },
+    {
+      "type": "cycle_stand",
+      "lat": 53.3777931,
+      "lon": -2.7143374,
+      "rotation": 90,
+      "note": "Three stainless Sheffield stands on the tarmac against the play area's north railing, towards its west end, in front of a shrub bed (council photos dated 20 Aug 2026 for planning 26/00326/COND, the café's cycle-parking condition, signed off 6 Oct 2026). That they exist is certain; the position is read from two photos (about ±3 m)"
+    },
+    {
+      "type": "cycle_stand",
+      "lat": 53.3777931,
+      "lon": -2.7143224,
+      "rotation": 90
+    },
+    {
+      "type": "cycle_stand",
+      "lat": 53.3777931,
+      "lon": -2.7143073,
+      "rotation": 90
     }
   ],
   "playgrounds": {
@@ -932,7 +951,7 @@
       "wall": "#c2b392",
       "hip": true,
       "canopy": "#5b4248",
-      "note": "Shop parade on Bancroft Road. Units left to right (north to south) from the 2026 Street View panorama; only the KHL Domestics fascia is legible, the rest are plain boards. \"enter\" makes a unit walkable (Phase 5a); what the two pale-fascia units sell isn't known, so corner shop and chippy are guesses. \"shut\": the shutter is down.",
+      "note": "Shop parade on Bancroft Road. Units left to right (north to south) from the 2026 Street View panorama; only the KHL Domestics fascia is legible, the rest are plain boards. The FSA register (Nov 2026) lists a convenience store on Bancroft Road but no takeaway; Paddy chose to keep the walk-in takeaway anyway (game choice, 16 Dec 2026). \"enter\" makes a unit walkable (Phase 5a); what the two pale-fascia units sell isn't known, so corner shop and chippy are guesses. \"shut\": the shutter is down.",
       "units": [
         {
           "from": 0.4,
@@ -993,11 +1012,13 @@
     },
     "w101608690": {
       "style": "derelict",
-      "note": "Moorfield rugby clubhouse: abandoned and fire-damaged (local knowledge)."
+      "brick": "#7a625b",
+      "note": "Moorfield rugby clubhouse: abandoned and fire-damaged (local knowledge). Red brick, smoke-darkened: an Oct 2022 photo in planning 22/00528/DEM shows a red-brick clubhouse with a pitched roof; demolition was refused in 2022 and again in June 2025 (23/00319/FUL), so it is still standing."
     },
     "w101608691": {
       "style": "derelict",
-      "note": "Moorfield rugby clubhouse: abandoned and fire-damaged (local knowledge)."
+      "brick": "#7a625b",
+      "note": "Moorfield rugby clubhouse: abandoned and fire-damaged (local knowledge). Red brick, smoke-darkened: an Oct 2022 photo in planning 22/00528/DEM shows a red-brick clubhouse with a pitched roof; demolition was refused in 2022 and again in June 2025 (23/00319/FUL), so it is still standing."
     }
   },
   "roads": {

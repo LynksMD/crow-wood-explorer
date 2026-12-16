@@ -365,9 +365,20 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
         [...P(hw, y0), rect.u0, rect.v0], [...P(hw, y1), rect.u1, rect.v0], [...P(-hw, y1), rect.u1, rect.v1], [...P(-hw, y0), rect.u0, rect.v1]);
     }
   }
-  // west and north faces: a door and a couple of high windows (estimated, not visible in imagery)
+  // west and north faces: a door and a couple of high windows (positions estimated, not visible
+  // in imagery). The north (rear) wall is rendered light grey, with dark-grey perforated steel
+  // grilles over two windows to match the shutters (Halton planning 22/00403/NMA, approved
+  // 1 Sep 2022; whether the green wall planned there was built isn't known, so it's left out)
   box(-12.52, FLOOR, -3.5, 0.06, 2.1, 1.0, FRAME);
-  for (const lx of [-9, -4, 1]) box(lx, 2.0, -7.02, 1.4, 0.6, 0.06, FRAME);
+  b.set(0.9, 0);
+  box(-4.25, 0, -7.03, 16.5, H - 0.5, 0.05, C('#b9bab6'));
+  b.set(0.6, 0.1);
+  for (const lx of [-9, -4, 1]) box(lx, 2.0, -7.07, 1.4, 0.6, 0.06, FRAME);
+  b.set(0.5, 0.4);
+  for (const lx of [-9, -4]) {
+    box(lx, 1.98, -7.11, 1.5, 0.64, 0.03, C('#434750')); // RAL 7015 grille
+    for (let k = -3; k <= 3; k++) box(lx + k * 0.2, 1.98, -7.13, 0.02, 0.64, 0.01, C('#30333a'));
+  }
 
   // glass viewing box under a deep dark roof
   const gx0 = 4.0, gx1 = 11.9, gz0 = -5.4, gz1 = 2.4, GH = 3.0;

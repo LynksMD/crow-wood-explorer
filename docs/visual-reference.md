@@ -28,6 +28,10 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 | trucksandfins skatepark listing | "Widnes skatepark… miniramp" at 53.37807, −2.71560, about (−40, −52) | Matches the aerial. |
 | Halton Playing Pitch Strategy (2013, 2021) | One youth 11v11 pitch at Crow Wood | No goal sizes or photos. |
 | User (local knowledge) | Bowling green fenced high; courts fenced with something similar to it; no way through behind the pavilion; dip in the grass east of the wooden playground; goals facing the wrong way; hut and skate ramp at the Bongs end | Taken as ground truth for what exists. Positions came from the imagery. |
+| Halton BC planning register (pa.halton.gov.uk), read 16 Dec 2026 | 26/00168/HBCFUL (café plans, form, site photo); 26/00326/COND (photos dated 20 Aug 2026); 16/00518/HBCFUL (2016 park plan, gates); 22/00403/NMA (pavilion render, 2022); Moorfield 22/00528/DEM, 23/00319/FUL, 23/00459/FUL; 24/00458/FUL (Crow Wood Lane homes) | REFERENCE. Dated documents; see `sources-2026.md` for the full list. |
+| OS Open Greenspace 2026-10 | Park extents and 15 access points | OGL (SHIP), used only to confirm positions. |
+| Food Standards Agency ratings API | The Glass Nook café rated 4 Aug 2026; a Bancroft Road convenience store rated 2 Nov 2026; no takeaway on Bancroft Road | OGL (SHIP). |
+| NaPTAN (DfT), extract 16 Dec 2026 | Bus stops: names, positions, bearings | OGL (SHIP). Its dates are placeholders. |
 | Rejected | "Crow Wood Playscape" image search results are **Lyme Park**, not Widnes. The "VICTORIA" red-brick pier on Mapcarta could not be tied to this park. | Not used. |
 
 ## Observations by location
@@ -45,7 +49,10 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 - **Terrace:** a raised, pale paved plinth across the south front, x 45.5–70, z −44…−36.5. It has two or three broad steps with dark nosings and stainless handrails down to the tarmac (photos; high for the steps, medium for the count).
 - **West end:** a tall black steel mesh enclosure, about 2.4 m, beside a low dark-brick wall (2026 photo; medium).
 - **Behind the building:** a winding tarmac garden path with a bench and shrub beds (aerial and Flickr 2016; medium), and a tarmac strip along the poplar row at x ≈ 71 (aerial; medium). Neither is in OSM.
-- **Café interior:** light tables, orange and green chairs (2026 photo; medium).
+- **Café interior:** light tables, orange and green chairs (2026 photo; medium). The café is the glazed "Park Room" (33.5 m²) at the east end: counter on the north wall, about 5 tables, takeaway, open seasonal daylight hours (planning 26/00168/HBCFUL, approved 29 Jun 2026; high). It was trading by 4 Aug 2026 (FSA rating 5; high).
+- **North (rear) and east walls:** rendered light grey, with dark-grey (RAL 7015) perforated grilles on two windows to match the shutters. A green wall was planned for the north wall (planning 22/00403/NMA, approved 1 Sep 2022). This is medium confidence: it's an approved change, not a photo, and whether the green wall was built isn't known.
+- **Materials** (application form, Apr 2026): "copper glazed facing brick", membrane flat roof, slim dark-grey frames, structural glazing to the park room, smooth concrete paving. CCTV cameras under the canopy (site photo, winter 2025–26). The game keeps the dark charcoal brick from the photos; a glazed brick can read dark.
+- **Cycle stands:** three stainless Sheffield stands on the tarmac against the junior play area's north railing, towards its west end, in front of a shrub bed. Uncovered, although the planning condition asked for cover (council photos dated 20 Aug 2026, 26/00326/COND, signed off 6 Oct 2026). High that they exist; position read from two photos (about ±3 m).
 - **Tarmac apron:** roughly x 33–76, z −36…−22, joining the service road and park paths (aerial; high).
 - **Hedge:** a dark hedge line about 1.5 m tall behind the building at z ≈ −52 (aerial; medium for the height). The garden path passes through a gap in it.
 - **Removed since 2015:** the green steel keeper's hut, the small green store, and the oval flower island in the apron. All three are in the 2015 panoramas but absent from the 2025 aerial and the council's account of the scheme (high).
@@ -57,7 +64,7 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 - **Terrace height:** 0.3 m in two steps.
 
 **Unknown:**
-- North and west façades.
+- The west façade, and the layout of doors and windows on the north façade.
 - Exact door count.
 - Where exactly the garden path meets the back of the building.
 
@@ -93,6 +100,8 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 - **Forecourt:** tarmac, with black bollards along its edge with the footway from about z −28 to −5 (high for the bollards, medium for the extent).
 - **Three-storey flats** at 1354519469, 1354519471 and 1354519467: red-brick blocks with hipped roofs. 1354519471 has a block-paved parking forecourt on its west side and black railings (high).
 - **Alley:** tall hedges and green railings each side of the footpath between Bancroft Road and the bowling green (high).
+- **Park gate at the end of the alley** (166, −35): an OS Open Greenspace access point (2026-10) sits within 2 m of it (high for the position; its look is still estimated). Halton reinstated overnight locking of the gates at Crow Wood Park in Sept 2026 (HBC newsroom, 18 Sep 2026).
+- **What the parade sells:** the FSA lists a convenience store on Bancroft Road, inspected 2 Nov 2026, and a childcare business (Nov 2024). There's no takeaway, café or pub on Bancroft Road. So the config's "takeaway" unit is a guess the open data doesn't support (medium; flagged to Paddy, not changed).
 
 **Estimated:**
 - A large lime west of Bancroft Road by the alley at about (164.5, −25) (low: one panorama, ±5 m).
@@ -103,7 +112,7 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 
 **Confirmed:**
 - **Concrete carriageway:** pale concrete in jointed bays on Barnes Road and on the access road (OSM way 26525269) behind the south terraces. Seen at (82, 66), (33, 67), (17, 81), (−14, 84), (−37, 86), (−54, 95), (−65, 117) and (−66, 138) (high).
-- **South park gate** (30.6, 62.5): red-brick piers with stone caps and dark-green bar gates. The opening is narrower than first modelled, about 2.6 m (medium).
+- **South park gate** (30.6, 62.5): red-brick piers with stone caps and dark-green bar gates. The opening is narrower than first modelled, about 2.6 m (medium). The position matches an OS Open Greenspace access point within 1 m (high). **Discrepancy:** the 2016 drawings (16/00518/HBCFUL) specify mild-steel double gates about 3.2 m wide between brick piers with sandstone-effect caps. Street View (2025) is newer, so 2.6 m stays until it's taped.
 - **Grass islands** with single trees in the south loop at about (40.5, 69.7) and (25.5, 72) (medium).
 - **Bus stop** "Barnes Road" (151.6, 63.7) and **post box** WA8 48 (152.9, 70.0) are both in OSM. The bus-stop pole looks green in Street View, while the game's is galvanised (medium; not changed).
 
@@ -117,7 +126,11 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 - A Lombardy poplar row along the west side of the bowling green (aerial shadow; high).
 - Limes and young trees as already placed (medium).
 
-**Unknown:** the junior play area equipment after 2019. The aerial shows a new playground layout, but individual pieces can't be resolved at 0.5 m, so the existing OSM-driven equipment is kept.
+**Junior play area (OSM 1005829124), council photos dated 20 Aug 2026 (medium–high):** a light-blue bar railing with a yellow self-closing gate in the north side; a planted bed with a cordyline and shrubs inside the north railing; a galvanised arch frame with nets and swings; a curved grey panel; a red play panel with round holes at the north-west corner; a blue seat or see-saw. The generated kit already matches the railing, gate, bed and frame. The other pieces and their layout are still not known.
+
+The same photos show white goals at both ends of the big field, lamp columns along the main path west of the play area, and dark-green weldmesh along the far west boundary. That's the first post-2015 evidence for the west fence (medium; too far away to measure its height).
+
+**Unknown:** the rest of the junior play area equipment after 2019. The aerial shows a new playground layout, but individual pieces can't be resolved at 0.5 m, so the existing OSM-driven equipment is kept.
 
 ### Courts and bowling green (x 70–120, z −85 … 14)
 
@@ -196,16 +209,22 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 
 ## Still open (not done, or not verifiable)
 
-- Pavilion north and west façades, the real door layout, and the café signage. The 2026 opening-hours board was only seen as a small thumbnail.
-- The new 2019 junior play equipment.
-- Court extras: the rebound panel, the Street Snooker panel and signage.
+Refreshed 16 Dec 2026. The freshness audit and Paddy's shot list in [`sources-2026.md`](sources-2026.md) say which photo or measurement closes each one.
+
+- Pavilion: the west façade, the door and window layout on the north side, whether the north wall's render and green wall were actually built, and the café sign and opening-hours board.
+- The junior play area's layout beyond what the Aug 2026 photos show; the exact position of the cycle stands.
+- Court extras: the Street Snooker panel (in the 2016 plan; last photographed in 2017), signs and a bin.
 - Whether the play mound is still there (only seen in 2015), and the exact position and depth of the dip.
-- Skate pad bins and any graffiti or markings on the ramps.
-- "BUS STOP" road boxes on Bancroft Road. They appear in older imagery only, and their positions are uncertain.
-- Bus-stop pole colour.
+- The hut's colours and panels (2015), the ramp sizes, the skate pad's bins, and any graffiti.
+- The Bongs gate (2015 pier only; the 2016 permission replaced it), the Bancroft Road gate's look, and the second self-closing playground gate.
+- The south gate's width: 2.6 m from Street View against 3.2 m in the 2016 drawings.
+- What each parade unit sells (only KHL Domestics is legible; FSA says no takeaway).
+- "BUS STOP" road boxes on Bancroft Road; the bus-stop pole colour; whether NaPTAN stop 068000000347 (westbound on Bishops Way) has a pole.
 - The block-paved forecourt and railings at flats 1354519471.
-- Bungalows with black railings, brown lean-to porches, and screen-block walls in the estate.
-- The council planning portal (26/00168/HBCFUL) may hold drawings of the café unit; it wasn't fetched.
+- Bungalows with black railings, brown lean-to porches, and screen-block walls in the estate. Roof shapes, hip or gable, are still random; see the LiDAR prototype in `sources-2026.md`.
+- Moorfield: which pitch is the rugby pitch, and which buildings are the clubhouse.
+- New since the 2025 aerial and not in OSM: "Crow Wood Gardens" (13 homes, east side of Crow Wood Lane, residents from Dec 2026).
+- The park outline in OSM (2008, eastern half only): proposed edit in `sources-2026.md`.
 
 ## December 2026 changes (local knowledge and models)
 
@@ -218,4 +237,21 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 | Gaps between the back gardens on the south side closed; the only way out that side is the south-west path | south | top-level `fences` |
 | Moorfield: now one big stretch of grass; the football pitches and the bowling green are gone; one rugby pitch behind a high galvanised barbed-wire fence; the clubhouse is abandoned and burnt out. **Which mapped pitch is the rugby pitch, and which buildings are the clubhouse, are guesses** (the pitch next to the club buildings, OSM w423100253; buildings w101608690/1) | north | `areas`, `buildings` (`"style": "derelict"`) |
 | Hut, ramps, cage goals, gate piers, benches and the playground gate are Blender models | park | `docs/models.md` |
+
+**Moorfield clubhouse evidence (Dec 2026):**
+- A planning photo dated 7 Oct 2022 (22/00528/DEM) shows a red-brick clubhouse with a pitched roof, a "The Moorfield" sign and green steel railings.
+- Demolition was refused in Nov 2022, and again in June 2025 (23/00319/FUL), along with the Bellway housing scheme (23/00459/FUL). No appeal is listed.
+- So it's still standing.
+- The 2021 LiDAR still shows pitched roofs on w101608690/1 (ridges 6.3 m and 5.4 m), so a fire, if it took the roof, came after Feb 2021.
+
+## December 2026 changes (map accuracy pass)
+
+| Change | Where | Evidence | Config / code |
+|---|---|---|---|
+| Three stainless Sheffield cycle stands against the junior play area's north railing | park centre, about (44–46, −21.5) | Council photos 20 Aug 2026 (26/00326/COND); high that they exist, low for the exact spot | `cycle_stand` extras; new `cycle_stand` prop in `props.js` |
+| Pavilion north wall rendered light grey, with dark-grey grilles on two of its high windows | park centre | Planning 22/00403/NMA (approved 1 Sep 2022); medium | `landmarks.js` (`glassPavilion`) |
+| Moorfield clubhouse drawn in smoke-darkened red brick instead of grey render (still derelict) | Moorfield | Planning photo 7 Oct 2022; demolition refused 2022 and 2025; medium (which buildings are the clubhouse is still a guess) | `buildings.w101608690/1.brick` |
+| Solar panels on about 4% of pitched house roofs, on the slope facing most nearly south (own random seed, so other houses don't change). `"solar": true` / `"noSolar": true` in a `buildings` override forces it either way | estate | EPC register, Dec 2026: 3% of 651 homes have solar panels; only the whole-estate figure is used | `buildings.js` (`addPitchedRoof`) |
+| Speed humps and raised tables from OSM: Belmont Road's 3 humps and 2 tables (mapped Sept 2026 from street-level imagery), and 16 more across the drawn map. 75 mm high, kerb to kerb, a round-top hump 3.7 m long or a flat-top table with 1 m ramps, a white triangle per lane on each approach ramp. The ground follows them, so cars bump over them and people step onto them. The sizes are standard UK values, not measured | estate roads | OSM `traffic_calming` nodes | `osm.js` (`calming`), `roads.js` (`addCalming`), `terrain.js` (`addBump`: not a platform, so cars aren't stopped), `World.js` (passes `terrain`), `scripts/fetch-map.mjs` (keeps the tags); bundled map re-fetched |
+| Gate notes updated: OS Open Greenspace access points confirm the Bancroft Road and south gates; the 2016 drawings give 3.2 m for the south gate | park edges | OS Open Greenspace 2026-10 (OGL); 16/00518/HBCFUL | `park_gate` notes only (nothing moved) |
 

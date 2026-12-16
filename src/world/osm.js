@@ -131,7 +131,7 @@ function buildingHeight(tags, footprintArea) {
 export function parseOSM(raw, projection) {
   const nodes = new Map();
   const ways = new Map();
-  const out = { buildings: [], areas: [], roads: [], barriers: [], trees: [], pois: [], labels: [], rails: [], crossings: [], shops: [], turningCircles: [] };
+  const out = { buildings: [], areas: [], roads: [], barriers: [], trees: [], pois: [], labels: [], rails: [], crossings: [], shops: [], turningCircles: [], calming: [] };
 
   for (const e of raw.elements) {
     if (e.type === 'node') {
@@ -245,6 +245,8 @@ export function parseOSM(raw, projection) {
     }
     if (t.natural === 'tree') out.trees.push({ x: n.x, z: n.z, species: speciesFromTags(t) }); // genus/species/leaf_type → archetype
     if (t.highway === 'turning_circle' || t.highway === 'turning_loop') out.turningCircles.push({ nodeId, x: n.x, z: n.z });
+    // speed humps and raised tables (drawn and made drivable over in roads.js)
+    if (['bump', 'hump', 'table'].includes(t.traffic_calming)) out.calming.push({ nodeId, x: n.x, z: n.z, type: t.traffic_calming === 'table' ? 'table' : 'hump' });
     let kind = null;
     if (t.highway === 'street_lamp') kind = 'lamp';
     else if (t.amenity === 'bench' || t.leisure === 'picnic_table') kind = 'bench';

@@ -31,7 +31,7 @@ const query = `
 [out:json][timeout:120];
 (
   way(${bbox});
-  node(${bbox})[~"^(natural|amenity|leisure|highway|tourism|historic|man_made|barrier|emergency|shop|office|craft|crossing)$"~"."];
+  node(${bbox})[~"^(natural|amenity|leisure|highway|tourism|historic|man_made|barrier|emergency|shop|office|craft|crossing|traffic_calming)$"~"."];
   relation["type"="multipolygon"](${bbox});
 );
 out body;
