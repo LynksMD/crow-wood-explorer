@@ -332,7 +332,7 @@ export class WalkerSim {
     w.z += (c.vz / v) * 1.2;
     w.fallYaw = Math.atan2(-c.vx, -c.vz);
     w.fallBack = false;
-    this.events.push({ type: 'hit', walker: w, speed: v });
+    this.events.push({ type: 'hit', walker: w, speed: v, mine: !!c.reckless }); // (reckless: your car, Life.js)
     if (w.dog) this.events.push({ type: 'bark', walker: w });
   }
 

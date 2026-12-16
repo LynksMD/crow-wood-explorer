@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-wanted',
+    date: '16 Dec 2026',
+    items: [
+      'Steal enough cars or run enough people over and the PCSOs come after you, in their new uniforms. Get away, hide, or sit it out in a shop',
+    ],
+  },
+  {
     id: '2026-12-16-paper-round',
     date: '16 Dec 2026',
     items: [

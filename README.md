@@ -197,6 +197,14 @@ John wanders Crow Wood Park in a mustard bobble hat and a purple trackie, after 
 
 He leaves you be while you're driving, on the play equipment, in a shop or in the middle of a game, and at night while the park keeper's chasing you or you're hiding in a bush.
 
+## Getting wanted
+
+Cause enough trouble and the PCSOs come for you. It's a first version for testing, so it takes a lot: about five stolen cars, or twenty people run over, without a couple of minutes' good behaviour in between. Then there's a star on the strip at the top and one PCSO on his way; keep going and it's two stars and two of them.
+
+Lose them by getting well away, staying out of sight till they give up, or sitting it out in a shop. They can't stop you driving unless you're nearly at a standstill. If they catch you they take your name and let you go. Either way you start again from nothing.
+
+It's in Free Roam only for now. **Every number is in `src/game/wanted/settings.js`**: the on/off switch, what each crime's worth, how fast it cools off, and a row for each star with how many come, how fast they run and how long they look. A Story Mode mission can use it with `wanted.set(stars)`. Who the officers are and what they wear is in `src/characters/uniforms.js`.
+
 ## Money
 
 Everyone starts with **£20**, shown to the left of the minimap. Paying 20p John comes out of it too. The chippy charges what's on its board. If you can't afford something, they tell you how much you're short. Your money is saved with your other progress and is the same whichever character you play as. There's no way to earn more yet.

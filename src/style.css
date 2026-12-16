@@ -767,7 +767,7 @@ body.touch .sd-keys { bottom: calc(11vh + 120px); }
 .heat-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd54a, #ff5a3c); }
 @keyframes heat-flash { 50% { border-left-color: #2f6bff; } }
 @media (prefers-reduced-motion: reduce) { #heat.hot { animation: none; } }
-@media (max-width: 640px) { #heat { white-space: normal; font-size: 12.5px; top: 52px; } }
+@media (max-width: 640px) { #heat { white-space: normal; font-size: 12.5px; top: 184px; left: 10px; right: 10px; transform: none; max-width: none; } }
 /* the grip meter while you're on the drainpipe */
 #climb-meter { left: 50%; top: 100px; transform: translateX(-50%); width: 220px; padding: 8px 12px; z-index: 19; font-size: 12px; font-weight: 700; }
 #climb-meter[hidden] { display: none; }
