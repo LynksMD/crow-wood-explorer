@@ -21,12 +21,16 @@ import { CAR_IGNORES_CARS } from '../../world/collision.js';
  * Parked cars: if getting past them means using the other side of the road, the car whose side
  * they're on waits for anything coming the other way, and whoever's already coming through is let
  * through (giveWay). With parked cars on both sides, the first to set off goes first.
+ *
+ * Signals: a car about to turn at a junction indicates from SIGNAL_FROM back till it's round (car.signal).
  */
 
 const CRUISE = { 3: 12.5, 2: 8.5, 1: 5 }; // m/s by road rank (≈ 28 mph, 19 mph, 11 mph)
 const ACCEL = 2.6, BRAKE = 7, HARD = 9;
 const STOP_GAP = 2.2; // m bumper to obstacle when queued
 const GIVE_WAY_LOOK = 32; // m: main-road cars nearer the junction than this have priority
+const SIGNAL_FROM = 30; // m back from a junction that a car starts indicating
+const TURNING = 0.6; // rad: less of a bend than this is carrying straight on
 const IMPATIENT = 14; // s waiting at a junction before going anyway
 const ROUTE_STEP = 1.5, ROUTE_MAX = 40; // how finely the road ahead is sampled for perception
 const KNOCK_MIN = 1.2; // m/s closing speed that knocks a car off its line
@@ -95,6 +99,7 @@ export class TrafficSim {
       still: 0, stillX: p.x, stillZ: p.z, // seconds since it last got 6 m further on (backing up and nudging about don't count)
       route: new Float32Array(ROUTE_MAX * 4), // the road ahead, sampled each frame: x, z, dx, dz
       honkCd: 0,
+      turned: 0, signal: 0, // which way it turned into this lane, and is indicating now: -1 left, 1 right, 0 neither
     };
     car.next = this.net.next(lane, this.rand, this.weight);
     this.cars.push(car);
@@ -229,6 +234,7 @@ export class TrafficSim {
       car.s -= car.lane.len;
       const from = car.lane;
       car.lane = car.next || from.reverse || from;
+      car.turned = turnAt(from, car.lane);
       car.next = this.net.next(car.lane, this.rand, this.weight);
       car.latTarget = baseLat(car.lane);
     }
@@ -237,6 +243,10 @@ export class TrafficSim {
       const n = car.holds[i];
       if (n !== car.lane.to && (n !== car.lane.from || car.s > n.radius + 2)) this.unhold(car, n);
     }
+
+    // mirror, signal: until we're round the last turn, or coming up to the next
+    const out = car.lane.from.radius + car.T.length / 2;
+    car.signal = car.turned && car.s < out ? car.turned : car.next && car.lane.len - car.s < SIGNAL_FROM ? turnAt(car.lane, car.next) : 0;
 
     // --- perceive: obstacles measured along our own route, as (distance along it, offset from our
     // line), so on a bend the oncoming lane isn't "dead ahead"
@@ -693,6 +703,14 @@ const CRASH_SHOUTS = ['Oi! Watch it!', 'You what?!', 'My car!', 'Learn to drive!
 const _road = new Float32Array(Math.ceil((PINCH_LOOK + 4) / ROUTE_STEP) * 4), _full = new Uint8Array(_road.length / 4), _line = new Float32Array(_road.length / 4);
 const _sa = { gap: 0, side: 0, lat: 0, r: 0, kind: 'static' };
 const _ov = { nx: 0, nz: 0, depth: 0, x: 0, z: 0 };
+/** Which way a car going from lane a into lane b turns at the junction between them: -1 left, 1 right, 0 straight on (or no junction). */
+export function turnAt(a, b) {
+  if (!a.to.radius || b === a.reverse) return 0;
+  const p = laneAt(a, a.len - 3, 0, _w0), q = laneAt(b, 6, 0, _w1);
+  const angle = Math.atan2(p.dx * q.dz - p.dz * q.dx, p.dx * q.dx + p.dz * q.dz);
+  return Math.abs(angle) < TURNING ? 0 : Math.sign(angle);
+}
+
 const _w0 = { x: 0, z: 0, dx: 0, dz: 0 }, _w1 = { x: 0, z: 0, dx: 0, dz: 0 };
 const _p0 = { x: 0, z: 0, dx: 0, dz: 0 }, _p1 = { ...(_p0) }, _p2 = { ...(_p0) }, _p3 = { ...(_p0) };
 
