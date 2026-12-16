@@ -13,7 +13,7 @@ test('storeys from the measured ridge', () => {
 });
 
 test('applyLidarHeights corrects guessed buildings and leaves hand-set ones', () => {
-  const data = { buildings: { w1: [5.1, 4.2, 0], w2: [2.6, 2.5, 1], w3: [10.5, 9, 0], w4: [7.5, 6, 0], w5: [2.5, 2.4, 1], w7: [15.2, 6.3, 0], w8: [12, 0.2, 0] } };
+  const data = { buildings: { w1: [5.1, 4.2, 0], w2: [2.6, 2.5, 1], w3: [10.5, 9, 0], w4: [7.5, 6, 0, 1], w5: [2.5, 2.4, 1], w7: [15.2, 6.3, 0], w8: [12, 0.2, 0] } };
   const b = [
     { id: 'w1', kind: 'yes', area: 90, levels: 2, height: 5.4, tags: { building: 'yes' } },
     { id: 'w2', kind: 'yes', area: 18, levels: 2, height: 5.4, tags: { building: 'yes' } },
@@ -32,6 +32,8 @@ test('applyLidarHeights corrects guessed buildings and leaves hand-set ones', ()
   assert.equal(b[2].levels, 3);
   assert.equal(b[3].levels, 3); // hand-set: kept
   assert.ok(b[3].lidar);
+  assert.equal(b[3].lidar.gable, true); // the survey shows a gabled roof
+  assert.equal(b[0].lidar.gable, false);
   assert.equal(b[4].small, false); // tagged as a house: never shrunk to a garage
   assert.equal(b[4].flat, true);
   assert.equal(b[5].lidar, undefined); // no measurement
@@ -66,8 +68,11 @@ test('the bundled lidar.json is well formed', () => {
   assert.ok(d.trees.length > 1000);
   for (const [id, row] of Object.entries(d.buildings)) {
     assert.match(id, /^[wr]\d+$/);
-    assert.equal(row.length, 3);
+    assert.ok(row.length === 3 || (row.length === 4 && row[3] === 1 && row[2] === 0), `${id} ${row}`);
   }
+  // clearly gabled houses: a few dozen to a couple of hundred (most roofs stay a guess)
+  const gables = Object.values(d.buildings).filter((r) => r[3] === 1).length;
+  assert.ok(gables > 40 && gables < 300, `${gables} gables`);
   for (const t of d.trees) {
     assert.ok(Math.abs(t[0] - 53.3776) < 0.02 && Math.abs(t[1] + 2.715) < 0.02);
     assert.ok(t[2] >= 3 && t[2] < 45 && t[3] > 0);

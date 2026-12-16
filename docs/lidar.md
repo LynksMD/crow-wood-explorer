@@ -18,7 +18,7 @@ The survey for this area post-dates the 2019 park works, because the new pavilio
 
 ## What the game does with it
 
-- **Buildings:** `[ridge, median roof, flat]` per OSM id, in metres above the ground.
+- **Buildings:** `[ridge, median roof, flat]` (plus `1` for a clearly gabled roof) per OSM id, in metres above the ground.
   - Storeys come from the ridge: under 6.3 m is a bungalow, under 9.6 m is two storeys, under 12.5 m is three. A flat roof gets about 3 m per storey.
   - Pitched roofs keep storey-height walls, and their pitch is set so the ridge lands at the measured height (17–52°, plus 0.25 m because the 1 m grid shaves the ridge line). Walls may come down to about 2.45 m per storey for low-eaved houses.
   - Flat roofs take the measured height as the top of the wall.
@@ -26,6 +26,9 @@ The survey for this area post-dates the 2019 park works, because the new pavilio
   - Low huts under 3.4 m (not tagged as houses) become garages or sheds.
   - Footprints that are mostly open ground (demolished buildings) are left as guessed.
   - Heights or levels from OSM tags or from `location.config.json` → `buildings` always win.
+  - **Roof shape:** a house whose roof is clearly gabled gets a fourth value, `1`, and is never hipped. That's 97 houses, and about 45 of them were being drawn hipped by the random choice. The extractor fits each house-sized roof (5.5–11 m wide, close to a rectangle) in its own frame as `h = top − drop · max(|v|/(W/2), t₁/e₁, t₂/e₂)`. It grid-searches how far each end's slope reaches in: `e = 0` is a gable wall, `e ≈ W/2` a hip. A party wall shared with the next outline counts as a gable.
+    - Hipped and mixed results aren't used. Checked by eye against hillshades, and against a second method that samples the ridge height at each end, the gable calls agreed (96 of 97) and looked right. The hip calls were right only about two times in three, which is little better than the random 55%. Those roofs stay random.
+    - `hip` in `location.config.json` → `buildings` still wins.
 - **Trees:** `[lat, lon, height, crown radius]`, the local maxima of the smoothed Vegetation Object Model. A peak inside a taller neighbour's crown is merged into it.
   - In `World.plantLidarTrees`, these replace the random scatter in parks, greens and gardens. The mapped woods and scrub keep their dense scatter.
   - Trees are skipped on roads, inside or next to buildings, on pitches, courts and paved areas, and next to hand-placed or OSM trees. Every other crown the survey found (3 m and up) is planted: checked against the 2025 aerial, even the 3–6 m garden ones sit on real trees, because the winter survey under-reads leafy crowns.

@@ -5,7 +5,8 @@ Builds public/data/lidar.json from the Environment Agency's open LiDAR data (OGL
   - buildings: the real roof height of every OpenStreetMap building in public/data/map.osm.json,
     from the 1 m composite first-return DSM minus the 1 m composite DTM. Keyed by OSM id:
     [ridge, median, flat] in metres above the ground (ridge = 97th percentile of the roof,
-    median = 50th, flat = 1 when the roof is level to within about a metre).
+    median = 50th, flat = 1 when the roof is level to within about a metre). Houses whose roof
+    is clearly gabled get a fourth value, 1 (see roof_is_gable below); the rest stay random.
   - trees: every tree crown in the map area, from the 2022 Vegetation Object Model (vegetation
     heights with buildings already removed): [lat, lon, height, crown radius].
 
@@ -88,6 +89,122 @@ dtm, dsm, vom = layer('dtm'), layer('dsm'), layer('vom')
 
 # ---- buildings ----
 nodes = {e['id']: (e['lat'], e['lon']) for e in osm['elements'] if e['type'] == 'node' and 'lat' in e}
+
+
+def ring_of(w):
+    pts = [nodes[k] for k in w['nodes'] if k in nodes]
+    if len(pts) < 4:
+        return None
+    e, n = TO_BNG.transform(np.array([p[1] for p in pts]), np.array([p[0] for p in pts]))
+    return np.c_[e, n]
+
+
+# every closed building outline, to tell a semi's or terrace's party wall from a free end wall
+rings = {w['id']: r for w in osm['elements']
+         if w['type'] == 'way' and w.get('tags', {}).get('building') and w['nodes'][0] == w['nodes'][-1]
+         for r in [ring_of(w)] if r is not None}
+ring_grid = {}
+for wid, r in rings.items():
+    for p in r:
+        ring_grid.setdefault((int(p[0] // 5), int(p[1] // 5)), set()).add(wid)
+
+
+def seg_dist(p, a, b):
+    ab = b - a
+    t = np.clip(np.dot(p - a, ab) / max(1e-9, np.dot(ab, ab)), 0, 1)
+    return np.linalg.norm(p - (a + t * ab))
+
+
+def wall_shared(wid, pa, pb):
+    """Do both points (just inside the ends of an end wall) lie on another outline's edge?"""
+    near = set()
+    for p in (pa, pb):
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                near |= ring_grid.get((int(p[0] // 5) + dx, int(p[1] // 5) + dy), set())
+    near.discard(wid)
+    for nb in near:
+        rr = rings[nb]
+        if all(min(seg_dist(p, rr[k], rr[k + 1]) for k in range(len(rr) - 1)) < 0.8 for p in (pa, pb)):
+            return True
+    return False
+
+
+def min_rect(r):
+    """Smallest rectangle around the outline: u = long axis, v = across, centre, length, width, area."""
+    best = None
+    for k in range(len(r) - 1):
+        d = r[k + 1] - r[k]
+        L = np.hypot(*d)
+        if L < 0.5:
+            continue
+        u = d / L
+        v = np.array([-u[1], u[0]])
+        pu, pv = r @ u, r @ v
+        A = (pu.max() - pu.min()) * (pv.max() - pv.min())
+        if best is None or A < best[0]:
+            best = (A, u, v, pu.min(), pu.max(), pv.min(), pv.max())
+    A, u, v, u0, u1, v0, v1 = best
+    if u1 - u0 < v1 - v0:
+        u, v, u0, u1, v0, v1 = v, -u, -v1, -v0, u0, u1
+    return u, v, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, A
+
+
+def roof_is_gable(wid, r, path):
+    """
+    True when a house-sized pitched roof is clearly gabled at every free end. The DSM cells over
+    the roof are fitted, in the house's own frame (u along the ridge, v across), with
+      h = top - drop * max(|v| / (W/2), t1 / e1, t2 / e2)
+    where t is how far in from where each end's slope starts: e = 0 is a gable end (a vertical
+    wall) and e = W/2 a hipped end. e1 and e2 are grid-searched, top and drop by least squares;
+    a party wall counts as a gable. Hipped and mixed calls aren't trusted (checked by eye against
+    hillshades, they were right only about two times in three), so only gables are kept.
+    """
+    e0, n0 = r.min(0)
+    e1, n1 = r.max(0)
+    u, v, cu, cv, L, W, A = min_rect(r)
+    area = abs(np.sum(r[:-1, 0] * r[1:, 1] - r[1:, 0] * r[:-1, 1])) / 2
+    if not (5.5 <= W <= 11 and L >= 5.5 and L * W <= 420 and area / A > 0.8):
+        return False
+    ii, jj = np.meshgrid(np.arange(int(e0 - E0), int(e1 - E0) + 1), np.arange(int(N1 - n1), int(N1 - n0) + 1))
+    ii, jj = ii.ravel(), jj.ravel()
+    ce, cn = E0 + ii + 0.5, N1 - jj - 0.5
+    pu, pv = np.c_[ce, cn] @ u - cu, np.c_[ce, cn] @ v - cv
+    m = path.contains_points(np.c_[ce, cn]) & (np.abs(pu) < L / 2 - 0.6) & (np.abs(pv) < W / 2 - 0.6)
+    m &= (ii < dsm.shape[1]) & (jj < dsm.shape[0])
+    if m.sum() < 25:
+        return False
+    jj, ii, pu, pv = jj[m], ii[m], pu[m], pv[m]
+    h = dsm[jj, ii] - float(np.nanmedian(dtm[jj, ii]))
+    ok = np.isfinite(h) & ~(np.nan_to_num(vom[jj, ii]) >= 1.0)
+    h, pu, pv = h[ok], pu[ok], pv[ok]
+    if h.size < 25 or not (3.5 < np.percentile(h, 95) < 11) or np.percentile(h, 95) - np.percentile(h, 10) < 0.8:
+        return False
+    hw = W / 2
+
+    def fit(ea, eb):
+        mm = np.abs(pv) / hw
+        if ea > 0.05:
+            mm = np.maximum(mm, (-pu - (L / 2 - ea)) / ea)
+        if eb > 0.05:
+            mm = np.maximum(mm, (pu - (L / 2 - eb)) / eb)
+        X = np.c_[np.ones_like(mm), -mm]
+        coef, *_ = np.linalg.lstsq(X, h, rcond=None)
+        return float(np.sqrt(np.mean((X @ coef - h) ** 2))), coef
+
+    shared = [wall_shared(wid, u * (cu + s * L / 2) + v * (cv - W / 2 + 1), u * (cu + s * L / 2) + v * (cv + W / 2 - 1)) for s in (-1, 1)]
+    es = np.arange(0, hw + 0.51, 0.5)
+    best = None
+    for ea in ([0] if shared[0] else es):
+        for eb in ([0] if shared[1] else es):
+            rms, coef = fit(ea, eb)
+            if best is None or rms < best[0]:
+                best = (rms, ea, eb, coef)
+    _, ea, eb, (_, drop) = best
+    free = [e / hw for e, sh in ((ea, shared[0]), (eb, shared[1])) if not sh]
+    return drop >= 0.8 and bool(free) and all(f < 0.2 for f in free)
+
+
 buildings = {}
 for w in osm['elements']:
     if w['type'] != 'way':
@@ -126,7 +243,10 @@ for w in osm['elements']:
         continue
     p15, p50, p97 = np.percentile(h, [15, 50, 97])
     flat = 1 if (p97 - p15 < 1.0 and p97 - p50 < 0.6) else 0
-    buildings[f"w{w['id']}"] = [round(float(p97), 1), round(float(p50), 1), flat]
+    row = [round(float(p97), 1), round(float(p50), 1), flat]
+    if not flat and w['id'] in rings and roof_is_gable(w['id'], rings[w['id']], Path(rings[w['id']])):
+        row.append(1)
+    buildings[f"w{w['id']}"] = row
 
 # ---- trees: local maxima of the smoothed vegetation model ----
 H, W = vom.shape
@@ -170,7 +290,7 @@ for e, n, h, r in kept:
     trees.append([round(lat, 6), round(lon, 6), round(h, 1), round(r, 1)])
 
 out = {
-    '_note': 'Generated by tools/lidar/extract.py from Environment Agency LiDAR (Open Government Licence v3; see docs/lidar.md). buildings: OSM id → [ridge, median roof, flat] metres above ground. trees: [lat, lon, height, crown radius].',
+    '_note': 'Generated by tools/lidar/extract.py from Environment Agency LiDAR (Open Government Licence v3; see docs/lidar.md). buildings: OSM id → [ridge, median roof, flat(, 1 = clearly gabled)] metres above ground. trees: [lat, lon, height, crown radius].',
     'buildings': buildings,
     'trees': trees,
 }
