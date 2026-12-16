@@ -133,7 +133,7 @@ const after = await ev(() => { const g = window.game, v = g.shepVan.van, q = g.p
 check('van followed Shep', after !== null && after < 60, `${after?.toFixed(1)} m (teleported to ${far.x.toFixed(0)}, ${far.z.toFixed(0)})`);
 
 // 7. someone else: the van goes with Shep
-await ev(() => window.game.useCharacter('explorer'));
+await ev(() => window.game.useCharacter('friend'));
 await sleep(800);
 check('switching character takes the van away', await ev(() => !window.game.shepVan.van));
 await ev(() => window.game.useCharacter('shep'));

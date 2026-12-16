@@ -22,7 +22,7 @@ export class CharacterLibrary {
     const { errors, warnings } = validateCharacters(data);
     for (const e of errors) console.error(`[characters] ${e}`);
     for (const w of warnings) console.info(`[characters] ${w}`);
-    if (!this.defs.length) this.defs.push({ id: 'explorer', name: 'Explorer', style: 'standee' });
+    if (!this.defs.length) this.defs.push({ id: 'friend', name: 'Lano', style: 'standee' });
   }
 
   static async load() {

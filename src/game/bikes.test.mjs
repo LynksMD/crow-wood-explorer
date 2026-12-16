@@ -125,7 +125,7 @@ test('an arm or leg reaches what it can and stays straight for what it cannot', 
 });
 
 test('every character holds the grips and keeps their feet on the pedals', async () => {
-  for (const id of ['explorer', 'friend', 'bobby', 'shep', 'ben']) {
+  for (const id of ['friend', 'bobby', 'shep', 'ben']) {
     const buf = fs.readFileSync(new URL(`../../public/characters/${id}/model.glb`, import.meta.url));
     const gltf = await new Promise((res, rej) => new GLTFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res, rej));
     let meta = null;
