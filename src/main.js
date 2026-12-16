@@ -36,6 +36,7 @@ import { Pcsos } from './game/story/Pcso.js';
 import { Story } from './game/story/Story.js';
 import { STORY_ON } from './game/story/enabled.js';
 import { HideSeek } from './game/hide/HideSeek.js';
+import { Brawl } from './game/Brawl.js';
 import { normaliseCode } from '../shared/protocol.js';
 import './style.css';
 
@@ -260,6 +261,15 @@ async function main() {
   life = new Life({ world, scene, player, vehicles, follow, camera, online, npcs, canShove });
   vehicles.ambient = life; // F by a traffic car: pull the driver out (Vehicles.startJack)
   life.setQuality(graphics.q);
+  // Kicking (X) and punching (V) on foot: the characters, the people on the pavements, the ball, and
+  // other players online (src/game/Brawl.js). A character in a game or on a ride can't be hit, except
+  // Lano out with you (floor him and he goes home once he's back up).
+  const brawl = new Brawl({
+    player, world, npcs, life, football, online, hud, lano,
+    canHit: (n) => n.object.visible && !n.down && !n.pose && (!n.controlled || (n === lano && play.buddy.following && !football.inMatch)),
+    onUp: (n) => { if (n === lano && play.buddy.following) play.toggleBuddy(); },
+  });
+  online.brawl = brawl;
   // The pavilion (the "Crowy building"): up the drainpipe round the back and onto the roof, if
   // nobody sees you; anyone who does rings the PCSOs, and they come for you (src/game/story)
   pavilion = new Pavilion({ world, scene, config, projection, player, hud });
@@ -417,7 +427,7 @@ async function main() {
     }
   }
 
-  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, profile, board, menu, onboarding, weather, sound, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  window.game = { scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, play, interiors, life, pavilion, pcsos, story, profile, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -519,6 +529,12 @@ async function main() {
     }
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
+    // X kick, V punch: on foot, off the equipment, outside a match (and not mid-intro or mid-climb)
+    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached;
+    brawl.update(dt, {
+      kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV'), allowed: strikeOk,
+      hittable: strikeOk && !lobbyGames.playing, // (another player's hit knocks you back, but not in a lobby game)
+    });
     let fUse = fPressed && !onboarding.intro && !pavilion.usedF;
     // Story Mode: the mission (talk to Lano, grab the ball…) gets the F first
     const storyRes = story.update(dt, { fPressed: fUse, onFoot: onFoot && !riding && !inMatch });
@@ -580,12 +596,16 @@ async function main() {
         touchBtn('touch-b', 'Leave');
         touchBtn('touch-r', football.link ? '' : 'Restart'); // (online, the server keeps the score)
         touchBtn('touch-l', '');
+        touchBtn('touch-punch', '');
+        touchBtn('touch-kick', '');
       } else if (vehicles.driving) {
         touchBtn('touch-jump', 'Drift'); // (it sends Space: the handbrake)
         touchBtn('touch-f', 'Get out');
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
         touchBtn('touch-l', ''); // (L does nothing while driving)
+        touchBtn('touch-punch', '');
+        touchBtn('touch-kick', '');
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
@@ -595,6 +615,8 @@ async function main() {
         touchBtn('touch-b', online.active ? (lobbyGames.playing ? 'Sit out' : '') : hideSeek.active ? '' : cageNear ? 'Once Bounce' : '');
         touchBtn('touch-k', online.active || mode === 'story' ? '' : hideSeek.active ? 'Stop hide & seek' : lano && !night.active && lano.object.position.distanceTo(player.position) < 12 ? 'Hide & seek' : '');
         touchBtn('touch-r', '');
+        touchBtn('touch-punch', strikeOk ? 'Punch' : '');
+        touchBtn('touch-kick', strikeOk && !ballInReach ? 'Kick' : ''); // (next to the ball, F says Kick)
       }
     }
 

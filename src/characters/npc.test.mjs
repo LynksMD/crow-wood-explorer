@@ -29,3 +29,25 @@ test('a character hit by a car goes over backwards, is thrown along, lies there,
   assert.equal(up, 1);
   assert.ok(Math.abs(n.object.rotation.x) < 1e-6, 'standing straight again');
 });
+
+test('a punched character staggers back a step and carries on; a kick (knockDown) still floors them mid-stagger', () => {
+  const n = make();
+  const dt = 1 / 60, cam = new THREE.PerspectiveCamera(), far = { position: new THREE.Vector3(50, 0, 50) };
+  assert.equal(n.stagger(2.4, 0), true);
+  let most = 0;
+  for (let t = 0; t < 0.2; t += dt) { n.update(dt, cam, far); most = Math.max(most, n.object.rotation.x); }
+  assert.ok(n.reel, 'still staggering');
+  assert.ok(most > 0.1 && most < 0.5, `rocked back, not over (${most.toFixed(2)} rad)`);
+  for (let t = 0; t < 0.4; t += dt) n.update(dt, cam, far);
+  assert.equal(n.reel, null, 'steady again');
+  assert.ok(n.object.position.x > 0.15, `pushed back the way the punch went (${n.object.position.x.toFixed(2)} m)`);
+  assert.ok(Math.abs(n.object.rotation.x) < 1e-6, 'standing straight again');
+  // led about by a game (Lano out with you): the stagger still plays
+  n.controlled = true;
+  n.stagger(0, 2.4);
+  n.update(dt, cam, far);
+  assert.ok(n.reel);
+  assert.equal(n.knockDown(0, 4), true);
+  assert.equal(n.reel, null, 'the stagger gives way to the fall');
+  assert.equal(n.stagger(1, 0), false, 'no stagger while they\'re down');
+});

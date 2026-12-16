@@ -451,12 +451,12 @@ export class Life {
 
   holdDriver(w, x, z, yaw, lean) {
     w.x = x; w.z = z; w.yaw = yaw;
-    w.fall = lean; w.fallYaw = yaw;
+    w.fall = lean; w.fallYaw = yaw; w.fallBack = false;
   }
 
   /** Let go: they land at (x, z) face down, get up, shout and run (walkers.js). */
   throwDriver(w, x, z, yaw) {
-    w.x = x; w.z = z; w.yaw = yaw; w.fallYaw = yaw;
+    w.x = x; w.z = z; w.yaw = yaw; w.fallYaw = yaw; w.fallBack = false;
     w.mode = 'down';
     w.t = 0;
     sfx.crash?.(0.25);
@@ -548,7 +548,7 @@ export class Life {
     }
   }
 
-  /** Something alarming happening now: a car being broken into / its alarm, or wild driving. */
+  /** Something alarming happening now: a car being broken into / its alarm, wild driving, or a fight. */
   alarmNow(p, myCar) {
     const v = this.vehicles;
     const a = this._alarm || (this._alarm = { x: 0, z: 0, r: 0, kind: 'theft' });
@@ -559,6 +559,8 @@ export class Life {
       const sp = Math.hypot(myCar.state.vx, myCar.state.vz);
       if (sp > 14 || (myCar.state.sliding > 4 && sp > 7)) { a.x = myCar.state.x; a.z = myCar.state.z; a.r = 18; a.kind = 'reckless'; return a; }
     }
+    const f = this.fight; // (src/game/Brawl.js)
+    if (f && f.until > performance.now()) { a.x = f.x; a.z = f.z; a.r = 16; a.kind = 'fight'; return a; }
     return null;
   }
 
@@ -667,6 +669,41 @@ export class Life {
     q.x += ux * moved; q.z += uz * moved;
     n.collider.x = q.x; n.collider.z = q.z;
     return moved;
+  }
+
+  /** Pedestrians you could hit right now (src/game/Brawl.js): [{ x, z, r, walker }]. */
+  strikeTargets() {
+    const out = [];
+    if (!this.enabled) return out;
+    for (const w of this.walkers.walkers) {
+      if (w.mode === 'held' || w.mode === 'down' || w.mode === 'getup') continue;
+      out.push({ x: w.x, z: w.z, r: 0.3, walker: w });
+    }
+    return out;
+  }
+
+  /**
+   * A pedestrian punched or kicked (src/game/Brawl.js) going (vx, vz) m/s: down, or staggering back
+   * (walkers.js strike). Anyone nearby who sees it runs off shouting for a few seconds. True if it landed.
+   */
+  hitWalker(w, vx, vz, down) {
+    const x0 = w.x, z0 = w.z;
+    if (!this.walkers.strike(w, vx, vz, down)) return false;
+    // (people on the pavement don't collide with anything: never knocked through a fence or a wall)
+    // where they end up: thrown along (down) or a stagger's slide (v / 7, walkers.js), plus half a body
+    const col = this.world.collision, sp = Math.hypot(vx, vz) || 1;
+    const far = (down ? Math.hypot(w.x - x0, w.z - z0) : sp / 7) + 0.3;
+    if (col.crossesWall?.(x0, z0, x0 + (vx / sp) * far, z0 + (vz / sp) * far)) {
+      w.x = x0; w.z = z0;
+      w.reelX = w.reelZ = 0;
+    }
+    this.fight = { x: w.x, z: w.z, until: performance.now() + 3500 };
+    return true;
+  }
+
+  /** Someone else (a character, Brawl.js) was hit at (x, z): the people around see it too. */
+  sawFight(x, z) {
+    this.fight = { x, z, until: performance.now() + 3500 };
   }
 
   /**
@@ -871,7 +908,7 @@ export class Life {
     let n = 0;
     for (const w of this.walkers.walkers) {
       const y = H(w.x, w.z);
-      if (w.fall > 0.01) _e.set(-w.fall * 1.5, w.fallYaw, 0, 'YXZ');
+      if (w.fall > 0.01) _e.set((w.fallBack ? 1.5 : -1.5) * w.fall, w.fallYaw, 0, 'YXZ'); // (on their face, or on their back: fallBack)
       else _e.set(0, w.yaw, 0, 'YXZ');
       _q.setFromEuler(_e);
       _v.set(w.x, y + w.fall * 0.13, w.z);

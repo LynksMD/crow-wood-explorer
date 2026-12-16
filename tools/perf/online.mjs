@@ -1,7 +1,7 @@
 // Two-browser online test: two separate Chrome instances play in one lobby against a real lobby server.
 //   node online.mjs [url]       e.g. http://127.0.0.1:8791/ (npx wrangler dev) or the deployed address
 // Covers: create a lobby → join by invite link → each sees the other → movement arrives →
-// ball kick shared → chat → gate shared → sat on a bench → character change → drop + reconnect → leave.
+// ball kick shared → a punch knocks the other back → chat → gate shared → sat on a bench → character change → drop + reconnect → leave.
 // Exits 1 on any failed check or page error. CHROME=path picks the browser; QUALITY=low|medium|high.
 import puppeteer from 'puppeteer-core';
 
@@ -124,6 +124,19 @@ try {
   const settleA = await A.ev(() => window.game.football.ball.position.toArray());
   const settleB = await B.ev(() => window.game.football.ball.position.toArray());
   check('ball agrees on both screens', Math.hypot(settleA[0] - settleB[0], settleA[2] - settleB[2]) < 1, `A ${settleA.map((n) => n.toFixed(1))} B ${settleB.map((n) => n.toFixed(1))} (B at kick ${ballB.map((n) => n.toFixed(1))})`);
+
+  // --- a punch (src/game/Brawl.js): A steps up to B and presses V; B sees it and is knocked back
+  const bAt = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  await A.ev((b) => { const g = window.game; g.player.teleport(b[0], b[1] + 1, 0); g.online.travelled(); }, bAt); // (facing north, at B)
+  await waitFor(B, (b) => { const r = [...window.game.online.remotes.values()].find((x) => x.name === 'Alice'); return r && Math.hypot(r.object.position.x - b[0], r.object.position.z - b[1] - 1) < 1.2; }, bAt, 30000);
+  await waitFor(A, () => window.game.online.strikeTargets().length > 0, null, 30000);
+  const bBefore = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  await A.page.keyboard.press('KeyV');
+  const punched = await waitFor(B, () => document.body.innerText.includes('Alice punched you'), null, 30000);
+  // (polling: the knock-back plays out over frames, and CI renders about one a second)
+  await waitFor(B, (b0) => window.game.player.position.z < b0[1] - 0.15, bBefore, 15000);
+  const bAfter = await B.ev(() => [window.game.player.position.x, window.game.player.position.z]);
+  check('a punch reaches the other player', punched && bAfter[1] < bBefore[1] - 0.15, `B knocked ${(bBefore[1] - bAfter[1]).toFixed(2)} m north`);
 
   // --- chat: A presses T, types, Enter; B's chat shows it
   await A.page.keyboard.press('KeyT'); await sleep(300);

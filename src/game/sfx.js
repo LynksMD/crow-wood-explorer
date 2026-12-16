@@ -292,6 +292,22 @@ Object.assign(sfx, {
   },
 });
 
+/* ------------------------------------------------------------------ kicks and punches (src/game/Brawl.js) */
+
+Object.assign(sfx, {
+  /** A swing through the air: a short rising swish (a kick is lower and longer). */
+  swish(kick = false) {
+    burst({ dur: kick ? 0.16 : 0.11, vol: kick ? 0.2 : 0.16, freq: kick ? 900 : 1500, q: 1.4, type: 'bandpass', pj: 0.15, vj: 0.15 });
+  },
+  /** A hit landing on someone, strength 0..1: a dull body thump with a slap on top (cartoon, not gory). */
+  whack(strength = 0.5) {
+    const s = clamp01(strength);
+    tone({ freq: 150 - s * 40, to: 55, dur: 0.12 + s * 0.06, type: 'sine', vol: 0.55 + s * 0.35, pj: 0.08, vj: 0.1 });
+    burst({ dur: 0.04 + s * 0.03, vol: 0.25 + s * 0.25, freq: 1100 + s * 600, q: 0.8, type: 'bandpass', pj: 0.12, vj: 0.15 });
+    burst({ dur: 0.09, vol: 0.12 + s * 0.12, freq: 380, pj: 0.1, delay: 0.01 });
+  },
+});
+
 /* ------------------------------------------------------------------ weather (src/world/weather.js) */
 
 Object.assign(sfx, {

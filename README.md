@@ -81,6 +81,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Look around | Drag with the mouse, or `Q` / `E` | Drag with your right thumb |
 | Zoom | Mouse wheel | Pinch |
 | Kick the ball / open or close a gate / talk to someone nearby | `F` or `Enter` | **Kick** / **Open** / **Close** / **Talk** button |
+| Kick / punch, anywhere on foot: the ball, or people (a punch makes them stagger; three in a row or a kick puts them on the floor). Online, a player you hit is knocked back a step | `X` / `V` | **Kick** / **Punch** buttons |
 | Start or leave Once Bounce (near the cage) | `B` | **Once Bounce** / **Leave** button |
 | Once Bounce: keepy-uppy (and start / serve / rematch) | `F` or `Enter` | **Tap** (**Start** / **Drop** / **Rematch**) button |
 | Once Bounce: return the ball to Lano's half | `Space` (hold `A`/`D` to aim left/right, `W`/`S` deep/short) | **Return** button (aim with the joystick) |
@@ -117,7 +118,7 @@ The fenced tarmac court in the park is a football cage, with a goal at each end.
 
 - **Getting in and out:** each goal is built into the railing with a mesh back, so you can't walk through the goal itself. The way in and out is the opening beside each goal, where an angled railing slopes from the goal's back corner out to the fence (both openings are on the side nearer the main path). You can also climb the railing: walk up to it and press `Space` when *"Space: climb over the fence"* appears. If there's no room to land on the far side you'll see *"No room to land on the other side"* instead.
 - **Kick wall:** the open court next to the cage has a teal rebound wall at its far end (nearer the houses), in line with the cage goals.
-- **Kicking about:** walk up to the ball and press `F` to kick it the way the camera faces. You can also dribble it by walking into it. `R` puts it back in the middle of the cage.
+- **Kicking about:** walk up to the ball and press `F` to kick it the way the camera faces, or `X` to kick it the way you're facing (anywhere, not just in the cage; `V` is a handball). You can also dribble it by walking into it. `R` puts it back in the middle of the cage.
 - **Once Bounce v Lano:** stand in or next to the cage and press `B`. A short rules card comes up; press `F` (or **Start**) to play. Each of you has one half of the court: you keep the end you were nearer, Lano takes the other.
   - **The view is locked** for the match: the camera sits behind your end looking down the court at Lano, so both of you, the ball and the whole court stay in shot. `W` moves towards Lano, `A`/`D` sideways. You can't leave your half (or jump/climb), and the ball can't leave the cage.
   - **Serve:** the server drops the ball from their hands (`F`) and keeps it up. Serve alternates every point; you serve first.

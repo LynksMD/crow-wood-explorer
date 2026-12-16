@@ -129,6 +129,38 @@ test('the ball host moves on when the host drops, and kicks go to the host', asy
   assert.equal(b.last('host').id, b.last('welcome').id);
 });
 
+test('kicks and punches are passed on; a hit only names someone right next to you', async () => {
+  const { room, clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const c = await join('Cat');
+  const ida = a.last('welcome').id, idb = b.last('welcome').id, idc = c.last('welcome').id;
+  await room.message(a, JSON.stringify({ t: 'st', p: [0, 0, 0] }));
+  await room.message(b, JSON.stringify({ t: 'st', p: [1.2, 0, 0] }));
+  await room.message(c, JSON.stringify({ t: 'st', p: [20, 0, 0] }));
+  // a punch at Ben, who's next to Ann: everyone else sees it, and that it hit Ben
+  await room.message(a, JSON.stringify({ t: 'act', a: 'p', to: idb }));
+  assert.deepEqual(b.last('act'), { t: 'act', id: ida, a: 'p', to: idb });
+  assert.deepEqual(c.last('act'), { t: 'act', id: ida, a: 'p', to: idb });
+  assert.equal(a.last('act'), undefined); // (not sent back to Ann)
+  // a kick "at" Cat, 20 m away: seen, but it hits nobody
+  await room.message(a, JSON.stringify({ t: 'act', a: 'k', to: idc }));
+  assert.deepEqual(c.last('act'), { t: 'act', id: ida, a: 'k' });
+  // a swing at nobody; yourself; junk
+  await room.message(a, JSON.stringify({ t: 'act', a: 'k' }));
+  assert.equal(b.last('act').to, undefined);
+  clock.advance(1100);
+  await room.message(a, JSON.stringify({ t: 'act', a: 'p', to: ida }));
+  assert.equal(b.last('act').to, undefined);
+  const n = b.inbox.length;
+  await room.message(a, JSON.stringify({ t: 'act', a: 'headbutt', to: idb }));
+  assert.equal(b.inbox.length, n);
+  // no more than 4 a second
+  clock.advance(1100);
+  for (let i = 0; i < 6; i++) await room.message(a, JSON.stringify({ t: 'act', a: 'p', to: idb }));
+  assert.equal(b.inbox.length - n, 4);
+});
+
 test('progress and equipped items are saved and come back next time', async () => {
   const h = harness();
   const a = await h.join('Ann');

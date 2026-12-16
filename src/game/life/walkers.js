@@ -1,4 +1,5 @@
 import { laneAt } from './network.js';
+import { STRUCK_SHOUTS, FLOORED_SHOUTS, FIGHT_SHOUTS } from '../strike.js';
 
 /**
  * Ambient pedestrians and dog walkers on the pavements and footpaths (network.js), with no
@@ -9,9 +10,10 @@ import { laneAt } from './network.js';
  * out smooth. A small FSM picks what they're doing:
  *
  *   walk ──(now and then)──▶ pause ──▶ walk                (look at their phone; the dog sniffs)
- *   any ──(car theft / alarm / reckless driving nearby)──▶ flee ──▶ walk
+ *   any ──(car theft / alarm / reckless driving / a fight nearby)──▶ flee ──▶ walk
  *   any ──(car about to hit them)──▶ dodge ──▶ flee
  *   any ──(hit by a car)──▶ down ──▶ getup ──▶ flee
+ *   any ──(punched: src/game/Brawl.js)──▶ reel ──▶ flee      (kicked, or punched three times: down ──▶ …)
  *   held (being dragged out of their car: Vehicles.js moves them) ──(thrown)──▶ down ──▶ …
  *
  * A dog walker has a dog on a lead: it trots beside them, sniffs when they stop, wags at you.
@@ -93,7 +95,7 @@ export class WalkerSim {
 
   /**
    * ctx: { player: { x, z, speed }, cars: [{ x, z, vx, vz, r, reckless }] (moving cars: the player's,
-   * traffic, loose ones), alarm: { x, z, r, kind: 'theft' | 'reckless' } | null }
+   * traffic, loose ones), alarm: { x, z, r, kind: 'theft' | 'reckless' | 'fight' } | null }
    */
   step(dt, ctx = {}) {
     const player = ctx.player;
@@ -124,8 +126,12 @@ export class WalkerSim {
         case 'getup':
           if (w.t > 0.9) {
             w.mode = 'flee'; w.t = 0; w.fleeFor = 3;
-            this.shout(w, HIT_SHOUTS, true);
+            this.shout(w, w.struck ? FLOORED_SHOUTS : HIT_SHOUTS, true);
+            w.struck = false;
           }
+          break;
+        case 'reel':
+          if (w.t > 0.45) { w.mode = 'flee'; w.t = 0; w.fleeFor = 3.5; }
           break;
       }
       // someone in the way (the player): slow, and step round them
@@ -171,10 +177,11 @@ export class WalkerSim {
       }
       w.bias *= Math.exp(-1.5 * dt);
       w.speed += (target - w.speed) * Math.min(1, dt * (target > w.speed ? 2.5 : 5));
-      if (w.mode === 'down' || w.mode === 'getup') w.speed = 0;
+      if (w.mode === 'down' || w.mode === 'getup' || w.mode === 'reel') w.speed = 0;
       this.move(w, dt);
       if (ctx.blockers && w.mode !== 'held') this.pushOut(w, ctx.blockers);
-      w.fall += ((w.mode === 'down' ? 1 : 0) - w.fall) * Math.min(1, dt * (w.mode === 'down' ? 9 : 3));
+      // (reeling from a punch: rocked back on their heels a little way)
+      w.fall += ((w.mode === 'down' ? 1 : w.mode === 'reel' && w.t < 0.25 ? 0.22 : 0) - w.fall) * Math.min(1, dt * (w.mode === 'down' || w.mode === 'reel' ? 9 : 3));
       w.phase += dt * (w.speed < 0.1 ? 0 : 4.2 + w.speed * 1.9);
       if (w.dog) this.walkDog(w, dt, player);
     }
@@ -203,6 +210,14 @@ export class WalkerSim {
 
   move(w, dt) {
     if (w.mode === 'down' || w.mode === 'getup' || w.mode === 'held') return;
+    if (w.mode === 'reel') {
+      // knocked back a step by a punch, slowing to a stop
+      const k = Math.exp(-7 * dt);
+      w.reelX *= k; w.reelZ *= k;
+      w.x += w.reelX * dt;
+      w.z += w.reelZ * dt;
+      return;
+    }
     if (w.mode === 'dodge') {
       // a sideways dive, away from the car
       w.x += w.dodgeX * dt;
@@ -262,7 +277,7 @@ export class WalkerSim {
 
   /** Decide whether anything nearby is frightening. */
   react(w, ctx) {
-    if (w.mode === 'down' || w.mode === 'getup' || w.mode === 'held') return;
+    if (w.mode === 'down' || w.mode === 'getup' || w.mode === 'held' || w.mode === 'reel') return;
     // a car about to hit them: dive out of the way (or go down if it's too late)
     for (const c of ctx.cars || []) {
       const rx = w.x - c.x, rz = w.z - c.z;
@@ -302,7 +317,7 @@ export class WalkerSim {
         // heading towards the trouble? turn round
         const fx = -Math.sin(w.yaw), fz = -Math.cos(w.yaw);
         if (dx * fx + dz * fz > 0) this.turnAround(w);
-        this.shout(w, a.kind === 'theft' ? FLEE_SHOUTS : RECKLESS_SHOUTS);
+        this.shout(w, a.kind === 'theft' ? FLEE_SHOUTS : a.kind === 'fight' ? FIGHT_SHOUTS : RECKLESS_SHOUTS);
         if (w.dog) this.events.push({ type: 'bark', walker: w });
       }
     }
@@ -316,8 +331,37 @@ export class WalkerSim {
     w.x += (c.vx / v) * 1.2;
     w.z += (c.vz / v) * 1.2;
     w.fallYaw = Math.atan2(-c.vx, -c.vz);
+    w.fallBack = false;
     this.events.push({ type: 'hit', walker: w, speed: v });
     if (w.dog) this.events.push({ type: 'bark', walker: w });
+  }
+
+  /**
+   * Punched or kicked (src/game/Brawl.js) going (vx, vz) m/s: `down` puts them on the floor (then up,
+   * complaining, and off), otherwise they stagger back and run. Their dog barks. False if they can't be
+   * hit right now (on the floor already, or being dragged out of a car).
+   */
+  strike(w, vx, vz, down) {
+    if (w.mode === 'held' || w.mode === 'down' || w.mode === 'getup') return false;
+    // walking towards whoever hit them? they'll run the other way
+    if (-Math.sin(w.yaw) * vx - Math.cos(w.yaw) * vz < 0) this.turnAround(w);
+    // turned to face whoever hit them, so they go over backwards (Life.js draws fallBack that way)
+    w.yaw = w.fallYaw = Math.atan2(vx, vz);
+    w.fallBack = true;
+    if (down) {
+      w.mode = 'down';
+      w.t = 0;
+      w.struck = true;
+      w.x += vx * 0.18; w.z += vz * 0.18;
+      this.events.push({ type: 'hit', walker: w, speed: Math.hypot(vx, vz) * 2 });
+    } else {
+      w.mode = 'reel';
+      w.t = 0;
+      w.reelX = vx; w.reelZ = vz;
+      this.shout(w, STRUCK_SHOUTS, true);
+    }
+    if (w.dog) this.events.push({ type: 'bark', walker: w });
+    return true;
   }
 
   shout(w, lines, force = false) {

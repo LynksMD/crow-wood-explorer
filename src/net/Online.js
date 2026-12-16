@@ -75,6 +75,7 @@ export class Online {
     this.onStatus = null; // (state, why) for the menu
     this.vehicles = null; // src/game/Vehicles.js, set by main (cars people are driving)
     this.playKit = null; // src/game/playground/PlayKit.js, set by main (swings, see-saw… people are on)
+    this.brawl = null; // src/game/Brawl.js, set by main (other players' kicks and punches)
     this.interiors = null; // src/game/interiors/Interiors.js, set by main (who's inside which shop or pub)
     try { this.token = localStorage.getItem(TOKEN_KEY) || null; } catch { this.token = null; }
     profile.onChange = () => this.saveProfile();
@@ -149,6 +150,11 @@ export class Online {
     net.on('ge', (m) => this.games?.onEvent(m));
     net.on('gb', (m) => this.games?.onBall(m));
     net.on('gno', ({ why }) => this.games?.onRefused(why));
+    // a kick or punch (src/game/Brawl.js): seen by everyone; `to` was hit
+    net.on('act', ({ id, a, to }) => {
+      const r = this.remotes.get(id);
+      if (r?.here) this.brawl?.remoteAct(r, a, to, this.myId);
+    });
     net.on('say', ({ id, text }) => {
       const r = this.remotes.get(id);
       this.hud.say(r ? r.name : 'You', text);
@@ -269,6 +275,23 @@ export class Online {
   driverOf(id) {
     for (const r of this.remotes.values()) if (r.carId === id && !r.away) return r.name;
     return null;
+  }
+
+  /** Other players on foot here, for a kick or punch to reach (src/game/Brawl.js): [{ x, z, r, remote: id }]. */
+  strikeTargets() {
+    const out = [];
+    for (const r of this.remotes.values()) {
+      if (!r.here || r.away || r.carId !== null || r.ride || !r.object.visible) continue;
+      out.push({ x: r.object.position.x, z: r.object.position.z, r: 0.35, remote: r.id });
+    }
+    return out;
+  }
+
+  /** You kicked ('k') or punched ('p'), hitting player `to` (an id) or nobody. */
+  sendAct(a, to = null) {
+    if (!this.net?.open) return;
+    this.sendState(true); // (so the server knows you're really next to them)
+    this.net.send(to == null ? { t: 'act', a } : { t: 'act', a, to });
   }
 
   say(text) {

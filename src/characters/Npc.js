@@ -4,6 +4,7 @@ import { PERSON_SHOVES } from '../world/collision.js';
 import { applyPose, resetPose } from './poses.js';
 
 const FALL = 0.35, LIE = 2.2, GET_UP = 0.8; // s: knocked over by a car, flat out, back on their feet
+const REEL = 0.45; // s: staggering back from a punch (src/game/Brawl.js)
 
 /**
  * A non-player character placed at a real lat/lon (from characters.json → "npcs").
@@ -31,6 +32,8 @@ export class Npc {
     this.driveSpeed = 0;
     this.pose = null; // riding pose while a mini-game or the playground kit has them (see characters/poses.js)
     this.down = null; // knocked over by a car: { t, vx, vz, face } (knockDown)
+    this.reel = null; // staggering back from a punch: { t, vx, vz, face } (stagger)
+    this.combo = { n: 0, at: 0 }; // punches in a row (src/game/strike.js comboCount)
     this.onUp = null; // (npc) => … when they're back on their feet
   }
 
@@ -48,10 +51,45 @@ export class Npc {
    */
   knockDown(vx, vz) {
     if (this.down) return false;
+    if (this.reel) { resetPose(this.character); this.reel = null; }
     this.down = { t: 0, vx: vx * 0.55, vz: vz * 0.55, face: Math.atan2(vx, vz) }; // facing the car, so they go over backwards
     this.target = null;
     this.speed = 0;
     return true;
+  }
+
+  /**
+   * Punched (src/game/Brawl.js) going (vx, vz): pushed back a step, rocking back on their heels, for
+   * a moment; then they carry on. False if they're down already.
+   */
+  stagger(vx, vz) {
+    if (this.down) return false;
+    this.reel = { t: 0, vx, vz, face: Math.atan2(vx, vz) }; // facing the punch
+    this.target = null;
+    this.speed = 0;
+    return true;
+  }
+
+  updateReel(dt, camera) {
+    const R = this.reel, pos = this.object.position;
+    R.t += dt;
+    const k = Math.exp(-7 * dt);
+    R.vx *= k; R.vz *= k;
+    this.collider.disabled = true;
+    const r = this.world.collision.resolve(pos.x + R.vx * dt, pos.z + R.vz * dt, 0.35, PERSON_SHOVES);
+    this.collider.disabled = false;
+    pos.x = r.x; pos.z = r.z;
+    pos.y = this.world.heightAt ? this.world.heightAt(pos.x, pos.z) : 0;
+    this.facing = R.face;
+    this.collider.x = pos.x;
+    this.collider.z = pos.z;
+    this.character.update(dt, { speed: 0, camera, facing: R.face });
+    // back on their heels and up again (the 'Fall' pose, only a little way over)
+    applyPose(this.character, 'Fall', { pitch: 0.32 * Math.sin(Math.PI * Math.min(1, R.t / REEL)), facing: R.face, t: R.t });
+    if (R.t >= REEL) {
+      resetPose(this.character);
+      this.reel = null;
+    }
   }
 
   updateDown(dt, camera) {
@@ -85,6 +123,7 @@ export class Npc {
   update(dt, camera, player) {
     const pos = this.object.position;
     if (this.down) return this.updateDown(dt, camera);
+    if (this.reel) return this.updateReel(dt, camera); // (Lano out with you too: the buddy script waits, Buddy.js)
     if (this.controlled) {
       this.collider.x = pos.x;
       this.collider.z = pos.z;
