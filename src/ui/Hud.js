@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { googleMapsUrl, streetViewUrl, yawToHeading } from '../core/geo.js';
+import { HEALTH } from '../game/health.js';
 
 // a key at the start of a prompt part: "F get off", "Space: climb over", "Press F to talk", "W/S drive"
 const PROMPT_KEY = /^(Press )?(F|E|L|B|J|R|C|W|S|Space|Shift|Esc|W\/S|A\/D)(?=[: ])/;
@@ -158,6 +159,30 @@ export class Hud {
     this.$('stamina-fill').style.width = `${q}%`;
     this.$('stamina').classList.toggle('show', q < 100);
     this.$('stamina').classList.toggle('winded', winded);
+  }
+
+  /** The health bar by your name (src/game/health.js). hurt: it just went down (a flash). */
+  setHealth(hp, max, hurt = false) {
+    const q = Math.max(0, Math.min(100, Math.round((hp / max) * 100)));
+    const el = this.$('health');
+    if (q !== this.lastHealth) {
+      this.lastHealth = q;
+      this.$('health-fill').style.width = `${q}%`;
+      el.setAttribute('aria-valuenow', String(q));
+      const low = Math.round((HEALTH.LOW / max) * 100);
+      el.classList.toggle('mid', q <= 60 && q > low);
+      el.classList.toggle('low', q <= low);
+      this.$('hurt').classList.toggle('low', q > 0 && q <= low);
+    }
+    if (hurt) {
+      el.classList.remove('hit');
+      void el.offsetWidth; // (restart the animation)
+      el.classList.add('hit');
+      const f = this.$('hurt');
+      f.classList.add('flash');
+      clearTimeout(this.hurtTimer);
+      this.hurtTimer = setTimeout(() => f.classList.remove('flash'), 120);
+    }
   }
 
   async copyPosition() {

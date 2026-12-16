@@ -53,8 +53,11 @@ export class TextureLibrary {
     }
   }
 
-  /** Downloads every texture (once). Resolves when all are in, or fell back to a neutral 1×1 pixel. */
-  load(onProgress = () => {}) {
+  /**
+   * Downloads every texture (once). Resolves when all are in, or fell back to a neutral 1×1 pixel.
+   * onTexture(texture) is called as each one arrives (main.js sends it to the GPU when the page is idle).
+   */
+  load(onProgress = () => {}, onTexture = () => {}) {
     if (this.loading) return this.loading;
     const jobs = Object.entries(this.tex).flatMap(([name, maps]) => Object.keys(maps).map((m) => ({ name, m })));
     let done = 0;
@@ -74,7 +77,7 @@ export class TextureLibrary {
             // the shaders divide the colour map by its average: keep them in step with the fallback
             if (m === 'diff') this.avg[name].setRGB(1, 1, 1);
           })
-          .finally(() => { this.tex[name][m].needsUpdate = true; onProgress(++done / jobs.length); }),
+          .finally(() => { this.tex[name][m].needsUpdate = true; onProgress(++done / jobs.length); onTexture(this.tex[name][m]); }),
       ),
     ).then(() => this);
     return this.loading;

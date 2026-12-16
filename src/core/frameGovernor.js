@@ -36,6 +36,21 @@ export class FrameGovernor {
     this.time = 0;
   }
 
+  /**
+   * A new frame-time target (the display's refresh changed, e.g. 60 → 120 Hz). Keeps the
+   * scale, forgets what was judged against the old target.
+   */
+  setTarget(ms) {
+    if (Math.abs(ms - this.targetMs) < 0.01) return;
+    this.targetMs = ms;
+    this.burnt.clear();
+    this.goodWindows = 0;
+    this.slowAtFloor = 0;
+    this.frames = [];
+    this.acc = 0;
+    this.settle = Math.max(this.settle, 1);
+  }
+
   /** New quality level: new bounds, start from its top resolution. */
   setBounds(min, max) {
     this.min = Math.min(min, max);

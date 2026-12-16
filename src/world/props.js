@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { models } from './models.js';
-import { MeshBuilder, addBox } from './geometryUtils.js';
+import { MeshBuilder, FloatList, addBox } from './geometryUtils.js';
 
 /**
  * Street furniture modelled on what stands on UK streets: galvanised lamp columns with
@@ -18,20 +18,21 @@ const C = (hex) => new THREE.Color(hex);
 export class PB extends MeshBuilder {
   constructor() {
     super();
-    this.rm = [];
+    this.RM = new FloatList();
     this.m = [0.6, 0, 0];
   }
   set(rough, metal = 0, light = 0) {
     this.m = [rough, metal, light];
     return this;
   }
-  vertex(...args) {
-    super.vertex(...args);
-    this.rm.push(this.m[0], this.m[1], this.m[2]);
+  get rm() { return this.RM.view(); }
+  vertex(x, y, z, nx, ny, nz, u = 0, v = 0, color = null) {
+    super.vertex(x, y, z, nx, ny, nz, u, v, color);
+    this.RM.push3(this.m[0], this.m[1], this.m[2]);
   }
   build() {
     const g = super.build();
-    g.setAttribute('aRM', new THREE.Float32BufferAttribute(this.rm, 3));
+    g.setAttribute('aRM', new THREE.BufferAttribute(this.RM.array(), 3));
     return g;
   }
 }

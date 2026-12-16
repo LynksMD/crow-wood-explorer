@@ -2,6 +2,7 @@ import { STRIKES, COMBO_DOWN, pickTarget, aimYaw, comboCount, strikeOutcome, bal
 import { BALL_RADIUS } from './Ball.js';
 import { sfx } from './sfx.js';
 import { feel } from './feel.js';
+import { hitDamage } from './health.js';
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const KEY = { kick: 'k', punch: 'p' }; // on the wire (server/room.js onAct)
@@ -27,8 +28,10 @@ const KIND = { k: 'kick', p: 'punch' };
  *  - addTarget({ object, radius, canHit(), onHit(kind, outcome) }): someone else who can be hit, aimed at
  *    and reached like a character; onHit gets strike.js's strikeOutcome (+ combo) and does the rest.
  *    Returns a function that takes them off the list again.
- *  - hitBy(kind, fromX, fromZ): a character's punch or kick lands on you (knocked back away from that
- *    point, with the thump and the jolt); onHurt(kind, outcome) hears about every hit you take.
+ *  - hitBy(kind, fromX, fromZ, { damage, by }): a character's punch or kick lands on you (knocked back
+ *    away from that point, with the thump and the jolt) and takes `damage` off your health
+ *    (src/game/health.js; a player's punch or kick by default); onHurt(kind, outcome) hears about
+ *    every hit you take.
  *  - Any Character throws the moves with character.trigger('Punch' | 'Kick'); knocked out is the
  *    'Fall' pose (characters/poses.js applyPose, pitch 0 → 1.45, then resetPose), as Npc.knockDown does.
  */
@@ -211,10 +214,11 @@ export class Brawl {
 
   /**
    * A punch or kick from (fromX, fromZ) lands on you (a character fighting you: the park keeper):
-   * knocked back away from there, with the thump and the jolt. Returns the outcome (onHurt hears it
-   * too), or null if it can't move you (on a ride, mid-climb).
+   * knocked back away from there, with the thump and the jolt, and it takes `damage` off your
+   * health (by: what it says hurt you; the keeper passes his own). Returns the outcome (onHurt
+   * hears it too), or null if it can't move you (on a ride, mid-climb).
    */
-  hitBy(kind, fromX, fromZ) {
+  hitBy(kind, fromX, fromZ, { damage = hitDamage(kind), by = kind } = {}) {
     if (!STRIKES[kind]) return null;
     const p = this.player.position;
     let dx = p.x - fromX, dz = p.z - fromZ;
@@ -224,6 +228,7 @@ export class Brawl {
     const push = kind === 'kick' ? 0.8 : 1; // (you don't go down: a big shove instead)
     if (!this.player.shove(o.vx * push, o.vz * push)) return null;
     this.feedback(kind, p.x, p.z, false);
+    this.player.health?.damage(damage, by);
     this.onHurt?.(kind, o);
     return o;
   }

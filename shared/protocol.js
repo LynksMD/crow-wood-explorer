@@ -18,7 +18,8 @@
  *   kp     { p:[x,z], f, h, s, g, v?, c?, u? }       host only, ≤ 10/s: the park keeper (src/game/DayNight.js): where he is, facing f,
  *                                                     torch heading h, state s (KEEPER_STATES index), g gates locked (bits),
  *                                                     v [x,z,r] his van while it's out, c the id he's chasing, u [[id, suspicion 0…1]…],
- *                                                     l [n, line]: the last thing he said (KEEPER_LINES index; n counts up), w seconds into his prayers
+ *                                                     l [n, line]: the last thing he said (KEEPER_LINES index; n counts up), w seconds into his prayers,
+ *                                                     y metres up, climbing a fence (keeperNav.js)
  *   kc     { id }                                    host only: the keeper caught player id (they must be near him)
  *   sd     { a:'start' } | { a:'end', won }          my showdown with the keeper (src/game/Showdown.js): just caught (kc), or the host's own
  *   wait   { m }                                     anyone: skip the night (to the morning) or the day (to just before 8 pm), moving this lobby's park clock on m minutes (WAIT_LIMITS)
@@ -56,7 +57,7 @@ export const ROOM_MIN_X = 575;
 export const CLOCK_SPEED = 6; // game seconds per real second
 export const CLOCK_START = 17 * 60; // the late afternoon the park was built in (Story Mode holds it there)
 export const WEEK = 7 * 1440;
-const EPOCH_DAY = 3; // 1 Jan 1970 was a Thursday (Monday = 0)
+export const EPOCH_DAY = 3; // 1 Jan 1970 was a Thursday (Monday = 0)
 /** The park's clock at real time `ms` (Unix ms): minutes since Monday 00:00, the same for everyone. */
 export function parkClock(ms) {
   return ((((ms / 60000) * CLOCK_SPEED + EPOCH_DAY * 1440) % WEEK) + WEEK) % WEEK;

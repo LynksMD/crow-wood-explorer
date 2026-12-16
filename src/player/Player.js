@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CollisionWorld, PERSON_SHOVES } from '../world/collision.js';
 import { modifiers } from '../characters/stats.js';
 import { applyPose, resetPose } from '../characters/poses.js';
+import { Health, HEALTH, fallDamage } from '../game/health.js';
 
 // The numbers below are for an average character; their stats scale them (see characters/stats.js).
 const WALK_SPEED = 4.2; // m/s — a brisk walk
@@ -42,6 +43,7 @@ export class Player {
     this.launched = null; // { onLand } flung off a swing or roundabout: keep the momentum until we land
     this.surface = null; // { heightAt(x, z), clamp(x, z) → [x, z] } walking on a roof (story/Pavilion.js): no walls, its own floor
     this.knock = null; // { vx, vz, t } shoved by someone's kick or punch (online, src/game/Brawl.js): pushed back, rocking on your heels
+    this.health = new Health(); // everything that hurts you takes from it (src/game/health.js)
     this.setCharacter(character);
   }
 
@@ -125,8 +127,9 @@ export class Player {
     this.mods = modifiers(stats);
   }
 
-  /** Food or a drink from a counter: no longer peckish, and some stamina back (Hunger stat). */
+  /** Food or a drink from a counter: no longer peckish, some stamina back (Hunger stat), and some health. */
   eat() {
+    this.health?.heal(HEALTH.FOOD, 'food');
     this.sinceFood = 0;
     this.peckish = false;
     this.stamina = Math.min(1, this.stamina + this.mods.feed);
@@ -236,6 +239,8 @@ export class Player {
     const gy = surf ? surf.heightAt(x, z) : this.world.heightAt ? this.world.heightAt(x, z) : 0;
     // land, or stay glued to the ground walking down a slope (instead of a tiny fall every step)
     if (this.position.y <= gy || (this.grounded && this.velocity.y <= 0 && this.position.y - gy < 0.4)) {
+      // a long drop hurts (not being flung off the swings: that's a game, and you land it)
+      if (!this.grounded && !this.launched) this.health.damage(fallDamage(-this.velocity.y), 'fall');
       this.position.y = gy;
       this.velocity.y = 0;
       this.grounded = true;

@@ -103,3 +103,23 @@ test('a slowdown that outlasts the hold is still caught', () => {
   const d = run(g, 21, 8);
   assert.ok(d.length > 0 && g.scale < 1.75, JSON.stringify(d));
 });
+
+test('a 120 fps target finds the scale that holds 120, without oscillating', () => {
+  // GPU-bound: frame time grows with pixel count; 1.0 → 14 ms, 0.75 → 7.9 ms
+  const cost = (s) => 14 * s * s;
+  const g = new FrameGovernor({ min: 0.5, max: 1, targetMs: 1000 / 120 });
+  const d = run(g, cost, 600);
+  assert.ok(cost(g.scale) <= (1000 / 120) * 1.04, `settled at ${g.scale} (${cost(g.scale).toFixed(1)} ms)`);
+  assert.ok(g.scale >= 0.625, `not lower than needed: ${g.scale}`);
+  assert.ok(d.filter((x) => x.scale).length < 14, `few changes: ${d.length}`);
+});
+
+test('setTarget: switching 60 → 120 Hz steps down from a scale that only held 60', () => {
+  const cost = (s) => 14 * s * s;
+  const g = new FrameGovernor({ min: 0.5, max: 1 });
+  run(g, cost, 60);
+  assert.equal(g.scale, 1); // 14 ms holds 60
+  g.setTarget(1000 / 120);
+  run(g, cost, 120);
+  assert.ok(g.scale < 1 && cost(g.scale) <= (1000 / 120) * 1.04, `scale ${g.scale}`);
+});

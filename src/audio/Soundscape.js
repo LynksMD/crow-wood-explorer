@@ -16,7 +16,7 @@
  * beds are re-aimed four times a second.
  */
 import * as THREE from 'three';
-import { whenReady, running, out, setListener, toggleMute, duckMusic, muffleAmbience, analyser } from './mixer.js';
+import { whenReady, prepareSoon, running, out, setListener, toggleMute, duckMusic, muffleAmbience, analyser } from './mixer.js';
 import { preload, loopSource, startLoop, load, loadedNames } from './assets.js';
 import { surfaceAt, zoneAt } from './surfaces.js';
 import { sfx } from '../game/sfx.js';
@@ -40,6 +40,7 @@ export class Soundscape {
     this.steps = { count: 0, last: null }; // (for tools/perf/soundtest.mjs)
     preload();
     whenReady(() => this.startBeds());
+    prepareSoon(); // (the AudioContext: made after the loading screen, see mixer.js whenReady)
     this.hookMenuSounds();
   }
 

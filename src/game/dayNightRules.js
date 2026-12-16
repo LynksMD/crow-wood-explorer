@@ -7,7 +7,7 @@
  * Math.atan2(-dx, -dz) is the facing that looks along (dx, dz).
  */
 
-import { CLOCK_SPEED, CLOCK_START, WEEK, PARK_HOURS } from '../../shared/protocol.js';
+import { CLOCK_SPEED, CLOCK_START, WEEK, PARK_HOURS, EPOCH_DAY } from '../../shared/protocol.js';
 
 export { WEEK };
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -32,10 +32,9 @@ export const NIGHT = {
   NEAR: 2.2, // m: this close he notices you whatever way he faces
   HEAR_RUN: 9, // m: sprinting this close, he hears you and comes to look
   CATCH: 1.1, // m: a hand on your shoulder
-  LOSE_AFTER: 5, // s out of his sight in a chase before he gives up
   FILL: 0.3, // suspicion per second when just seen at the torch's edge…
   FILL_CLOSE: 1.2, // …plus this much more the clearer he sees you
-  DRAIN: 0.22, // per second while he can't see you
+  DRAIN: 0.22, // per second while he can't see you (in a chase too: out of his torch, he loses you as it empties)
   SIGHT_MIN_H: 1.5, // m: walls, hedges and fences at least this tall hide you
 };
 
@@ -130,7 +129,8 @@ export function stepSuspicion(s, seen, dt, o = NIGHT) {
   return Math.max(0, Math.min(1, next));
 }
 
-function segmentsCross(ax, az, bx, bz, cx, cz, dx, dz) {
+/** True when segment a–b crosses segment c–d. */
+export function segmentsCross(ax, az, bx, bz, cx, cz, dx, dz) {
   const d1 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx);
   const d2 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
   const d3 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
@@ -204,6 +204,39 @@ export const weekStart = (date, minutes) => ((date.getDay() + 6) % 7) * 1440 + m
  */
 export const KEEPER_FRIDAY = 4;
 export const keeperFor = () => 1; // Yusuf, every night (KEEPER_FRIDAY: once just his shift)
+
+/**
+ * The two gates he starts his rounds from (by the road outside each), taking turns night by night:
+ * he parks by tonight's, goes in through it, locks every other gate, and locks it last.
+ */
+export const KEEPER_STARTS = ['Bancroft Road', 'Barnes Road'];
+
+/**
+ * Evenings since the clock began, one more each night: the same in every game (week: the park's
+ * clock, minutes since Monday 00:00; ms: real time, which says which week it is).
+ */
+export function nightNumber(week, ms) {
+  const weeks = Math.round(((ms / 60000) * CLOCK_SPEED + EPOCH_DAY * 1440 - week) / WEEK);
+  return weeks * 7 + eveningOf(week);
+}
+
+/**
+ * His round of the gates (pts: [{ x, z }]): from gate `start`, on to the nearest gate he hasn't
+ * done yet each time, and back to `start` to lock it last. Gate indexes, in order.
+ */
+export function gateRound(pts, start) {
+  if (!pts.length) return [];
+  const left = pts.map((_, i) => i).filter((i) => i !== start), out = [];
+  let at = pts[start] || pts[0];
+  while (left.length) {
+    let k = 0;
+    for (let j = 1; j < left.length; j++) if (Math.hypot(pts[left[j]].x - at.x, pts[left[j]].z - at.z) < Math.hypot(pts[left[k]].x - at.x, pts[left[k]].z - at.z)) k = j;
+    at = pts[left[k]];
+    out.push(left.splice(k, 1)[0]);
+  }
+  if (pts[start]) out.push(start);
+  return out;
+}
 
 /**
  * The park keeper's shift (minutes after midnight): he locks every gate at 8 pm, clears the park,
@@ -329,9 +362,9 @@ export function nearestNode(net, x, z, filter = null) {
 
 /**
  * Shortest walk along the graph from node a to node b (A*), as a list of [x, z] points following
- * each way's shape. Null if b can't be reached.
+ * each way's shape. Null if b can't be reached. blocked(lane): true for a lane not to use.
  */
-export function route(a, b) {
+export function route(a, b, blocked = null) {
   if (!a || !b) return null;
   if (a === b) return [[a.x, a.z]];
   const h = (n) => Math.hypot(n.x - b.x, n.z - b.z);
@@ -342,6 +375,7 @@ export function route(a, b) {
     if (cur === b) break;
     open.delete(cur);
     for (const lane of cur.out) {
+      if (blocked && blocked(lane)) continue;
       const next = lane.to, cost = g.get(cur) + lane.len;
       if (cost < (g.get(next) ?? Infinity)) {
         g.set(next, cost);

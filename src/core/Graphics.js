@@ -11,6 +11,7 @@ import { CinematicGradeEffect } from './CinematicGrade.js';
 import { FrameGovernor } from './frameGovernor.js';
 import { SharpenEffect, sharpenFor } from './Sharpen.js';
 import { configureAlphaCoverage } from './alphaCoverage.js';
+import { RefreshTracker, startRefreshProbe } from './refreshRate.js';
 
 /**
  * Renderer + post-processing (ambient occlusion, bloom, colour grade, PBR Neutral tone mapping)
@@ -49,6 +50,36 @@ export const QUALITY = {
 const ORDER = ['low', 'medium', 'high'];
 const BLOOM_QUARTER = typeof location === 'undefined' || new URLSearchParams(location.search).get('bloomq') !== '0'; // ?bloomq=0: the old half-size bloom (A/B)
 const STORAGE_KEY = 'explorer.quality';
+const FPS_KEY = 'explorer.fps';
+/** Frame rate dynamic resolution aims for by default: the display's refresh, up to this. */
+const AUTO_FPS_CAP = 120;
+
+/**
+ * The scene's world matrices, as three.js' scene.updateMatrixWorld() would compute them, but
+ * without walking into hidden subtrees (the off-duty PCSOs and keeper, the shop and pub
+ * interiors, Day/Night's night-only props: ~400 objects that recomputed their matrices every
+ * frame) or subtrees marked `matrixWorldAutoUpdate = false` (the static world, ~1,000).
+ * A hidden object skipped under a parent that moved is flagged, so it catches up the frame it's
+ * shown. Code that reads a hidden object's matrixWorld must call updateWorldMatrix() first
+ * (getWorldPosition and friends already do).
+ */
+function updateVisibleMatrices(o, parentMoved = false) {
+  if (o.matrixAutoUpdate) o.updateMatrix();
+  let moved = parentMoved;
+  if (o.matrixWorldNeedsUpdate || parentMoved) {
+    if (o.parent === null) o.matrixWorld.copy(o.matrix);
+    else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+    o.matrixWorldNeedsUpdate = false;
+    moved = true;
+  }
+  const c = o.children;
+  for (let i = 0; i < c.length; i++) {
+    const ch = c[i];
+    if (ch.matrixWorldAutoUpdate !== true) continue;
+    if (ch.visible) updateVisibleMatrices(ch, moved);
+    else if (moved) ch.matrixWorldNeedsUpdate = true;
+  }
+}
 
 export class Graphics {
   constructor(container) {
@@ -76,15 +107,38 @@ export class Graphics {
     try { drs = localStorage.getItem('explorer.drs'); } catch { /* private mode */ }
     this.drsEnabled = new URLSearchParams(location.search).get('drs') !== '0' && drs !== '0';
     this.governor = new FrameGovernor({ min: 1, max: 1 });
+    // Frame-rate target: the display's refresh rate up to 120 Hz, so a 120 Hz screen gets
+    // 120 fps (resolution permitting) rather than 60. Phones stay at 60: chasing 120 there costs
+    // sharpness and battery and heats them up. ?fps=60 / localStorage explorer.fps = "60" (or
+    // "120", "144", "max") overrides it.
+    let fps = new URLSearchParams(location.search).get('fps');
+    if (!fps) try { fps = localStorage.getItem(FPS_KEY); } catch { /* private mode */ }
+    this.fpsCap = fps === 'max' ? Infinity : Number(fps) > 0 ? Number(fps) : isMobile ? 60 : AUTO_FPS_CAP;
+    this.refresh = new RefreshTracker(60);
+    this.setRefresh(60);
+    // (only a clearly higher rate counts: a false "67 Hz" would make the governor chase frames the screen can't show)
+    startRefreshProbe().then((hz) => { if (hz > this.refresh.hz * 1.1) { this.refresh.hz = hz; this.setRefresh(hz); } });
     this.autoLevelChanges = 0;
     this.setGovernorBounds();
+  }
+
+  /** The display refreshes at `hz`: aim for that, up to the cap. */
+  setRefresh(hz) {
+    const wasFast = this.targetFps > 75;
+    this.targetFps = Math.max(30, Math.min(hz, this.fpsCap));
+    this.governor.setTarget(1000 / this.targetFps);
+    if (wasFast !== this.targetFps > 75 && this.q) this.setGovernorBounds();
   }
 
   /** Render-scale range for the current level on this display. */
   setGovernorBounds() {
     const q = this.q;
     const max = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
-    this.governor.setBounds(this.drsEnabled ? Math.max(0.6, max * q.minScale) : max, max);
+    // Aiming above 75 fps (a 120 Hz screen), a level may trade more resolution, down to half
+    // size per axis, before it gives up a feature: on a weak GPU that's what reaches 120.
+    const fast = this.targetFps > 75;
+    const minScale = fast ? Math.min(q.minScale, 0.5) : q.minScale;
+    this.governor.setBounds(this.drsEnabled ? Math.max(fast ? 0.5 : 0.6, max * minScale) : max, max);
   }
 
   get q() {
@@ -95,6 +149,8 @@ export class Graphics {
   init(scene, camera) {
     this.scene = scene;
     this.camera = camera;
+    // world matrices are updated by updateVisibleMatrices() in render(), not by three.js
+    scene.matrixWorldAutoUpdate = false;
     const r = this.renderer;
     try {
       this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: this.q.msaa });
@@ -445,6 +501,8 @@ export class Graphics {
    * was lowered automatically (at most once a session, never over a level the player chose).
    */
   trackPerformance(dt) {
+    const hz = this.refresh.sample(dt * 1000);
+    if (hz) this.setRefresh(hz);
     if (!this.drsEnabled && this.userChoseQuality) return null;
     const d = this.governor.sample(dt * 1000);
     if (!d) return null;
@@ -474,10 +532,34 @@ export class Graphics {
     info.autoReset = false; // count every pass (shadow map, scene, post) for the stats overlay
     info.reset();
     this.shadowCache?.beginFrame();
+    if (this.scene) updateVisibleMatrices(this.scene);
+    if ((this.frameNo = (this.frameNo || 0) + 1) % 30 === 1) this.singlePass(this.scene);
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     this.lastFrame = { calls: info.render.calls, triangles: info.render.triangles };
     if (this.pendingUpload?.length) this.trickleUpload(this.uploadBudgetMs ?? 4);
+  }
+
+  /**
+   * three.js draws a transparent double-sided material twice (back faces, then front faces) and
+   * flags it for recompilation before each half, so every frame it looked its program up again
+   * twice per mesh: ~30 lookups a frame for the wire fences, railings and glass, most of a
+   * millisecond of CPU, plus twice the draws. They're thin panels, so each pixel only ever shows
+   * one side and a single pass draws the same thing (the bus-shelter glass box may now show
+   * its far pane behind the near one less often; at 14% opacity that isn't visible).
+   * Runs every 30 frames to catch things added later (characters' glasses, cars).
+   */
+  singlePass(root) {
+    if (!root) return;
+    const seen = (this.singlePassSeen ||= new WeakSet());
+    root.traverse((o) => {
+      const m = o.material;
+      if (!m) return;
+      for (const x of Array.isArray(m) ? m : [m]) {
+        if (seen.has(x)) continue;
+        if (x.transparent && x.side === THREE.DoubleSide) { x.forceSinglePass = true; seen.add(x); }
+      }
+    });
   }
 
   /** Numbers for the performance overlay. */
@@ -486,7 +568,7 @@ export class Graphics {
     return {
       ...this.lastFrame,
       quality: this.q.label,
-      width: size.x, height: size.y, pixelRatio: this.renderScale(), maxPixelRatio: this.governor.max, drs: this.drsEnabled,
+      width: size.x, height: size.y, pixelRatio: this.renderScale(), maxPixelRatio: this.governor.max, drs: this.drsEnabled, targetFps: this.targetFps, refreshHz: this.refresh.hz,
       geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs?.length ?? 0,
     };
   }

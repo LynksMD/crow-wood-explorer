@@ -210,6 +210,7 @@
     <!-- Bottom-left: character + help -->
     <div id="character" class="panel">
       <span id="char-name"></span>
+      <div id="health" title="Health: hard crashes, long drops and fights take it; food and a rest bring it back" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span aria-hidden="true">♥</span><i><s id="health-fill"></s></i></div>
       <div id="stamina" title="Stamina: sprinting uses it up"><i id="stamina-fill"></i></div>
       <button id="char-switch" title="Change character (C)">Change (C)</button>
       <button id="btn-quality" title="Graphics quality (G)">Graphics: <span id="quality-label">High</span></button>
@@ -239,6 +240,7 @@
       <table>
         <tr><td><kbd>W A S D</kbd> / arrows</td><td>Walk</td></tr>
         <tr><td><kbd>Shift</kbd></td><td>Sprint (uses stamina: the bar under your character's name)</td></tr>
+        <tr><td>♥ Health</td><td>The heart bar by your name. Hard crashes, long drops, flying bins and other players' punches and kicks take it; it comes back on its own after a rest, and food or a drink from a counter gives some straight back. Run out and you're knocked out, and come round at the start</td></tr>
         <tr><td><kbd>Space</kbd></td><td>Jump · next to a low fence or railing: climb over it (only if there's room to land)</td></tr>
         <tr id="help-climb" hidden><td><kbd>F</kbd> at the pavilion's drainpipe</td><td>Climb onto the roof (round the back, by the gap in the hedge): <kbd>A</kbd> <kbd>D</kbd> <kbd>A</kbd> <kbd>D</kbd>… hand over hand, not too fast and never the same hand twice, before your grip runs out · <kbd>S</kbd> climb down. On the roof: <kbd>F</kbd> at the pipe to climb down, <kbd>Space</kbd> at an edge to jump down. If anyone sees you up there they ring the PCSOs: get away and out of their sight until they give up</td></tr>
         <tr><td>Drag mouse / <kbd>Q</kbd> <kbd>E</kbd></td><td>Look around (also aims your kicks)</td></tr>
@@ -306,5 +308,6 @@
 
 
     <script type="module" src="/src/main.js"></script>
-  </body>
+    <div id="hurt" aria-hidden="true"></div>
+</body>
 </html>

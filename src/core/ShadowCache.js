@@ -10,6 +10,7 @@ import * as THREE from 'three';
  * and, each frame, copies it back and draws only the casters that are moving (characters,
  * the ball, swinging gates) on top. The result is pixel-identical to a full redraw.
  *
+ * - Per-object tracking lives on the object (`__sc`, `__scDyn`).
  * - Moving objects are found automatically: any caster whose world matrix, or for an instanced
  *   mesh whose instances or instance count, changed in the last second counts as dynamic, so
  *   nothing has to be tagged.
@@ -44,7 +45,6 @@ export class ShadowCache {
     this.enabled = true;
     this.frame = 0;
     this.drawnFrame = -1;
-    this.track = new WeakMap(); // object → { m: Float32Array(16), moved: frame }
     this.lightSig = new Float64Array(16 + 16 + 16 + 3);
     this.staticHash = 0;
     this.valid = false;
@@ -57,6 +57,15 @@ export class ShadowCache {
     this.dirty = { n: 0, full: true, r: new Int32Array(MAX_RECTS * 4) };
     this.cur = { n: 0, full: false, r: new Int32Array(MAX_RECTS * 4) };
     this.region = new THREE.Box2();
+    // The moving casters are drawn from a stand-in root that holds only them, so three.js
+    // doesn't walk the whole scene (1,600 objects) to find the dozen that move.
+    this.dynRoot = { visible: true, layers: new THREE.Layers(), children: [], isObject3D: false, traverse(fn) { for (const c of this.children) c.traverse(fn); } };
+    // three.js draws every plain caster with one shared depth material, so skinned, instanced and
+    // plain casters in a row each switch its program (a cache lookup of ~30 µs). Skinned and
+    // instanced casters without alpha get their own depth material instead (see depthFor).
+    this.depthSkinned = new THREE.MeshDepthMaterial();
+    this.depthInstanced = new THREE.MeshDepthMaterial();
+    this.depthInstancedColor = new THREE.MeshDepthMaterial(); // (instance colours are part of the program too)
     this.dstPos = new THREE.Vector2();
   }
 
@@ -150,14 +159,21 @@ export class ShadowCache {
     this.markDirty(map.width, map.height);
     if (!this.dynamic.length) return;
     // moving casters on top of the static map, without clearing it
-    this.setCast(this.statics, false);
+    const roots = this.dynRoot.children;
+    roots.length = 0;
+    for (let i = 0; i < this.dynamic.length; i++) {
+      const o = this.dynamic[i];
+      let nested = false; // under another moving caster, which draws it already
+      for (let p = o.parent; p; p = p.parent) if (p.__scDyn === this.frame) { nested = true; break; }
+      if (!nested) roots.push(o);
+    }
     const clear = r.clear;
     r.clear = this.noop;
     try {
-      this.original.call(sm, lights, scene, camera);
+      this.original.call(sm, lights, this.dynRoot, camera);
     } finally {
       r.clear = clear;
-      this.setCast(this.statics, true);
+      roots.length = 0;
     }
   }
 
@@ -243,6 +259,17 @@ export class ShadowCache {
     const t = this.dirty; this.dirty = cur; this.cur = t;
   }
 
+  /** Gives a skinned or instanced caster its own depth material (see the constructor). */
+  depthFor(o) {
+    if (o.customDepthMaterial || !(o.isSkinnedMesh || o.isInstancedMesh) || o.isBatchedMesh) return;
+    const m = o.material;
+    if (!m || Array.isArray(m)) return;
+    // three's own alpha-tested / displaced variants stay as they are
+    if ((m.map || m.alphaMap) && (m.alphaTest > 0 || m.alphaToCoverage) || (m.displacementMap && m.displacementScale !== 0) || m.clippingPlanes?.length) return;
+    if (o.morphTargetInfluences) return;
+    o.customDepthMaterial = o.isSkinnedMesh ? this.depthSkinned : o.instanceColor ? this.depthInstancedColor : this.depthInstanced;
+  }
+
   setCast(list, on) {
     for (let i = 0; i < list.length; i++) list[i].castShadow = on;
   }
@@ -266,7 +293,7 @@ export class ShadowCache {
    * the static set (which objects, their geometry, instance count/data and material).
    */
   scan(scene, camera) {
-    const dyn = this.dynamic, sta = this.statics, track = this.track, frame = this.frame;
+    const dyn = this.dynamic, sta = this.statics, frame = this.frame;
     dyn.length = 0;
     sta.length = 0;
     let h = 17;
@@ -276,8 +303,8 @@ export class ShadowCache {
       if (o.visible === false) return;
       if (o.castShadow && (o.isMesh || o.isLine || o.isPoints) && o.layers.test(layers)) {
         const e = o.matrixWorld.elements;
-        let t = track.get(o);
-        if (!t) { t = { m: new Float32Array(e), moved: -1e9, iv: -1, ic: -1 }; track.set(o, t); }
+        let t = o.__sc; // (a property, not a WeakMap: the lookup was most of this walk's cost)
+        if (!t) { t = o.__sc = { m: new Float32Array(e), moved: -1e9, iv: -1, ic: -1 }; this.depthFor(o); }
         else {
           const m = t.m;
           for (let i = 0; i < 16; i++) if (m[i] !== Math.fround(e[i])) { m.set(e); t.moved = frame; break; }
@@ -288,7 +315,7 @@ export class ShadowCache {
           const v = o.instanceMatrix.version, n = o.count;
           if (v !== t.iv || n !== t.ic) { if (t.iv !== -1) t.moved = frame; t.iv = v; t.ic = n; }
         }
-        if (frame - t.moved < STILL_FRAMES || o.isSkinnedMesh || o.userData.shadowDynamic) dyn.push(o); // shadowDynamic: instanced crowds (src/game/life) rewrite their instances every frame
+        if (frame - t.moved < STILL_FRAMES || o.isSkinnedMesh || o.userData.shadowDynamic) { dyn.push(o); o.__scDyn = frame; } // shadowDynamic: instanced crowds (src/game/life) rewrite their instances every frame
         else {
           sta.push(o);
           const g = o.geometry;

@@ -6,6 +6,7 @@ import { World } from './world/World.js';
 import { TextureLibrary } from './world/textures.js';
 import { Atmosphere } from './world/Atmosphere.js';
 import { Graphics } from './core/Graphics.js';
+import { startRefreshProbe } from './core/refreshRate.js';
 import { Player } from './player/Player.js';
 import { FollowCamera } from './player/FollowCamera.js';
 import { CharacterLibrary } from './characters/CharacterLibrary.js';
@@ -68,6 +69,7 @@ async function loadMapData() {
 // Start every download at page load, side by side, instead of one after another as each loading
 // step reaches it: the map, the park models and the characters (their .glb files) all at once.
 const mapReady = loadMapData();
+startRefreshProbe(); // the display's refresh rate (60, 120 Hz…), timed while the downloads run
 models.load();
 const libraryReady = CharacterLibrary.load().then((lib) => {
   for (const d of lib.defs) if (d.model) loadCharacterModel(d.model).catch(() => {}); // (Character.create reports failures)
@@ -131,6 +133,9 @@ async function main() {
   };
   const player = new Player({ world, character: await getCharacter(playerCharId) });
   scene.add(player.object);
+  // your health (src/game/health.js): the heart bar by your name, a red flash when you're hurt
+  player.health.onChange = (hp, max, delta) => hud.setHealth(hp, max, delta < 0);
+  hud.setHealth(player.health.hp, player.health.max);
   const spawn = config.spawn ? projection.toLocal(config.spawn.lat, config.spawn.lon) : { x: 0, z: 0 };
   player.teleport(spawn.x, spawn.z, headingToYaw(config.spawn?.heading || 0));
 
@@ -248,6 +253,8 @@ async function main() {
   // player, tag in The Bongs, a car race, cage football (src/game/lobby; refereed by server/games.js)
   lobbyGames = new LobbyGames({ online, world, scene, player, hud, football, vehicles, play, profile });
   online.games = lobbyGames;
+  // a lobby game (a race's crashes, tag, cage football) has its own rules: nothing hurts you in one
+  player.health.immune = () => lobbyGames.playing;
   // Hide and seek with Lano (K near him): dens, log piles and bushes in The Bongs and Crowy (src/game/hide)
   hideSeek = new HideSeek({ world, player, hud, lano, play, football, profile });
   // The first five minutes: control hints as they become useful, places on the map, Lano's intro + list
@@ -310,7 +317,47 @@ async function main() {
     player.teleport(spawn.x, spawn.z, headingToYaw(config.spawn?.heading || 0));
     follow.reset(player);
     online.travelled?.(); // (a lobby's server puts you back if you just appear somewhere)
+    player.health.revive(); // (you come round patched up)
   };
+  // Out of health (src/game/health.js): the screen goes dark and you come round at the start.
+  // (Knocked out by the park keeper, the showdown does it: outside the park gates.)
+  const KO_SAYS = {
+    crash: 'You crashed hard and blacked out…',
+    fall: 'You landed badly and blacked out…',
+    bin: 'Flattened by a wheelie bin…',
+    punch: 'Knocked out cold…',
+    kick: 'Knocked out cold…',
+  };
+  const koFade = (on) => {
+    let el = document.getElementById('ko-fade'); // (the showdown's knock-out uses it too)
+    if (!el) { el = document.createElement('div'); el.id = 'ko-fade'; document.body.appendChild(el); }
+    el.classList.toggle('on', on);
+  };
+  let knockedOut = false;
+  const knockOut = (by) => {
+    if (knockedOut || night.showdown?.active) return;
+    knockedOut = true;
+    hud.toast(KO_SAYS[by] || 'You were knocked out…', 2200);
+    feel.fire({ trauma: 0.5, stop: 0, fov: 0 });
+    player.frozen = true;
+    const held = vehicles.hold;
+    vehicles.hold = true; // (in a car: it brakes to a stop)
+    setTimeout(() => koFade(true), 350);
+    setTimeout(() => {
+      vehicles.hold = held;
+      vehicles.exit(true);
+      play.leave();
+      interiors.leaveNow({ tell: false });
+      pavilion.reset();
+      if (hideSeek.active) hideSeek.stop();
+      respawn();
+      player.frozen = menu.isOpen;
+      knockedOut = false;
+      hud.toast('You come round back at the start, patched up.', 4000);
+      setTimeout(() => koFade(false), 250);
+    }, 1700);
+  };
+  player.health.onDown = knockOut;
   john = new John({ world, scene, player, follow, camera, pcsos, money, hud, respawn });
   await john.load();
   // compile every shader + upload all geometry/textures now, not on first sight of each area
@@ -532,6 +579,7 @@ async function main() {
       vehicles.shoveBins(player.position); // you push a wheelie bin along; it doesn't stop you dead
       shovePeople();
     }
+    if (!menu.isOpen) player.health.update(dt); // (a rest brings it back)
     john.update(dt, {
       // (on foot, with nothing else on: he waits until you're free)
       ready: !driving && !vehicles.active && !play.riding && !interiors.inside && !interiors.busy && !football.inMatch && !hideSeek.active
@@ -569,7 +617,7 @@ async function main() {
     // first visit: Lano's intro (F moves it on, so nothing else gets the F), Lano's list, control hints
     const guidePrompt = onboarding.update(dt, { paused: menu.isOpen, busy: !onFoot || inMatch, fPressed });
     // X kick, V punch: on foot, off the equipment, outside a match (and not mid-intro or mid-climb)
-    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
+    const strikeOk = onFoot && !riding && !inMatch && !onboarding.intro && !player.vault && !player.attached && !john?.inScene && !john?.stabbing && !player.health.down; // (not in 20p John's cutscene: his answers sit where Punch/Kick go on a phone)
     brawl.update(dt, {
       kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV'), allowed: strikeOk,
       hittable: strikeOk && !lobbyGames.playing, // (another player's hit knocks you back, but not in a lobby game)

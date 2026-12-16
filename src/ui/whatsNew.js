@@ -12,6 +12,13 @@ export const NEWS = [
     ],
   },
   {
+    id: '2026-12-16-health',
+    date: '16 Dec 2026',
+    items: [
+      'You\'ve got health now: the heart bar by your name. Hard crashes, long drops, flying bins and other players\' punches and kicks take it, and so does the park keeper. Rest or grab some food to get it back. Run out and you\'re knocked out',
+    ],
+  },
+  {
     id: '2026-12-16-money',
     date: '16 Dec 2026',
     items: [

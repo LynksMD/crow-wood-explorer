@@ -477,3 +477,31 @@ Measured but not changed: SMAA Medium (−0.2 ms, weaker on long edges), sky dra
 Limits: on this Air, High at the full 1.75× stays at 60 only while the machine is cool (about two minutes). After that it settles around 1.3–1.65× depending on the scene, sharpened (Sharpen.js). Holding 1.75× indefinitely would need a frame of ~12 ms cool, about a quarter less than now, and that can't be done without visibly cutting AO, bloom or anti-aliasing. Not measured: battery power (all runs on AC), other Macs, external displays.
 
 How to rerun: `FULL=1 node tools/perf/realplay.mjs high <url> 90` (long play, as shipped); add `DRS=0` to see the heat at full resolution, `GOVLOG=1` for the governor's decisions. `node tools/perf/abpair.mjs <urlA> <urlB>` compares two builds without heat skewing them. Check `ioreg` first, and look for stray game tabs: `curl -s localhost:9482/json/list`.
+
+### Performance pass 7: 120 Hz screens and CPU cost per frame (December 2026)
+
+Goal: High at 120 fps on 120 Hz screens, and on weak laptops ("potatoes"). Two walls:
+- **CPU.** At 120 fps a frame has 8.3 ms. With the GPU taken out of the picture (a 320×200 render, vsync-capped so the main thread never waits on the GPU, `tools/perf/cpuprof.mjs`), the M4 Air spent ~3.3 ms of main-thread work per frame, nearly all of it three.js preparing draws. A laptop CPU 2.5–3× slower spends 8–10 ms, so it can't reach 120 whatever its GPU does.
+- **The target.** Dynamic resolution always aimed for 60 fps. On a 120 Hz screen High sat at full resolution and ran at whatever it managed.
+
+CPU, measured with `cpuprof.mjs` at 320×200, ABBA ×3 (before / after / after / before …), on a busy machine (other sessions' tests, ~80% GPU from browser tabs). Results agreed run to run within ~0.2 ms:
+
+| | Before | After |
+|---|---|---|
+| Main thread busy per frame (spawn, standing then running) | 3.12 / 3.35 / 3.33 ms | 2.78 / 2.88 / 2.75 ms (−14%) |
+| Shader-program lookups per frame (`getProgram`) | ~38 | 4 |
+| Main-pass draws at the spawn | 340 | 327 |
+
+What changed:
+
+- **Transparent double-sided materials drawn once** (`Graphics.singlePass`). three.js draws a transparent `DoubleSide` material twice, back faces then front faces, and marks it for recompilation before each half. So every frame it looked the program up again twice per mesh: ~30 lookups for the wire fences, railings and glass, plus twice their draws. These are thin panels, so each pixel only ever shows one side, and `forceSinglePass` draws the same image. A sweep every 30 frames catches materials added later (characters' glasses, faded characters).
+- **Shadow cache: only the moving casters are walked** (`ShadowCache.js`). The moving-caster pass handed three.js the whole scene (~1,600 objects) to find the dozen that move, after switching `castShadow` off on ~570 static ones and back on again. It now draws from a stand-in root holding only the moving casters. The per-object tracking moved from a WeakMap to a property on the object (the lookup was most of the walk). Skinned and instanced casters get their own depth materials, so the shared one doesn't switch programs between skinned, instanced and plain casters. `shadowtest.mjs`: 0 pixels differ from a full redraw.
+- **World matrices only where they can change** (`Graphics.updateVisibleMatrices`, `World.js`). three.js walked all ~1,600 objects every frame: the ~1,000 in the static world, and ~400 hidden ones (off-duty PCSOs and keeper, the shop and pub interiors, night-only props), which recomputed their matrices anyway. The world group is now skipped (`matrixWorldAutoUpdate = false`, so anything added to it later must update its own matrix). Hidden subtrees are skipped too and catch up the frame they're shown.
+- **Aim for the display's refresh rate** (`src/core/refreshRate.js`, 8 tests; `frameGovernor.setTarget`, 2 tests). The refresh rate is timed from animation frames while the downloads run, and raised later if 30 frames in a row come clearly faster. Dynamic resolution aims for it, up to 120 fps, so a 120 Hz screen aims for 120 and a 60 Hz one (the M4 Air) for 60 as before. Phones stay at 60 (sharpness, battery, heat). `?fps=60` / `localStorage explorer.fps` (`60`, `120`, `144`, `max`) override it. The perf overlay (`` ` ``) shows the aim and the detected Hz.
+- **More resolution headroom when aiming above 75 fps** (`Graphics.setGovernorBounds`). A level may then go down to half size per axis (0.5×) before it gives up a feature. On a 1080p laptop High renders between 960×540 and 1920×1080, sharpened (`Sharpen.js`). At 60 fps nothing changed.
+
+Not done, and why:
+- **Per-pixel cost.** At 1× on the M4 the frame (~9 ms uncapped headless) barely moves with any one effect off (paired `ablate.mjs DPR=1`, noisy: other sessions' browser tests ran throughout). There, the frame is set by fixed per-frame cost, not by any one effect. A weak GPU gets to 120 through the resolution headroom above. The four remaining program lookups come from materials shared between instanced and plain meshes. Splitting them means cloning materials that other code holds references to.
+- **Not measured:** a real 120 Hz screen (this Air is 60 Hz; the 120 Hz path was checked with unit tests, and in headless Chrome with the frame cap off it detected a faster rate and switched the target), a real weak laptop, and a quiet-GPU A/B of frame rates.
+
+How to rerun: `W=320 H=200 DPR=1 TOP=0 node tools/perf/cpuprof.mjs <url> high 10` (ABBA between builds), `W=320 H=200 DPR=1 node tools/perf/sysprof.mjs <url>` for the per-system split, `THROTTLE=3` on sysprof for a weak CPU.

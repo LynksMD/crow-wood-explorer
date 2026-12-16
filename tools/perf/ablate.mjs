@@ -15,7 +15,7 @@ const browser = await puppeteer.launch({
   args: ['--window-size=1440,900', '--ignore-gpu-blocklist', '--enable-gpu-rasterization', '--disable-gpu-vsync', '--disable-frame-rate-limit'],
 });
 const page = await browser.newPage();
-await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
+await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: +(process.env.DPR || 2) });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.evaluateOnNewDocument((q) => { localStorage.setItem('explorer.quality', q); localStorage.setItem('explorer.drs', '0'); }, quality);
 await page.goto(url, { waitUntil: 'load' });

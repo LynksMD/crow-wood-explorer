@@ -185,9 +185,10 @@ export class World {
   }
 
   async build() {
-    // hand-made landmark models (Blender → public/models); anything missing falls back to the built-in version
-    this.onProgress('Loading park models', 0);
-    await models.load();
+    // hand-made landmark models (Blender → public/models); anything missing falls back to the built-in
+    // version. Still downloading (main.js starts them at page load): the ground, roads and buildings
+    // don't use them, so those are built meanwhile and the models are waited for at the landmarks.
+    const modelsReady = models.load();
     this.models = models;
     const steps = [
       ['Shaping the ground', () => this.buildGround()],
@@ -214,7 +215,13 @@ export class World {
       if (fresh.length) this.onBuilt(fresh);
       built = this.group.children.length;
     };
+    // (and every step after it; if it's ever renamed, wait before the first step as before)
+    const firstModelStep = Math.max(0, steps.findIndex(([name]) => name === 'Adding local landmarks'));
     for (let i = 0; i < steps.length; i++) {
+      if (i === firstModelStep) {
+        this.onProgress('Loading park models', i / steps.length);
+        await modelsReady;
+      }
       this.onProgress(steps[i][0], i / steps.length);
       await new Promise((r) => setTimeout(r, 0)); // let the loading screen repaint
       const t0 = performance.now();
@@ -238,8 +245,11 @@ export class World {
     this.timings = { ...this.timings, 'Tiling meshes': Math.round(performance.now() - t0) };
     // The world never moves: stop three.js recomputing ~4000 world matrices every frame.
     this.group.matrixAutoUpdate = false;
-    this.group.updateMatrixWorld(true);
     this.trees.group.traverse((o) => { o.matrixAutoUpdate = false; });
+    this.group.updateMatrixWorld(true);
+    // ...nor walk its ~1,000 objects each frame to find that out (Graphics.updateVisibleMatrices).
+    // Anything added to this group later must update its own world matrix.
+    this.group.matrixWorldAutoUpdate = false;
     this.onProgress('Ready', 1);
     return this;
   }
