@@ -14,6 +14,39 @@ export const STROLL_SPEED = 1.3;
 export const ROUNDS = 3; // he asks this many times, then gives it up
 export const AFTER_ATTACK = 0.5; // what's left of his anger once he's had a go at you
 
+/**
+ * Say no to him and the knife comes out: a cutscene, in slow motion (src/game/John.js). Times
+ * are real seconds; SLOW is how fast the rest of the game runs meanwhile.
+ *   draw    close on him as the knife comes out
+ *   fight   FIGHT HIM: land HITS punches before the knife reaches you (WINDOW)…
+ *   disarm  …and it's out of his hand and he legs it, or
+ *   stab    …it goes in. You go down, the screen goes black and you come round at the start.
+ */
+export const STAB = {
+  DRAW: 1.3,
+  WINDOW: 2.8,
+  HITS: 5,
+  DISARM: 2.6,
+  STAB: 0.9, // the blow, nearly frozen
+  DOWN: 2.8, // you on the ground, the camera rising over you
+  BLACK: 1.1, // the screen black before you're back
+  SLOW: { draw: 0.3, fight: 0.12, disarm: 0.3, stab: 0.05, down: 0.45 },
+};
+
+/** How the fight's going: 'won' (enough hits), 'lost' (out of time) or null (still going). */
+export function fightResult(hits, t) {
+  if (hits >= STAB.HITS) return 'won';
+  return t >= STAB.WINDOW ? 'lost' : null;
+}
+
+/** How fast the game runs at `t` real seconds into a step of the stab scene, easing back to 1 at the end. */
+export function slowAt(step, t) {
+  const s = STAB.SLOW[step] ?? 1;
+  if (step === 'disarm') return s + (1 - s) * Math.min(1, Math.max(0, (t - 1.2) / (STAB.DISARM - 1.2)));
+  if (step === 'stab') return t < 0.12 ? 1 : s; // (the lunge at full pelt, then frozen on it)
+  return s;
+}
+
 /** What he's after, and how likely (the chances add up to 1). */
 export const ASKS = [
   { amount: '20p', chance: 0.5 },
@@ -40,18 +73,23 @@ export function angerAfter(anger, kind, rnd = Math.random) {
   return Math.min(1, Math.max(0, anger + lo + (hi - lo) * rnd()));
 }
 
-/** What happens after an answer: 'paid' and 'leaves' are peaceful, 'attack' isn't, 'again' he asks again. */
+/**
+ * What happens after an answer: 'paid' is peaceful, 'again' he asks again, 'attack' the knife.
+ * He snaps early once his anger's full; and if you still haven't paid by his last ask, he snaps anyway.
+ */
 export function outcome(kind, anger, round) {
   if (kind === 'pay') return 'paid';
   if (anger >= 1) return 'attack';
-  return round + 1 >= ROUNDS ? 'leaves' : 'again';
+  return round + 1 >= ROUNDS ? 'attack' : 'again';
 }
 
 export const SHOUTS = ['Ey, mate! Got a sec?', 'Scuse me, pal! Pal!', 'Oi oi! Hang on a minute!', 'Mate! Don\'t walk off, mate!'];
 export const LOST = ['Suit yourself!', 'Alright, be like that!'];
 export const PAID = ['Aw, you\'re a star, you are.', 'Nice one, mate. Proper gent.', 'Get in! God bless ya.'];
-export const LEAVES = ['Forget it. I\'ll ask someone else.', 'Fine. Waste of my time, you.'];
 export const SNAPS = ['Right, that\'s it!', 'You\'ve done it now, pal!'];
+export const LAST_STRAW = ['Right. Your choice, pal.', 'Wrong answer, mate.', 'All I wanted was {n}.'];
+export const DISARMED = ['Argh! Me hand!', 'Alright, alright! I\'m going!', 'You\'re mental, you!'];
+export const DEATH = ['All for {n}.', 'He only wanted {n}.', 'Should\'ve given him the {n}.'];
 export const HUFFS = {
   broke: ['Skint as well, are ya?', 'Pull the other one.', 'You\'re worse off than me!'],
   polite: ['Hmm. Everyone says that.', 'Yeah, yeah. Heard it before.', 'Oh aye? Is that right?'],

@@ -313,6 +313,53 @@ test('traffic: gets by the van parked at the kerb on the bend in Bancroft Road w
   }
 });
 
+/** A 6 m estate road with cars parked along the kerbs (distances along it), as in the game. */
+function parkedRoad(left, right = []) {
+  const net = new Network([road(1, 'minor', [1, 2], [[-100, 0], [100, 0]])]);
+  const A = laneOf(net, 1, 2), B = laneOf(net, 2, 1), T = VEHICLE_TYPES.car, obstacles = [], bodies = [];
+  for (const [lane, at] of [[A, left], [B, right]]) for (const s of at) {
+    const p = laneAt(lane, s, 2.02), yaw = Math.atan2(-p.dx, -p.dz);
+    bodies.push({ x: p.x, z: p.z, yaw, T });
+    for (const k of T.circles) obstacles.push({ x: p.x - Math.sin(yaw) * k, z: p.z - Math.cos(yaw) * k, r: T.radius, vx: 0, vz: 0, kind: 'static' });
+  }
+  return { sim: new TrafficSim(net, { rand: seeded(1) }), A, B, ctx: { obstacles, bodies } };
+}
+
+test('traffic: meeting at parked cars, the side they\'re on gives way and everyone gets through', () => {
+  // (with cars down both sides there's only room for another car, not a van)
+  for (const [name, right, van] of [['one side', [], true], ['both sides', [128, 134, 140], false]]) {
+    const { sim, A, B, ctx } = parkedRoad([60, 66, 72], right);
+    const ours = (van ? [40, 28] : [40]).map((s) => sim.spawn(A, s, { speed: 6 }));
+    const theirs = (van ? [103, 91] : [103]).map((s, i) => sim.spawn(B, s, { speed: 6, van: van && i === 0 }));
+    const done = new Map();
+    for (let i = 0; i < 30 * 60 && done.size < sim.cars.length; i++) {
+      sim.step(DT, ctx);
+      for (const c of ours) if (!done.has(c) && c.state.x > -15) done.set(c, i * DT);
+      for (const c of theirs) if (!done.has(c) && c.state.x < -55) done.set(c, i * DT);
+      for (const c of sim.cars) for (const b of ctx.bodies) {
+        const o = boxOverlap(c.state, c.T, b, b.T);
+        assert.ok(!o || o.depth < 0.05, `${name}: ${o?.depth.toFixed(2)} m into a parked car`);
+      }
+    }
+    assert.equal(done.size, sim.cars.length, `${name}: ${done.size} of ${sim.cars.length} got through`);
+    if (!right.length) assert.ok(Math.max(...theirs.map((c) => done.get(c))) < Math.min(...ours.map((c) => done.get(c))), 'the clear side went first');
+  }
+});
+
+test('traffic: a car that can\'t get anywhere is counted as jammed, unless it\'s somebody in the road', () => {
+  for (const [kind, held] of [['static', false], ['player', true]]) {
+    const net = plus(), sim = new TrafficSim(net, { rand: seeded(4) }), lane = laneOf(net, 1, 5);
+    const front = sim.spawn(lane, 40, { speed: 5 }), behind = sim.spawn(lane, 30, { speed: 5 });
+    // (a solid block right across the road: no way round it)
+    const p = laneAt(lane, 55, 0);
+    const obstacles = [-6, -4, -2, 0, 2, 4, 6].map((z) => ({ x: p.x, z: p.z + z, r: 1.2, vx: 0, vz: 0, kind }));
+    for (let i = 0; i < 30 * 30; i++) sim.step(DT, { obstacles });
+    assert.ok(front.still > 10, `${kind}: still for ${front.still.toFixed(1)} s`);
+    assert.equal(sim.heldUp(front), held, kind);
+    if (held) assert.ok(sim.heldUp(behind), 'and so is the queue behind it');
+  }
+});
+
 /* ------------------------------------------------------------------ walkers */
 
 const pavement = () => ({ left: 1.8, right: 1.8, verge: 0 });

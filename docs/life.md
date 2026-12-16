@@ -27,6 +27,9 @@ each player's game; nothing goes over the network.
 - Junctions: one car at a time holds a junction's box; a side-road car waits for main-road traffic.
   For gridlock nothing else untangles (merging lanes right at a junction), a car that has waited
   10 s creeps through. Out of view, stuck cars are simply respawned.
+- Parked cars: if they're on your side and you need the other side to get past, you wait for whoever's
+  coming (`giveWay`). A car about to touch something backs up and tries a wider line. Traffic that has got
+  nowhere for 10 s is removed, unless it's waiting for somebody in the road (`heldUp`).
 
 ## Budget
 

@@ -308,6 +308,27 @@ Object.assign(sfx, {
   },
 });
 
+/* ------------------------------------------------------------------ 20p John's knife (src/game/John.js) */
+
+Object.assign(sfx, {
+  /** The knife coming out: a thin metallic scrape rising to a ring. */
+  blade() {
+    burst({ dur: 0.22, vol: 0.18, freq: 4200, q: 6, type: 'bandpass', pj: 0.05 });
+    tone({ freq: 2600, to: 3400, dur: 0.35, type: 'triangle', vol: 0.12, delay: 0.05 });
+    tone({ freq: 5200, dur: 0.5, type: 'sine', vol: 0.05, delay: 0.08 });
+  },
+  /** A slowed-down heartbeat: two low thumps (lub-dub). */
+  heartbeat(vol = 1) {
+    tone({ freq: 62, to: 44, dur: 0.16, type: 'sine', vol: 0.75 * vol });
+    tone({ freq: 56, to: 40, dur: 0.14, type: 'sine', vol: 0.55 * vol, delay: 0.2 });
+  },
+  /** A low boom for a big slow-motion moment (the knife going in, or out of his hand). */
+  boom(vol = 1) {
+    tone({ freq: 90, to: 32, dur: 0.9, type: 'sine', vol: 0.8 * vol });
+    burst({ dur: 0.5, vol: 0.25 * vol, freq: 240, pj: 0.05 });
+  },
+});
+
 /* ------------------------------------------------------------------ weather (src/world/weather.js) */
 
 Object.assign(sfx, {

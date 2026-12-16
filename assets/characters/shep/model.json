@@ -41,18 +41,15 @@
       "patch": "#c8262c"
     },
     "outfit": {
-      "top": "jacket",
-      "jacket": "#1e2340",
-      "shirt": "#d9475c",
-      "badge": "#c8262c",
-      "legs": "shorts",
-      "trousers": "#76777a",
-      "socks": "#1a1a1c",
+      "top": "hoodie",
+      "jacket": "#4b5a37",
+      "badge": "#ecebe4",
+      "legs": "trousers",
+      "trousers": "#1d1d21",
       "footwear": "trainers",
-      "shoes": "#9a9da3",
-      "soles": "#eceae6",
-      "trim": "#d42a32"
+      "shoes": "#efede8",
+      "soles": "#f6f5f2"
     }
   },
-  "notes": "Mid-brown hair, messy swept fringe; brown eyes; freckles and rosy cheeks; a thin wispy moustache. Navy zip jacket with red trim over a pinky-red tee, grey shorts, black socks, grey trainers. Often in a black cap with a red patch."
+  "notes": "Mid-brown hair, messy swept fringe; brown eyes; freckles and rosy cheeks; a thin wispy moustache. Olive-green hoodie with a small white badge, black joggers, white trainers. Always in a black cap with a red patch."
 }

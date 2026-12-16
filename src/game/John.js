@@ -5,9 +5,11 @@ import { pointInPoly } from '../../shared/arena.js';
 import { NavGrid } from './story/nav.js';
 import { sfx } from './sfx.js';
 import { formatMoney } from './money.js';
+import { applyPose, resetPose } from '../characters/poses.js';
 import {
-  TALK_AT, SHOUT_AT, LOSE_AT, COOLDOWN, CHASE_SPEED, STROLL_SPEED, AFTER_ATTACK,
-  SHOUTS, LOST, PAID, LEAVES, SNAPS, HUFFS, pick, pickAsk, askPence, askRound, angerAfter, outcome, overShoulder,
+  TALK_AT, SHOUT_AT, LOSE_AT, COOLDOWN, CHASE_SPEED, STROLL_SPEED, AFTER_ATTACK, STAB,
+  SHOUTS, LOST, PAID, SNAPS, LAST_STRAW, DISARMED, DEATH, HUFFS,
+  pick, pickAsk, askPence, askRound, angerAfter, outcome, overShoulder, fightResult, slowAt,
 } from './johnRules.js';
 
 const DEF = {
@@ -19,9 +21,11 @@ const DEF = {
 };
 const STAND = 1.75; // m between you while you talk
 const SEE = 90; // m: further away than this he isn't drawn
-const ATTACK_TIME = 7; // s: outrun him this long and he gives up
+const FIGHT_SHOTS = ['his', 'low', 'yours', 'wide']; // a cut to the next of these on every punch you land
 const KEEP_KEYS = new Set(['Escape', 'KeyG', 'KeyN', 'Backquote']); // what still works in the cutscene
+const FIGHT_KEYS = ['KeyV', 'KeyX', 'KeyF', 'Space', 'Enter']; // a punch at him, with the knife out
 const rand = (n) => Math.random() * n;
+const ease = (x) => x * x * (3 - 2 * x);
 
 /**
  * 20p John, who wanders Crow Wood Park after your change. There's one of him, in every mode; in
@@ -30,14 +34,19 @@ const rand = (n) => Math.random() * n;
  *   roam    strolling about. Once he's over the last time (COOLDOWN), coming within SHOUT_AT…
  *   chase   …he shouts and hurries after you, until he's lost you (LOSE_AT) or reaches you (TALK_AT)
  *   scene   the cutscene: he asks, you pick one of three answers, his anger meter moves
- *   attack  the meter filled up: out comes the rusty knife. He knocks you back, then legs it
+ *   stab    no 20p (his meter filled up, or he's asked three times): out comes the rusty knife, in
+ *           slow motion, cutting between camera angles. FIGHT HIM: mash punch (V, F, Space, or tap
+ *           the button) before it reaches you and it's out of his hand and he legs it. Too slow
+ *           and he stabs you: you go down, the screen goes black, and you come round at the start.
  *
+ * While the knife's out the rest of the game runs slowed down: main.js scales its dt by
+ * timeScale, your own moves by youScale, and lets updateCamera() place the camera.
  * His anger carries over from one meeting to the next until the page is closed. The rules and
  * his lines are in johnRules.js.
  */
 export class John {
-  constructor({ world, scene, player, follow, camera, pcsos, money }) {
-    Object.assign(this, { world, scene, player, follow, camera, pcsos, money });
+  constructor({ world, scene, player, follow, camera, pcsos, money, hud = null, respawn = null }) {
+    Object.assign(this, { world, scene, player, follow, camera, pcsos, money, hud, respawn });
     this.state = 'roam';
     this.anger = 0;
     this.shown = 0; // the meter, easing towards anger
@@ -58,6 +67,17 @@ export class John {
       const b = e.target.closest('button[data-pick]');
       if (b) { b.blur(); this.pickNow = +b.dataset.pick; }
     });
+    // the knife scene: the titles, the FIGHT HIM button (tap or click it too), the black-out
+    this.fight = this.panel.querySelector('.john-fight');
+    this.cta = this.panel.querySelector('.jf-cta');
+    this.pips = this.cta.querySelector('.jf-pips');
+    this.pips.innerHTML = '<i></i>'.repeat(STAB.HITS);
+    this.timer = this.cta.querySelector('.jf-time i');
+    this.cta.addEventListener('pointerdown', (e) => { e.preventDefault(); if (this.st?.step === 'fight') this.hitNow++; });
+    this.black = document.getElementById('john-black');
+    this.hitNow = 0;
+    this.st = null;
+    this.flying = null; // the knife, once it's knocked out of his hand
   }
 
   async load() {
@@ -112,35 +132,45 @@ export class John {
 
   /* ---------------------------------------------------------- per frame */
 
-  /** In the cutscene 1/2/3 answer him and the other keys do nothing (before anything else reads them). */
+  /**
+   * In the cutscene 1/2/3 answer him; with the knife out, punch keys fight him off. The other keys
+   * do nothing (this runs before anything else reads them).
+   */
   grabKeys(input) {
-    if (!this.inScene) return;
-    for (const [i, n] of [1, 2, 3].entries()) if (input.wasPressed(`Digit${n}`) || input.wasPressed(`Numpad${n}`)) this.pickNow = i;
+    if (this.inScene) {
+      for (const [i, n] of [1, 2, 3].entries()) if (input.wasPressed(`Digit${n}`) || input.wasPressed(`Numpad${n}`)) this.pickNow = i;
+    } else if (this.state === 'stab') {
+      if (this.st.step === 'fight') for (const k of FIGHT_KEYS) if (input.wasPressed(k)) this.hitNow++;
+    } else return;
     for (const k of input.pressed) if (!KEEP_KEYS.has(k)) input.pressed.delete(k);
   }
 
   /**
    * After player.update and before the camera's.
-   * ctx: { ready: you're on foot with nothing else going on, paused: the menu's open }
+   * ctx: { ready: you're on foot with nothing else going on, paused: the menu's open,
+   *        real: this frame's time unslowed (dt is slowed while the knife's out) }
    */
-  update(dt, { ready, paused }) {
+  update(dt, { ready, paused, real = dt }) {
+    this.paused = paused;
     if (paused) return;
+    if (this.flying) this.flyKnife(dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.shoutT = Math.max(0, this.shoutT - dt);
     const p = this.player.position, o = this.at;
     const d = Math.hypot(p.x - o.x, p.z - o.z);
     const bx = o.x, bz = o.z;
-    if (!ready && this.state !== 'roam') this.calmDown();
+    if (!ready && this.state !== 'roam' && this.state !== 'stab') this.calmDown(); // (the knife scene plays out)
     if (this.state === 'roam') {
       if (ready && !this.cooldown && d < SHOUT_AT) this.startChase();
       else this.roam(dt);
     } else if (this.state === 'chase') this.chase(dt, d);
     else if (this.state === 'scene') this.runScene(dt, d);
-    else if (this.state === 'attack') this.attack(dt, d);
+    else if (this.state === 'stab') this.runStab(real, dt);
     const moved = Math.hypot(o.x - bx, o.z - bz);
     this.speed = THREE.MathUtils.damp(this.speed, dt > 0 ? Math.min(8, moved / dt) : 0, 10, dt);
-    if (this.state !== 'scene' && moved > 0.1 * dt) turn(o, Math.atan2(-(o.x - bx), -(o.z - bz)), 10, dt);
+    if (this.state !== 'scene' && (this.state !== 'stab' || this.st.off) && moved > 0.1 * dt) turn(o, Math.atan2(-(o.x - bx), -(o.z - bz)), 10, dt);
     this.place(dt);
+    if (this.state === 'stab') this.poseStab();
   }
 
   /** One step towards (x, z), round fences and buildings. */
@@ -188,6 +218,7 @@ export class John {
   /** Back to wandering about, whatever he was doing. */
   calmDown() {
     if (this.inScene) this.endScene();
+    if (this.state === 'stab') this.endStab();
     this.state = 'roam';
     this.knife.visible = false;
     this.stroll();
@@ -246,7 +277,7 @@ export class John {
     else if (s.step === 'reply' && s.t > 1.7) this.react();
     else if (s.step === 'react' && s.t > 1.9) {
       if (s.end === 'again') { s.round++; this.ask(); }
-      else if (s.end === 'attack') this.startAttack();
+      else if (s.end === 'attack') this.startStab();
       else { this.calmDown(); this.hurry = 4; }
     }
   }
@@ -285,11 +316,12 @@ export class John {
     this.anger = angerAfter(this.anger, s.kind);
     s.end = outcome(s.kind, this.anger, s.round);
     this.next('react');
-    const lines = { paid: PAID, attack: SNAPS, leaves: LEAVES }[s.end] || HUFFS[s.kind];
-    this.show(DEF.name, pick(lines, Math.random));
+    // (out of patience, or out of asks: either way it's the knife)
+    const lines = s.end === 'paid' ? PAID : s.end === 'attack' ? (this.anger >= 1 ? SNAPS : LAST_STRAW) : HUFFS[s.kind];
+    this.show(DEF.name, pick(lines, Math.random).replaceAll('{n}', s.amount));
     this.shot('john');
     if (s.end === 'paid') sfx.ui('confirm');
-    else if (s.end === 'attack') { this.knife.visible = true; sfx.thud(0.7); }
+    else if (s.end === 'attack') sfx.thud(0.7);
   }
 
   /** The words at the bottom of the screen, and your answers if it's your turn. */
@@ -336,44 +368,406 @@ export class John {
     view.focus(f.target);
   }
 
-  /* ---------------------------------------------------------- when he snaps */
+  /* ---------------------------------------------------------- no 20p: the knife */
 
-  startAttack() {
+  /** How fast the rest of the game runs (main.js scales its dt by this): slow motion while the knife's out. */
+  get timeScale() {
+    return this.state === 'stab' && !this.paused ? slowAt(this.st.step, this.st.t) : 1;
+  }
+
+  /** How fast you move meanwhile: in the fight, quicker than the world, so you see your punches land. */
+  get youScale() {
+    if (this.state !== 'stab' || this.paused) return 1;
+    return this.st.step === 'fight' ? 0.75 : this.timeScale;
+  }
+
+  get stabbing() {
+    return this.state === 'stab';
+  }
+
+  startStab() {
+    const sc = this.sc;
     this.endScene();
-    this.state = 'attack';
-    this.attackT = 0;
-    this.swing = 0;
-    this.at.replan = 0;
-    this.knife.visible = true;
-    this.say('Come \'ere!');
+    this.state = 'stab';
+    this.hitNow = 0;
+    this.st = {
+      step: 'draw', t: 0, all: 0, hits: 0, line: sc.line, side: sc.side, amount: sc.amount,
+      shot: 'knife', snap: true, shake: 0, jolt: 0, beat: 0, downT: 0, fov: 40, roll: 0,
+      cam: new THREE.Vector3(), look: new THREE.Vector3(),
+    };
+    this.player.frozen = true;
+    this.player.velocity.set(0, 0, 0);
+    this.knife.scale.setScalar(1.5); // (so you can see it, in the close-ups)
+    document.body.classList.add('in-cutscene', 'john-slowmo');
+    this.panel.hidden = false;
+    this.panel.classList.add('stab');
+    this.fight.hidden = false;
+    this.cta.hidden = true;
+    this.cta.classList.remove('hit', 'late');
+    for (const i of this.pips.children) i.classList.remove('on');
+    this.title('', '');
+    sfx.boom(0.5);
   }
 
-  attack(dt, d) {
-    const p = this.player.position, o = this.at;
-    this.attackT += dt;
-    if (this.swing > 0) {
-      this.swing -= dt;
-      if (this.swing <= 0) this.legIt();
-      return;
+  /** Every frame of the knife scene. real: seconds unslowed (the scene's own clock); dt: the slowed world's. */
+  runStab(real, dt) {
+    const s = this.st, o = this.at, P = this.player, p = P.position;
+    s.t += real;
+    s.all += real;
+    s.jolt = Math.max(0, s.jolt - real * 3);
+    s.shake = Math.max(0, s.shake - real * 1.4);
+    P.frozen = true; // (every frame: closing the menu would let you go)
+    P.velocity.x = P.velocity.z = 0;
+    const hits = this.hitNow;
+    this.hitNow = 0;
+    if (!s.off) turn(o, Math.atan2(o.x - p.x, o.z - p.z), 10, real);
+    if (s.step === 'draw' || s.step === 'fight') turn(P, Math.atan2(p.x - o.x, p.z - o.z), 10, real, 'facing');
+    if (s.step === 'draw') {
+      this.keepGap(STAND, real);
+      if (!s.out && s.t > 0.35) {
+        s.out = true;
+        this.knife.visible = true;
+        sfx.blade();
+        s.shake = 0.25;
+        this.title('He\'s got a knife!', `No ${s.amount}? Wrong answer.`, true); // (low: the blade's up top)
+      }
+      if (s.t >= STAB.DRAW) this.startFight();
+    } else if (s.step === 'fight') {
+      for (let i = 0; i < hits && s.hits < STAB.HITS; i++) this.landHit();
+      // he inches in with it; each punch knocks him back a bit
+      const k = Math.min(1, s.t / STAB.WINDOW);
+      this.keepGap(STAND - 0.5 * k + 0.35 * s.jolt, real);
+      if ((s.beat -= real) <= 0) { s.beat = 0.8 - 0.35 * k; sfx.heartbeat(0.6 + 0.4 * k); }
+      this.timer.style.transform = `scaleX(${(1 - k).toFixed(3)})`;
+      this.cta.classList.toggle('late', k > 0.6);
+      const r = fightResult(s.hits, s.t);
+      if (r === 'won') this.disarm();
+      else if (r === 'lost') this.stabbed();
+    } else if (s.step === 'disarm') {
+      if (s.t > 0.9) {
+        if (!s.off) {
+          // it's out of his system (mostly): off he runs
+          s.off = true;
+          s.shot = 'hero';
+          s.snap = true;
+          o.replan = 0;
+          this.goal = this.world.collision.findFreeSpot(o.x + s.line.x * 40, o.z + s.line.z * 40, 0.5);
+        }
+        this.walk(this.goal.x, this.goal.z, 6.5, dt);
+      }
+      if (s.t >= STAB.DISARM) {
+        const away = this.goal;
+        this.calmDown();
+        this.goal = away;
+        this.cooldown = COOLDOWN;
+        this.hurry = 6;
+      }
+    } else if (s.step === 'stab') {
+      if (s.t >= STAB.STAB) this.next2('down', 'overhead');
+    } else if (s.step === 'down' || s.step === 'black') {
+      s.downT += real;
+      // he stands over you a moment, then walks off
+      if (s.downT > 1.1) {
+        if (!s.off) { s.off = true; o.replan = 0; this.goal = this.world.collision.findFreeSpot(o.x + s.line.x * 30, o.z + s.line.z * 30, 0.5); this.knife.visible = false; }
+        this.walk(this.goal.x, this.goal.z, 2.2, dt);
+      }
+      if (s.step === 'down' && s.t >= STAB.DOWN) { this.next2('black'); this.black.classList.add('on'); }
+      else if (s.step === 'black' && s.t >= STAB.BLACK) this.comeRound();
     }
-    if (d > LOSE_AT || this.attackT > ATTACK_TIME) { this.say(pick(LOST, Math.random)); this.legIt(); return; }
-    // (a moment to leg it before he starts)
-    if (this.attackT < 0.5) return;
-    if (d > 1.2 || this.wallBetween()) { this.walk(p.x, p.z, CHASE_SPEED * this.player.mods.speed, dt); return; }
-    // got you: knocked back off your feet (no health in the game yet)
-    this.swing = 0.6;
-    const ux = (p.x - o.x) / (d || 1), uz = (p.z - o.z) / (d || 1);
-    if (this.player.grounded && !this.player.vault) this.player.launch(ux * 5, 3, uz * 5);
-    this.follow.shake = Math.max(this.follow.shake, 0.6);
-    sfx.thud(0.9);
   }
 
-  /** It's out of his system (mostly): off he runs. */
-  legIt() {
-    this.anger = Math.min(this.anger, AFTER_ATTACK);
-    this.cooldown = COOLDOWN;
+  next2(step, shot = null) {
+    const s = this.st;
+    s.step = step;
+    s.t = 0;
+    if (shot) { s.shot = shot; s.snap = true; }
+  }
+
+  /** Keeps him `want` metres from you, along the line between you (round anything in the way). */
+  keepGap(want, real) {
+    const o = this.at, p = this.player.position, l = this.st.line;
+    const gap = Math.hypot(o.x - p.x, o.z - p.z) - want;
+    if (Math.abs(gap) < 0.02) return;
+    const step = Math.sign(gap) * Math.min(Math.abs(gap), 4 * real);
+    const r = this.world.collision.resolve(o.x - l.x * step, o.z - l.z * step, 0.35, { npc: true, bin: true });
+    o.x = r.x;
+    o.z = r.z;
+  }
+
+  /** FIGHT HIM: the button comes up, the clock starts. */
+  startFight() {
+    this.next2('fight', 'wide');
+    this.panel.classList.add('fight');
+    this.cta.hidden = false;
+    this.title('', '');
+    this.timer.style.transform = 'scaleX(1)';
+    sfx.boom(0.6);
+    this.st.shake = 0.3;
+  }
+
+  /** A punch on him: a cut to another angle, and he's knocked back a step. */
+  landHit() {
+    const s = this.st;
+    s.hits++;
+    s.jolt = 1;
+    s.shake = Math.max(s.shake, 0.3);
+    this.player.character.trigger?.('Punch');
+    sfx.whack(0.45 + 0.1 * s.hits);
+    this.pips.children[s.hits - 1]?.classList.add('on');
+    this.cta.classList.remove('hit');
+    void this.cta.offsetWidth;
+    this.cta.classList.add('hit');
+    if (s.hits < STAB.HITS) { s.shot = FIGHT_SHOTS[(s.hits - 1) % FIGHT_SHOTS.length]; s.snap = true; }
+  }
+
+  /** You did it: the knife's out of his hand and spinning away. */
+  disarm() {
+    const s = this.st;
+    this.next2('disarm', 'disarm');
+    this.panel.classList.remove('fight');
+    this.cta.hidden = true;
+    this.throwKnife();
+    this.knife.visible = false;
+    this.anger = AFTER_ATTACK;
+    this.title('Disarmed!', `“${pick(DISARMED, Math.random)}”`);
+    sfx.whack(1);
+    sfx.boom(0.8);
+    s.shake = 0.6;
+  }
+
+  /** Too slow: it goes in. */
+  stabbed() {
+    const s = this.st;
+    this.next2('stab', 'impact');
+    this.panel.classList.remove('fight');
+    this.panel.classList.add('dead');
+    this.cta.hidden = true;
+    document.body.classList.add('john-dead');
+    this.keepGap(0.8, 1); // (the lunge)
+    this.title('Stabbed', pick(DEATH, Math.random).replaceAll('{n}', s.amount));
+    sfx.whack(1);
+    sfx.boom(1);
+    s.shake = 0.8;
+  }
+
+  /** After the black-out: you're back at the start, and he's somewhere else in the park. */
+  comeRound() {
+    const amount = this.st.amount;
+    this.respawn?.();
     this.calmDown();
-    this.hurry = 6;
+    this.anger = AFTER_ATTACK;
+    this.spawn();
+    this.cooldown = COOLDOWN * 2;
+    setTimeout(() => this.black.classList.remove('on'), 350);
+    this.hud?.toast(`You come round back where you started. Next time, give 20p John his ${amount}.`, 5000);
+  }
+
+  /** Puts everything back after the knife scene, however it ended. */
+  endStab() {
+    this.state = 'roam'; // (first: timeScale reads st while it's 'stab')
+    this.st = null;
+    this.hitNow = 0;
+    this.player.frozen = false;
+    resetPose(this.character);
+    resetPose(this.player.character);
+    this.knife.scale.setScalar(1);
+    document.body.classList.remove('in-cutscene', 'john-slowmo', 'john-dead');
+    this.panel.hidden = true;
+    this.panel.classList.remove('stab', 'fight', 'dead');
+    this.fight.hidden = true;
+    this.cta.hidden = true;
+    this.title('', '');
+    this.camera.fov = this.follow.baseFov;
+    this.camera.updateProjectionMatrix();
+    this.follow.setView(null);
+    this.follow.reset(this.player);
+    if (this.black.classList.contains('on')) setTimeout(() => this.black.classList.remove('on'), 350);
+  }
+
+  /** The big words in the middle of the screen (none: hidden; low: near the bottom instead). */
+  title(big, small, low = false) {
+    const el = this.fight.querySelector('.jf-title');
+    el.hidden = !big;
+    if (!big) return;
+    el.classList.toggle('low', low);
+    el.querySelector('b').textContent = big;
+    el.querySelector('small').textContent = small;
+    el.classList.remove('stamp');
+    void el.offsetWidth;
+    el.classList.add('stamp');
+  }
+
+  /** The knife hand: drawn, held up, thrust in, or flung out (him, after place()). */
+  stabArm(hand) {
+    const s = this.st;
+    if (!s) return;
+    if (s.step === 'draw') hand.rotation.x = 0.4 + 2.3 * ease(THREE.MathUtils.clamp((s.t - 0.2) / 0.45, 0, 1));
+    else if (s.step === 'fight') hand.rotation.x = 2.7 + 0.25 * Math.min(1, s.t / STAB.WINDOW) - 0.6 * s.jolt + Math.sin(s.all * 31) * 0.03;
+    else if (s.step === 'stab') hand.rotation.x = 2.9 - 1.45 * ease(Math.min(1, s.t / 0.12));
+    else if ((s.step === 'down' || s.step === 'black') && !s.off) hand.rotation.x = 1.45 - 0.8 * ease(Math.min(1, s.downT / 1.1));
+  }
+
+  /** Poses that go on after everything's been drawn this frame: him reeling, you on the ground. */
+  poseStab() {
+    const s = this.st;
+    if (s.step === 'disarm' && s.t < 0.9) applyPose(this.character, 'Fall', { pitch: 0.45 * Math.sin(Math.PI * s.t / 0.9), facing: this.at.yaw, t: s.t });
+    else if (s.step === 'disarm') resetPose(this.character);
+    if (s.step === 'down' || s.step === 'black') {
+      // (over backwards, away from him)
+      applyPose(this.player.character, 'Fall', { pitch: 1.45 * ease(Math.min(1, s.downT / 0.9)), facing: this.player.facing, t: s.downT });
+    }
+  }
+
+  /** Knocked out of his hand: a copy of it spins off through the air and lands in the grass. */
+  throwKnife() {
+    const k = this.knife, l = this.st.line, side = this.st.side;
+    if (this.flying) this.flying.obj.removeFromParent();
+    const obj = k.clone(true);
+    obj.visible = true;
+    k.getWorldPosition(obj.position);
+    obj.quaternion.identity();
+    this.scene.add(obj);
+    // up, off to the side, and back over his shoulder
+    const v = new THREE.Vector3(-l.z * side * 2.2 + l.x * 1.4, 5.2, l.x * side * 2.2 + l.z * 1.4);
+    this.flying = { obj, v, life: 25, down: false };
+  }
+
+  flyKnife(dt) {
+    const f = this.flying, o = f.obj;
+    f.life -= dt;
+    if (f.life <= 0) { o.removeFromParent(); this.flying = null; return; }
+    if (f.down) return;
+    f.v.y -= 9.8 * dt;
+    o.position.addScaledVector(f.v, dt);
+    o.rotation.x += 16 * dt;
+    o.rotation.z += 5 * dt;
+    const g = this.world.heightAt(o.position.x, o.position.z) + 0.02;
+    if (o.position.y <= g && f.v.y < 0) {
+      f.down = true;
+      o.position.y = g;
+      o.rotation.set(Math.PI / 2, 0, Math.random() * 6.28); // (flat in the grass)
+      sfx.at({ x: o.position.x, y: g, z: o.position.z }, { ref: 6, max: 40 }).clang?.(0.35);
+    }
+  }
+
+  /**
+   * The camera while the knife's out, after the follow camera has had its go (main.js): a cut to a
+   * new angle (snap), or a slow move within one.
+   */
+  updateCamera(real) {
+    if (this.state !== 'stab') return;
+    const s = this.st, cam = this.camera;
+    // a new shot takes whichever side of you has the clearer view (and keeps it while it lasts)
+    if (s.snap) {
+      this.shotPose(s, s.side);
+      const here = this.clearance(_pos, _look);
+      this.shotPose(s, -s.side);
+      s.shotSide = here < 1 && this.clearance(_pos, _look) > here ? -s.side : s.side;
+    }
+    const { fov, roll, rate } = this.shotPose(s, s.shotSide);
+    this.clearShot(_pos, _look);
+    if (s.snap) {
+      s.snap = false;
+      s.cam.copy(_pos);
+      s.look.copy(_look);
+      s.fov = fov;
+      s.roll = roll;
+    } else {
+      const k = 1 - Math.exp(-rate * real);
+      s.cam.lerp(_pos, k);
+      s.look.lerp(_look, k);
+      s.fov += (fov - s.fov) * k;
+      s.roll += (roll - s.roll) * k;
+    }
+    cam.position.copy(s.cam);
+    if (s.shake > 0) {
+      const a = s.shake * s.shake * 0.12; // (smooth, not a buzz)
+      cam.position.x += Math.sin(s.all * 47) * a;
+      cam.position.y += Math.sin(s.all * 39 + 1.3) * a;
+      cam.position.z += Math.sin(s.all * 43 + 2.1) * a;
+    }
+    cam.lookAt(s.look);
+    if (s.roll) cam.rotateZ(s.roll);
+    if (Math.abs(cam.fov - s.fov) > 0.01) { cam.fov = s.fov; cam.updateProjectionMatrix(); }
+    // (the follow camera faces the same way, and carries on from behind you when it's over)
+    this.follow.yaw = this.follow.goalYaw = Math.atan2(s.cam.x - s.look.x, s.cam.z - s.look.z);
+    this.player.character?.setOpacity?.(1);
+  }
+
+  /**
+   * Where each shot wants the camera (into _pos, looking at _look), with its field of view, its
+   * dutch tilt, and how quickly it follows. On one side of the line between you (`side`: s.side,
+   * unless that one's blocked), so you keep to your side of the picture across the cuts.
+   */
+  shotPose(s, side) {
+    const p = this.player.position, o = this.at, l = s.line;
+    const gy = this.world.heightAt(o.x, o.z), py = p.y, face = py + 0.88 * (this.player.character?.def?.height || 1.75);
+    const sx = -l.z * side, sz = l.x * side; // (off to the side of the line you → him)
+    const mx = (p.x + o.x) / 2, mz = (p.z + o.z) / 2, my = (py + gy) / 2;
+    const far = this.camera.aspect < 1 ? 1.6 : 1; // (a tall phone screen: further back, to get you both in)
+    switch (s.shot) {
+      case 'knife': { // low, close and pushing in on him as it comes out
+        const back = 1.5 - 0.45 * ease(Math.min(1, s.t / STAB.DRAW));
+        _pos.set(o.x - l.x * back + sx * 0.6, gy + 0.95, o.z - l.z * back + sz * 0.6);
+        _look.set(o.x, gy + 1.9, o.z);
+        return { fov: 46 * Math.min(1.3, far), roll: 0.14, rate: 6 };
+      }
+      case 'wide': { // side on, the two of you, slowly round
+        const a = 0.16 * s.t, dx = sx * Math.cos(a) + l.x * Math.sin(a), dz = sz * Math.cos(a) + l.z * Math.sin(a);
+        _pos.set(mx + dx * 4.2 * far, my + 1.3, mz + dz * 4.2 * far);
+        _look.set(mx, my + 1.15, mz);
+        return { fov: 42, roll: 0, rate: 8 };
+      }
+      case 'yours': // over your shoulder: the knife coming at you
+        _pos.set(p.x - l.x * 1.3 * far + sx * 0.55, py + 1.85, p.z - l.z * 1.3 * far + sz * 0.55);
+        _look.set(o.x, gy + 1.5, o.z);
+        return { fov: 36, roll: -0.07, rate: 8 };
+      case 'his': // over his shoulder: you, swinging
+        _pos.set(o.x + l.x * 1.3 * far + sx * 0.55, gy + 1.85, o.z + l.z * 1.3 * far + sz * 0.55);
+        _look.set(p.x, face - 0.2, p.z);
+        return { fov: 36, roll: 0.07, rate: 8 };
+      case 'low': // down in the grass, looking up at the pair of you
+        _pos.set(mx + sx * 1.8 * far, my + 0.3, mz + sz * 1.8 * far);
+        _look.set(mx, my + 1.6, mz);
+        return { fov: 60, roll: 0.1, rate: 8 };
+      case 'disarm': // side on to him, as it flies out of his hand
+        _pos.set(o.x + sx * 2.6 - l.x * 0.5, gy + 0.9, o.z + sz * 2.6 - l.z * 0.5);
+        _look.set(o.x, gy + 1.4, o.z);
+        return { fov: 46, roll: 0.05, rate: 4 };
+      case 'hero': // low on you, still standing, while he legs it
+        _pos.set(p.x + l.x * 1.7 + sx * 0.9, py + 0.45, p.z + l.z * 1.7 + sz * 0.9);
+        _look.set(p.x, face - 0.1, p.z);
+        return { fov: 50, roll: -0.06, rate: 1.5 };
+      case 'impact': // tight on you, from his side, as it goes in
+        _pos.set(p.x + l.x * 1.0 + sx * 0.4, face + 0.05, p.z + l.z * 1.0 + sz * 0.4);
+        _look.set(p.x, face - 0.12, p.z);
+        return { fov: 34 * Math.min(1.3, far), roll: 0.18, rate: 10 };
+      default: { // 'overhead': rising up over you, on the ground, slowly round
+        const bx = p.x - l.x * 0.8, bz = p.z - l.z * 0.8;
+        const up = 2.4 + 5 * ease(Math.min(1, s.downT / (STAB.DOWN + STAB.BLACK))), a = 0.22 * s.downT;
+        _pos.set(bx + Math.cos(a) * 1.5, py + up, bz + Math.sin(a) * 1.5);
+        _look.set(bx, py + 0.25, bz);
+        return { fov: 50, roll: 0, rate: 3 };
+      }
+    }
+  }
+
+  /** How much of the way from `look` out to `pos` is clear of walls and trees (0–1). */
+  clearance(pos, look) {
+    const col = this.world.collision;
+    let clear = 0;
+    for (let k = 0.1; k <= 1.001; k += 0.1) {
+      if (col.blocksCamera(look.x + (pos.x - look.x) * k, look.y + (pos.y - look.y) * k, look.z + (pos.z - look.z) * k, 0.2)) break;
+      clear = k;
+    }
+    return clear;
+  }
+
+  /** Pulls the camera in towards what it's looking at until nothing's in the way, and keeps it off the ground. */
+  clearShot(pos, look) {
+    const clear = this.clearance(pos, look);
+    if (clear < 1) pos.lerpVectors(look, pos, Math.max(0.25, clear));
+    pos.y = Math.max(pos.y, this.world.heightAt(pos.x, pos.z) + 0.2);
   }
 
   /* ---------------------------------------------------------- drawing him */
@@ -388,7 +782,7 @@ export class John {
     if (c.shot) return; // (waving)
     const [cup, hand] = c.arms;
     if (this.inScene) cup.rotation.x = 1.15 + Math.sin(this.sc.t * 9) * 0.06; // rattling his cup at you
-    if (this.knife.visible) hand.rotation.x = this.swing > 0 ? 2.4 - Math.sin(Math.min(1, (0.6 - this.swing) / 0.3) * Math.PI) * 1.4 : this.inScene ? 2.7 : 1.5; // (held up in the cutscene, or your head hides it)
+    if (this.state === 'stab') this.stabArm(hand);
   }
 
   /** His name, what he's shouting and the anger meter, over his head. After the camera has moved. */
@@ -399,7 +793,7 @@ export class John {
     _p.copy(this.character.object.position);
     _p.y += 2.22;
     _p.project(this.camera);
-    const on = !hidden && d < LOSE_AT + 5 && _p.z < 1 && Math.abs(_p.x) < 1.1 && Math.abs(_p.y) < 1.3;
+    const on = !hidden && this.state !== 'stab' && d < LOSE_AT + 5 && _p.z < 1 && Math.abs(_p.x) < 1.1 && Math.abs(_p.y) < 1.3;
     if (el.hidden !== !on) el.hidden = !on;
     if (!on) return;
     // (kept on the screen in the cutscene, however close the camera is)
@@ -413,6 +807,8 @@ export class John {
 }
 
 const _p = new THREE.Vector3();
+const _pos = new THREE.Vector3();
+const _look = new THREE.Vector3();
 
 function turn(o, yaw, rate, dt, key = 'yaw') {
   const d = yaw - o[key];

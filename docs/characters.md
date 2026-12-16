@@ -113,6 +113,7 @@ Other ways to run it:
 - `npm run characters -- sam --no-renders` rebuilds only the GLB (a few seconds).
 - `npm run characters -- sam --contact /some/dir` also renders a contact sheet of animation frames, for checking the clips.
 - `npm run characters -- sam --face /some/dir` also renders face close-ups (front, 3/4, side), for working on a likeness.
+- `npm run characters -- sam --detail /some/dir` also renders outfit close-ups (`sam-detail-chest`, `-back`, `-feet`, `-feet-side`, `-cap`), for checking clothing detail.
 - `--blend` also saves `assets/characters/sam/model.blend` (git-ignored), to open in Blender.
 
 The first render of a session takes a minute or more while EEVEE compiles its shaders; after that it's about 30–60 s per character.
@@ -143,7 +144,8 @@ The spec's `notes` field is committed, so keep it to a description of what the m
     "brows": "#5a3a26",        // default: hair colour
     "lips": "#b0645e",         // default: a darker shade of the skin
     "cheeks": null,            // or "#e0695c": soft rosy cheeks
-    "freckles": false,         // a dusting of freckles over the nose and cheeks
+    "freckles": false,         // a dusting of freckles over the nose and cheeks; or a density 0–3 (true = 1).
+                               //   Above 1 they're darker and spread over the forehead and onto bare legs too
     "face": {                  // optional; leave it out for the plain cartoon face
       "jaw": 1.0,              // 0.8–1.4: width of the lower face (higher = rounder)
       "eyes": 1.0,             // 0.7–1.2: eye size
@@ -152,39 +154,50 @@ The spec's `notes` field is committed, so keep it to a description of what the m
       "nose": 1.0,             // 0.8–1.5: nose size (adds nostril wings when set)
       "ears": 1.0,             // 0.8–1.4: ear size
       "earsOut": 0.0,          // 0–1: how far the ears stick out
-      "smile": "smile",        // "smile" | "grin" (open, teeth showing) | "flat"
+      "smile": "smile",        // "smile" | "grin" (open, teeth showing) | "flat" | "smirk" (closed, right corner up)
       "braces": false          // braces on a grin
     },
-    "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0 },
+    "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0, "fringe": null },
         // style: short | curly | long | buzz | bald | ponytail | bun | quiff | crop
         // crop: a short textured top with a fringe of locks, faded back and sides
         // volume 0–2: how much it stands up (curly, short, quiff)
+        // fringe: "swept" (short, quiff): a heavy fringe swept from a right parting to the left brow; under a cap it hangs out below the front
     "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...", "weight": 1.0 }
                                //    weight 0.3–1.5: how thick the moustache line is (0.5 = thin and wispy)
     "glasses": { "color": "#2c2c31", "shape": "square" },   // or null; shape: square | round
-    "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false, "patch": null }
+    "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false, "patch": null, "embroidery": null }
                                //    patch: cap only, a coloured logo patch on the front of the crown (e.g. "#c8262c")
+                               //    embroidery: cap only, four colours ["#wheels", "#rider", "#skin", "#bike"]: an embroidered motorbike and rider
     "outfit": {
       "top": "blazer",         // tshirt | hoodie | shirt | blazer | jacket | puffer
       "shirt": "#a9cbee",      // t-shirt / shirt colour, and the shirt under a blazer, jacket or puffer
       "jacket": "#1f2438",     // hoodie / blazer / jacket / puffer colour
       "lining": null,          // puffer only: the lining along the open front (e.g. "#ec7a24")
       "trim": null,            // jacket only: coloured piping down both sides of the zip (e.g. "#d42a32")
-      "hood": null,            // puffer only: the hood bunched behind the neck
+      "zip": null,             // jacket only: a coloured zip, wide tape and a pull (e.g. "#d8262e"); default plain metal
+      "openNeck": false,       // jacket only: unzipped a little, the shirt showing in a V at the throat
+      "livery": null,          // jacket only: team-kit graphics, { "panel", "stripes", "logos", "emblem": [red, gold] }:
+                               //   a diagonal panel, a fading column of speed stripes down the right front,
+                               //   sponsor lettering on the chest and right sleeve, a badge on the right shoulder
+      "fit": "regular",        // or "baggy": oversized, fuller in the body and sleeves, a little longer
+      "hood": null,            // puffer: the hood bunched behind the neck; jacket: hood down, this colour lining the collar
       "tie": "#7e1f2e",        // or null (shirt and blazer)
       "badge": "#8a2432",      // or null: a crest on the left chest (blazer, jacket, hoodie)
       "legs": "trousers",      // trousers | shorts
       "trousers": "#2d2f33",   // trousers or shorts colour
+      "legStripe": null,       // shorts only: a reflective strip up the outside seam (e.g. "#d9dadc")
       "socks": "#f2f2f2",      // only seen with shorts
       "footwear": "shoes",     // shoes | trainers | boots
       "shoes": "#18181a",
-      "soles": "#f4f4f2"       // default: white for trainers, dark otherwise
+      "soles": "#f4f4f2",      // default: white for trainers, dark otherwise
+      "accent": null,          // trainers: the side stripe; with toe, the bands beside the laces and the air units
+      "toe": null              // trainers: a layered runner, dark mudguard round the toe, graded panels, white laces
     }
   }
 }
 ```
 
-The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge) and `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer) and `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a zip jacket with red trim, shorts).
+The examples are `assets/characters/explorer/model.json` (hoodie, jeans, trainers, short hair), `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
 
 ### Turning photos into a spec
 

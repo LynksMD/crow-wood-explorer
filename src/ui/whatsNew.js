@@ -12,6 +12,13 @@ export const NEWS = [
     ],
   },
   {
+    id: '2026-12-16-john-knife',
+    date: '16 Dec 2026',
+    items: [
+      'Don\'t give 20p John his 20p and the knife comes out, in slow motion. Mash punch to fight him off, or he gets you and you wake up back at the start.',
+    ],
+  },
+  {
     id: '2026-12-15-john',
     date: '15 Dec 2026',
     items: [
