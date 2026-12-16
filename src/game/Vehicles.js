@@ -5,6 +5,7 @@ import { CollisionWorld, CAR_IGNORES_CARS } from '../world/collision.js';
 import { VEHICLE_TYPES, createVehicleState, stepVehicle, forwardSpeed, bodyCircles, fitsAt, carContact, boxOverlap, boxSegment } from './vehicleSim.js';
 import { CarFx } from './carFx.js';
 import { sfx } from './sfx.js';
+import { crashDamage, landingDamage, binDamage } from './health.js';
 import { applyPose, resetPose } from '../characters/poses.js';
 import { TRAFFIC_COLOURS } from './life/traffic.js';
 
@@ -570,11 +571,14 @@ export class Vehicles {
     let sparkAt = impact > 3 ? { x: s.hitX, z: s.hitZ, nx: s.hitNx, nz: s.hitNz } : null;
     const shove = this.resolveNear(v);
     if (shove > impact) { impact = shove; sparkAt = { ...this.hit }; }
+    // a hard crash hurts (src/game/health.js); a bump doesn't
+    const hurt = this.player.health?.damage(crashDamage(impact), 'crash') || 0;
     if (impact > 2.5) {
       const k = Math.min(1, impact / 18);
       sfx.crash(k);
       this.follow.shake = Math.max(this.follow.shake, k);
-      if (impact > 12) this.hud.toast(['Bump!', 'Crunch!', 'That\'ll buff out.', 'Oof!'][Math.floor(Math.random() * 4)], 1200);
+      if (hurt >= 25) this.hud.toast(['That one hurt!', 'Ow, my neck!', 'Seatbelt, next time.'][Math.floor(Math.random() * 3)], 1400);
+      else if (impact > 12) this.hud.toast(['Bump!', 'Crunch!', 'That\'ll buff out.', 'Oof!'][Math.floor(Math.random() * 4)], 1200);
       if (impact > 6 && this.combo.pts) this.dropDrift();
     }
     if (sparkAt && impact > 3) this.fx.sparkBurst(sparkAt.x, v.ground + 0.45, sparkAt.z, s.vx, s.vz, sparkAt.nx, sparkAt.nz, Math.min(22, Math.round(impact)));
@@ -585,6 +589,7 @@ export class Vehicles {
       const { airTime, hit } = v.landed;
       v.landed = null;
       if (hit > 3) { sfx.crash(Math.min(0.7, hit / 14)); this.follow.shake = Math.max(this.follow.shake, Math.min(0.8, hit / 10)); }
+      this.player.health?.damage(landingDamage(hit), 'crash'); // (a big jump landed nose-first)
       this.fx.dust(s.x, v.ground, s.z, Math.min(16, 4 + Math.round(hit * 2)), this.surface(s.x, s.z) === 'grass');
       if (airTime > 0.35) this.hud.pop(airTime > 1 ? `Big air! ${airTime.toFixed(1)} s` : `Air ${airTime.toFixed(1)} s`, airTime > 1 ? 'bonus' : 'good');
     }
@@ -888,6 +893,7 @@ export class Vehicles {
         this.player.velocity.x += f.vx * 0.35; this.player.velocity.z += f.vz * 0.35;
         this.follow.shake = Math.max(this.follow.shake || 0, Math.min(0.6, sp / 14));
         sfx.crash(Math.min(0.3, sp / 30));
+        this.player.health?.damage(binDamage(sp), 'bin');
         this.hud.toast(['Ow!', 'Oof, a bin!', 'Watch it!'][Math.floor(Math.random() * 3)], 1000);
       }
       bounced = true;

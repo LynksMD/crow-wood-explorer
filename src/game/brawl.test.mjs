@@ -5,6 +5,7 @@ import { Brawl } from './Brawl.js';
 import { STRIKES, COMBO_DOWN } from './strike.js';
 import { Npc } from '../characters/Npc.js';
 import { CollisionWorld } from '../world/collision.js';
+import { Health, HEALTH } from './health.js';
 
 const DT = 1 / 60;
 globalThis.performance ??= { now: () => Date.now() };
@@ -193,4 +194,21 @@ test('hitBy: a character\'s hit knocks you back away from them, and onHurt hears
   assert.equal(r.b.hitBy('punch', 0, -1), null);
   assert.equal(hurt.length, 1);
   assert.equal(r.b.hitBy('headbutt', 0, -1), null);
+});
+
+test('hits on you take your health: a player\'s punch or kick by default, the keeper his own', () => {
+  const r = rig({ npcAt: [0, 9] });
+  r.player.health = new Health();
+  r.b.hitBy('punch', 0, -1);
+  assert.equal(r.player.health.hp, HEALTH.MAX - HEALTH.HIT.punch);
+  r.b.hitBy('kick', 0, -1);
+  assert.equal(r.player.health.hp, HEALTH.MAX - HEALTH.HIT.punch - HEALTH.HIT.kick);
+  const before = r.player.health.hp;
+  r.b.hitBy('kick', 0, -1, { damage: 22, by: 'keeper' });
+  assert.equal(r.player.health.hp, before - 22);
+  assert.equal(r.player.health.lastBy, 'keeper');
+  // can't be moved (on a ride): it didn't land, so no damage either
+  r.player.shove = () => false;
+  r.b.hitBy('kick', 0, -1);
+  assert.equal(r.player.health.hp, before - 22);
 });

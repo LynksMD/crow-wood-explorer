@@ -153,18 +153,19 @@ try {
   // stand there and he knocks you out: you come round outside the park, the gates still locked
   const lost = await ev(() => {
     const g = window.game, n = g.night, sd = n.showdown;
-    let landed = 0, swung = 0, last = sd.me;
+    let landed = 0, swung = 0, last = sd.me, lowest = sd.me;
     for (let i = 0; i < 1600 && sd.active; i++) {
       n.update(0.05);
       g.brawl.update(0.05, { allowed: true, hittable: true });
       if (sd.swing) swung++;
       if (sd.me < last) landed++;
       last = sd.me;
+      lowest = Math.min(lowest, sd.me);
     }
     const p = g.player.position, bars = document.getElementById('showdown');
-    return { over: !sd.active, won: sd.won, landed, me: sd.me, him: sd.him, outside: !n.inPark(p.x, p.z), frozen: !!g.player.frozen, ring: !!g.player.bounds, bars: !bars.hidden, state: n.kp.state, locked: n.gates.every((q) => q.locked), toast: document.getElementById('toast').textContent, cutscene: document.body.classList.contains('cutscene') };
+    return { over: !sd.active, won: sd.won, landed, lowest, me: sd.me, healed: g.player.health.hp === g.player.health.max && !g.player.health.down, him: sd.him, outside: !n.inPark(p.x, p.z), frozen: !!g.player.frozen, ring: !!g.player.bounds, bars: !bars.hidden, state: n.kp.state, locked: n.gates.every((q) => q.locked), toast: document.getElementById('toast').textContent, cutscene: document.body.classList.contains('cutscene') };
   });
-  check('he knocks you out: you come round outside the park, the gates locked, and he gets back to his rounds', lost.over && lost.won === false && lost.landed >= 5 && lost.me === 0 && lost.outside && !lost.frozen && !lost.ring && !lost.bars && lost.state === 'look' && lost.locked && /outside the park/.test(lost.toast) && !lost.cutscene, JSON.stringify(lost));
+  check('he knocks you out (your health, src/game/health.js, down to 0): you come round outside the park, patched up, the gates locked, and he gets back to his rounds', lost.over && lost.won === false && lost.landed >= 5 && lost.lowest === 0 && lost.healed && lost.outside && !lost.frozen && !lost.ring && !lost.bars && lost.state === 'look' && lost.locked && /outside the park/.test(lost.toast) && !lost.cutscene, JSON.stringify(lost));
 
   // hidden in a big bush, right in front of his torch
   const bush = await ev(() => {

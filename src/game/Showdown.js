@@ -44,12 +44,32 @@ export class Showdown {
     return this.n.keeperName.split(' ')[0];
   }
 
+  /**
+   * Your side of it: your own health (src/game/health.js), whatever it was when he caught you, so
+   * come in hurt and it's a shorter fight. His swings take it through Brawl.hitBy.
+   */
+  get me() {
+    const h = this.n.player.health;
+    return h ? h.hp : SHOWDOWN.ME;
+  }
+
+  /** (Tests and tools set it straight: your health, as it is now.) */
+  set me(v) {
+    const h = this.n.player.health;
+    if (!h) return;
+    h.hp = Math.min(h.max, Math.max(0, v));
+    h.onChange?.(h.hp, h.max, 0, 'set');
+  }
+
+  get meMax() {
+    return this.n.player.health?.max ?? SHOWDOWN.ME;
+  }
+
   start() {
     const n = this.n, kp = n.kp, P = n.player, p = P.position;
     this.active = true;
     this.phase = 'intro';
     this.t = 0;
-    this.me = SHOWDOWN.ME;
     this.him = SHOWDOWN.HIM;
     this.swing = null;
     this.cool = between(...SHOWDOWN.GAP);
@@ -138,8 +158,7 @@ export class Showdown {
         this.swing = null;
         this.cool = between(...SHOWDOWN.GAP);
         const off = angleDiff(facingTo(kp.x, kp.z, p.x, p.z), kp.facing);
-        if (swingLands(d, off) && n.brawl?.hitBy(S.kind, kp.x, kp.z)) {
-          this.me = Math.max(0, this.me - SHOWDOWN.HURT[S.kind]);
+        if (swingLands(d, off) && n.brawl?.hitBy(S.kind, kp.x, kp.z, { damage: SHOWDOWN.HURT[S.kind], by: 'keeper' })) {
           this.flash('me');
           this.shake = 0.35;
         } else sfx.whoosh?.();
@@ -323,6 +342,7 @@ export class Showdown {
       n.hud.toast(`You beat ${this.name}! He's gone home: the park's open for everyone tonight.`, 5000);
       n.beatKeeper(true);
     } else {
+      n.player.health?.revive(); // (you come round, patched up)
       n.walkOut('You come round outside the park gates, aching. They\'re locked till 8.');
       setTimeout(() => fade(false), 250);
     }
@@ -392,7 +412,7 @@ export class Showdown {
   }
 
   render(force = false) {
-    const me = Math.round((this.me / SHOWDOWN.ME) * 100), him = Math.round((this.him / SHOWDOWN.HIM) * 100);
+    const me = Math.round((this.me / this.meMax) * 100), him = Math.round((this.him / SHOWDOWN.HIM) * 100);
     if (force || me !== this._me) { this.ui.me.querySelector('s').style.width = `${me}%`; this._me = me; }
     if (force || him !== this._him) { this.ui.himBar.querySelector('s').style.width = `${him}%`; this._him = him; }
   }

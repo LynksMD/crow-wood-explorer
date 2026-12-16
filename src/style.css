@@ -366,6 +366,7 @@ body.in-match #guide, body.in-match #coach { display: none; }
   #character { bottom: auto; top: 110px; left: 14px; padding: 6px 10px; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 28px); }
   #character button { font-size: 11px; padding: 4px 7px; }
   #stamina { width: 44px; margin: 0 2px; }
+  #health i { width: 44px; }
   /* touch: stay left of the column of action buttons (Jump is 84 px wide, 14 px from the edge) */
   body.touch #character { top: auto; bottom: 120px; max-width: calc(100vw - 14px - 84px - 14px - 12px); }
 }
@@ -520,6 +521,25 @@ body.touch #touch-actions { display: flex; }
 #stamina i { display: block; height: 100%; width: 100%; background: var(--accent); }
 #stamina.winded i { background: #f0a24a; }
 
+/* Health (src/game/health.js): always there, by your name; red and pulsing when it's low */
+#health { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 1px 6px; color: #ff6b6b; font-size: 12px; line-height: 1; }
+#health i { display: block; width: 64px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+#health s { display: block; height: 100%; width: 100%; background: #5fd17a; transition: width 0.25s; }
+#health.mid s { background: #f0c24a; }
+#health.low s { background: #ff5252; }
+#health.low { animation: health-pulse 0.9s ease-in-out infinite; }
+#health.hit i { animation: health-hit 0.35s; }
+@keyframes health-pulse { 50% { opacity: 0.55; } }
+@keyframes health-hit { 0%, 60% { box-shadow: 0 0 0 2px #ff5252; } }
+/* the screen's edge: a red flash when you're hurt, and a red rim while health is low */
+#hurt { position: fixed; inset: 0; z-index: 8; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(200, 0, 0, 0.55) 100%); transition: opacity 0.6s; }
+#hurt.low { opacity: 0.7; }
+#hurt.flash { opacity: 1; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  #health.low, #health.hit i { animation: none; }
+  #hurt { transition: none; }
+}
+
 /* Driving: speedo */
 #dash {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20;
@@ -623,7 +643,7 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 
 /* A showdown with the park keeper, played like a cutscene (src/game/Showdown.js): letterbox bars,
    the HUD out of the way, a health bar each, the big titles, and the keys to press */
-body.cutscene :is(#minimap, #night-hud, #where, #place, #position, #character, #goals, #guide, #coach, #labels, #prompt, #dash, #lobby, #scoreboard, #btn-night, #btn-help, #btn-menu, #btn-board, #btn-quality, #char-switch, #stamina) { visibility: hidden; }
+body.cutscene :is(#minimap, #night-hud, #where, #place, #position, #character, #goals, #guide, #coach, #labels, #prompt, #dash, #lobby, #scoreboard, #btn-night, #btn-help, #btn-menu, #btn-board, #btn-quality, #char-switch, #stamina, #health) { visibility: hidden; }
 #showdown { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 #showdown[hidden] { display: none; }
 .sd-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; animation: sd-bar-in 0.5s ease-out both; }
