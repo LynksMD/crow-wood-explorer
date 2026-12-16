@@ -34,7 +34,9 @@ on a bad spec or a failed build.
     "brows": "#5a3a26",                  default: hair colour
     "lips":  "#b0645e",                  default: a darker shade of the skin
     "cheeks": null | "#e07a6e",          rosy cheeks (blush colour), or null
-    "freckles": false,                   a dusting of freckles over the nose and cheeks
+    "freckles": false,                   a dusting of freckles over the nose and cheeks; or a density 0-3
+                                         (true = 1; above 1 they spread over the forehead, and onto bare
+                                         legs, arms and hands too)
     "face": {                            optional; every field defaults to the plain cartoon face
       "jaw":     1.0,                    0.8-1.4, width of the lower face (higher = rounder, fuller cheeks)
       "eyes":    1.0,                    0.7-1.2, eye size
@@ -44,17 +46,22 @@ on a bad spec or a failed build.
       "ears":    1.0,                    0.8-1.4, ear size
       "earsOut": 0.0,                    0-1, how far the ears stick out
       "smile":   "smile",                "smile" (closed) | "grin" (open, teeth showing) | "flat"
+                                         | "smirk" (closed, lopsided: the right corner pulled up)
       "braces":  false                   train-track braces on a grin
     },
     "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff | crop
                                          (crop: short textured top, faded back and sides)
                "color": "#5e3d27",
-               "volume": 1.0 },          0-2, how much the hair stands up (curly/quiff/short)
+               "volume": 1.0,            0-2, how much the hair stands up (curly/quiff/short)
+               "fringe": null },         "swept": a heavy fringe swept from a right parting across the
+                                         forehead to the left brow (short/quiff; shows under a cap too)
     "beard": null | { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...",
                       "weight": 1.0 },   0.3-1.5, thickness of the moustache line (0.4 = a wispy teenage one)
     "glasses": null | { "color": "#2c2c31", "shape": "square" | "round" },
     "hat":   null | { "style": "cap" | "beanie", "color": "#...", "pompom": false,
-                      "patch": null | "#c8262c" },   cap only: a coloured patch on the front of the crown
+                      "patch": null | "#c8262c",     cap only: a coloured patch on the front of the crown
+                      "embroidery": null | ["#wheels", "#rider", "#skin", "#bike"] },
+                                         cap only: an embroidered motorbike and rider on the crown
     "outfit": {
       "top":      "tshirt" | "hoodie" | "shirt" | "blazer" | "jacket" | "puffer",
                                          puffer: an open quilted coat over the shirt (a zip top)
@@ -62,15 +69,28 @@ on a bad spec or a failed build.
       "jacket":   "#1f2438",             hoodie / blazer / jacket / puffer colour
       "lining":   null | "#e8792b",      puffer only: the lining showing along the open front
       "trim":     null | "#c8262c",      jacket only: coloured piping down both sides of the zip
-      "hood":     null | "#8e9296",      puffer only: the hood bunched behind the neck
+      "zip":      null | "#d8262e",      jacket only: a coloured zip (wide tape and a pull); default plain metal
+      "openNeck": false,                 jacket only: unzipped a little, the shirt showing in a V at the throat
+      "livery":   null | {               jacket only: team-kit graphics on the front and right sleeve
+                    "panel": "#1b1e2c",    a broad diagonal band from the right shoulder to the left hip
+                    "stripes": "#d8262e",  a column of speed stripes down the right front, fading towards the chest
+                    "logos": "#ecebe6",    sponsor lettering (rows of blocks) on the chest and right sleeve
+                    "emblem": ["#d8262e", "#f0c02c"] },  a badge on the right shoulder, and accents in the lettering
+      "fit":      "regular" | "baggy",   baggy: an oversized top, fuller in the body and sleeves and a little longer
+      "hood":     null | "#8e9296",      puffer: the hood bunched behind the neck; jacket: a hood down, with
+                                         this colour as its lining round the collar
       "tie":      null | "#7e1f2e",      shirt and blazer only
       "badge":    null | "#8a2432",      a crest on the left chest (blazer, jacket, hoodie, puffer)
       "legs":     "trousers" | "shorts",
       "trousers": "#2d2f33",             trousers or shorts colour
+      "legStripe": null | "#d9dadc",     shorts only: a reflective strip up the outside seam from the hem
       "socks":    "#f2f2f2",             only seen with shorts
       "footwear": "shoes" | "trainers" | "boots",
       "shoes":    "#18181a",
-      "soles":    "#f4f4f2"              default: white for trainers, dark for shoes/boots
+      "soles":    "#f4f4f2",             default: white for trainers, dark for shoes/boots
+      "accent":   null | "#ec5a26",      trainers: the side stripe; with toe, the lace-side bands and air units
+      "toe":      null | "#2a2a2e"       trainers: a layered runner: a dark mudguard round the toe and base,
+                                         graded side panels with wavy seams, white laces
     }
   }
 }
@@ -415,8 +435,9 @@ def load_spec(cid):
     colour(look, 'skin', 'look', True)
     for k in ('eyes', 'brows', 'lips', 'cheeks'):
         colour(look, k, 'look')
-    if not isinstance(look.get('freckles', False), bool):
-        errs.append('look.freckles must be true or false')
+    fr = look.get('freckles', False)
+    if not isinstance(fr, bool) and not (isinstance(fr, (int, float)) and 0 <= fr <= 3):
+        errs.append(f'look.freckles must be true, false or a density from 0 to 3, got {fr!r}')
     F = look.get('face')
     if F is not None:
         if not isinstance(F, dict):
@@ -426,7 +447,7 @@ def load_spec(cid):
             v = F.get(k)
             if v is not None and (not isinstance(v, (int, float)) or not lo <= v <= hi):
                 errs.append(f'look.face.{k} must be between {lo} and {hi}, got {v!r}')
-        choice(F, 'smile', ('smile', 'grin', 'flat'), 'look.face')
+        choice(F, 'smile', ('smile', 'grin', 'flat', 'smirk'), 'look.face')
         if not isinstance(F.get('braces', False), bool):
             errs.append('look.face.braces must be true or false')
         b = F.get('brow')
@@ -443,6 +464,7 @@ def load_spec(cid):
         errs.append('look.hair must be an object')
         hair = {}
     choice(hair, 'style', HAIR_STYLES, 'look.hair')
+    choice(hair, 'fringe', ('swept',), 'look.hair')
     colour(hair, 'color', 'look.hair', hair.get('style', 'short') != 'bald')
     vol = hair.get('volume', 1.0)
     if not isinstance(vol, (int, float)) or not 0 <= vol <= 2:
@@ -474,8 +496,28 @@ def load_spec(cid):
     choice(o, 'top', TOPS, 'look.outfit')
     choice(o, 'legs', LEGS, 'look.outfit')
     choice(o, 'footwear', FOOTWEAR, 'look.outfit')
-    for k in ('shirt', 'jacket', 'lining', 'hood', 'trim', 'tie', 'badge', 'trousers', 'socks', 'shoes', 'soles'):
+    for k in ('shirt', 'jacket', 'lining', 'hood', 'trim', 'zip', 'tie', 'badge', 'trousers', 'legStripe', 'socks', 'shoes', 'soles', 'accent', 'toe'):
         colour(o, k, 'look.outfit')
+    choice(o, 'fit', ('regular', 'baggy'), 'look.outfit')
+    if not isinstance(o.get('openNeck', False), bool):
+        errs.append('look.outfit.openNeck must be true or false')
+    lv = o.get('livery')
+    if lv is not None:
+        if not isinstance(lv, dict):
+            errs.append('look.outfit.livery must be an object or null')
+        else:
+            if o.get('top') != 'jacket':
+                errs.append('look.outfit.livery is only for top "jacket"')
+            for k in ('panel', 'stripes', 'logos'):
+                colour(lv, k, 'look.outfit.livery')
+            em = lv.get('emblem')
+            if em is not None and (not isinstance(em, list) or len(em) != 2 or not all(isinstance(c, str) and hexre.match(c) for c in em)):
+                errs.append('look.outfit.livery.emblem must be a list of two "#rrggbb" colours')
+    hat = look.get('hat')
+    if isinstance(hat, dict) and hat.get('embroidery') is not None:
+        em = hat['embroidery']
+        if not isinstance(em, list) or len(em) != 4 or not all(isinstance(c, str) and hexre.match(c) for c in em):
+            errs.append('look.hat.embroidery must be a list of four "#rrggbb" colours (wheels, rider, skin, bike)')
     if o.get('top', 'tshirt') in ('hoodie', 'blazer', 'jacket', 'puffer') and not o.get('jacket'):
         errs.append(f'look.outfit.jacket (colour) is required for top "{o.get("top")}"')
     if o.get('top', 'tshirt') in ('tshirt', 'shirt', 'blazer', 'jacket', 'puffer') and not o.get('shirt'):
@@ -502,6 +544,12 @@ class Body:
              (1.06, 0.168, 0.114, -0.008), (1.16, 0.176, 0.12, -0.01), (1.24, 0.184, 0.118, -0.01), (1.30, 0.20, 0.108, -0.004),
              (1.35, 0.182, 0.094, 0.0), (1.39, 0.135, 0.076, 0.0), (1.415, 0.075, 0.06, 0.0)]
         self.torso = [(y, rx * wx, rz * wz, cz) for (y, rx, rz, cz) in T]
+        o = (spec.get('look') or {}).get('outfit') or {}
+        self.baggy = o.get('fit') == 'baggy'
+        if self.baggy:  # an oversized top: fuller through the body, easing off towards the hips and neck
+            def bag(y):
+                return 1 + 0.08 * smooth(min(1.0, max(0.0, (y - 0.84) / 0.1))) * smooth(min(1.0, max(0.0, (1.37 - y) / 0.08)))
+            self.torso = [(y, rx * bag(y), rz * (1 + (bag(y) - 1) * 1.3), cz) for (y, rx, rz, cz) in self.torso]
         self.arm_r = 0.058 * self.limb
         self.ankle, self.knee, self.hip = 0.085, 0.47, 0.86
         self.hipX = 0.095 * wx
@@ -586,6 +634,8 @@ def build_mesh(spec, B):
 
     # ---------------------------------------------------------------- torso
     hem = {'tshirt': 0.93, 'hoodie': 0.90, 'shirt': 0.97, 'blazer': 0.86, 'jacket': 0.91, 'puffer': 0.87}[top]
+    if B.baggy:
+        hem -= 0.035  # an oversized top comes down further
     ys = sorted(set([p[0] for p in B.torso] + [hem, 1.0, 1.1, 1.2, 0.94]))
     prof = [B.prof(y) for y in ys if y >= B.torso[0][0]]
 
@@ -613,6 +663,63 @@ def build_mesh(spec, B):
     def button(x, y, col, r=0.011):
         p = B.torso_point(x, y, 0.002)
         m.ellipsoid(p, (r, r, r * 0.5), col, tw, seg=8, rings=4, surf='gloss')
+
+    def fit_x(x, y, k=0.9):
+        """Keep a decal point on the front of the torso (inside k of its half-width)."""
+        rx = B.prof(y)[1] * k
+        return max(-rx, min(rx, x))
+
+    def lettering(cx, y, width, h, col, lift, letters=5, seed=1):
+        """A line of sponsor lettering: a row of small blocks of slightly uneven widths, centred on cx."""
+        R = rng(seed)
+        ws = [0.7 + 0.6 * R() for _ in range(letters)]
+        gap = 0.28
+        unit = width / (sum(ws) + gap * (letters - 1))
+        x = cx - width / 2
+        for w in ws:
+            x0, x1 = x, x + w * unit
+            decal(lambda u, v, x0=x0, x1=x1: (lerp(x0, x1, u), lerp(y - h / 2, y + h / 2, v)), 1, 1, col, lift)
+            x = x1 + gap * unit
+
+    def livery_front(lv, ztop):
+        """Team-kit livery on a zip jacket: a darker diagonal panel, a column of speed stripes down the
+        right front fading out towards the chest, and sponsor lettering on both sides of the chest."""
+        jacket_c = jacket
+        if lv.get('panel'):  # a broad band from the right shoulder down across to the left hip
+            A, Bq = Vector((0.16 * B.wx, 1.31)), Vector((-0.16 * B.wx, 0.93))
+            d = (Bq - A).normalized()
+            pp = Vector((-d.y, d.x))
+            width = 0.11
+
+            def P(u, v):
+                q = A.lerp(Bq, u) + pp * ((v - 0.5) * width)
+                y = min(1.36, max(hem + 0.004, q.y))
+                return fit_x(q.x, y), y
+            decal(P, 14, 4, lv['panel'], 0.0032)
+        if lv.get('stripes'):
+            top_y, bot_y, n = 1.17, hem + 0.016, 24
+            x0, x1 = 0.064 * B.wx, 0.112 * B.wx
+            pitch = (top_y - bot_y) / n
+            for i in range(n):
+                t = i / (n - 1)          # 0 at the top, 1 at the hem
+                y = top_y - i * pitch
+                hh = pitch * lerp(0.32, 0.58, t)
+                col = mix(jacket_c, lv['stripes'], lerp(0.3, 1.0, smooth(min(1.0, t * 1.6))))
+                decal(lambda u, v, y=y, hh=hh: (lerp(x0, x1, u), y + (v - 0.5) * hh - 0.006 * (u - 0.5)), 2, 1, col, 0.0046)
+        if lv.get('logos'):
+            L = lv['logos']
+            em = lv.get('emblem') or [L, L]
+            cx = -0.088 * B.wx    # the left chest
+            lettering(cx, 1.296, 0.054, 0.0085, L, 0.0052, 6, 1)
+            lettering(cx - 0.006, 1.281, 0.036, 0.0085, em[0], 0.0052, 3, 2)
+            decal(lambda u, v: (lerp(cx + 0.016, cx + 0.028, u), lerp(1.276, 1.287, v)), 1, 1, em[1], 0.0056)
+            lettering(cx, 1.268, 0.044, 0.006, L, 0.0052, 6, 3)
+            lettering(cx, 1.243, 0.05, 0.013, L, 0.0052, 5, 4)
+            decal(lambda u, v: (lerp(cx + 0.008, cx + 0.014, u), lerp(1.236, 1.25, v)), 1, 1, em[1], 0.0058)
+            lettering(cx, 1.219, 0.056, 0.009, L, 0.0052, 5, 5)
+            cx = 0.092 * B.wx     # the right chest
+            lettering(cx + 0.012, 1.236, 0.026, 0.011, L, 0.0052, 2, 6)
+            lettering(cx, 1.216, 0.054, 0.0095, L, 0.0052, 6, 7)
 
     if top == 'tshirt':
         ring_at(1.405, -0.008, 0.012, shade(shirt, 0.85))                                   # crew neck
@@ -650,12 +757,41 @@ def build_mesh(spec, B):
                 button(0, y, shade(jacket, 0.55))
             ring_at(hem, 0.002, 0.008, shade(jacket, 0.8))
         else:  # zip-up jacket with a stand collar
+            ztop = 1.40
+            if o.get('openNeck'):  # unzipped a little way: the shirt shows in a V at the throat, the fronts turned back
+                ztop = 1.305
+                vw = lambda u: lerp(0.052, 0.003, u) * B.wx
+                decal(lambda u, v: ((v - 0.5) * 2 * vw(u), lerp(1.408, ztop, u)), 5, 3, shirt, 0.0045)
+                for s in (-1, 1):
+                    decal(lambda u, v, s=s: (s * (vw(u) + 0.014 * v), lerp(1.405, ztop, u)), 5, 1, shade(jacket, 0.72), 0.0068)
+            lv = o.get('livery')
+            if lv:
+                livery_front(lv, ztop)
             if o.get('trim'):  # coloured piping either side of the zip
-                decal(lambda u, v: ((v - 0.5) * 0.03, lerp(1.40, hem, u)), 8, 1, o['trim'], 0.005)
-            decal(lambda u, v: ((v - 0.5) * 0.012, lerp(1.40, hem, u)), 8, 1, '#9a9ea3', 0.006 + 0.001 * bool(o.get('trim')), surf='gloss')
-            m.pipe([(math.cos(a) * 0.072, 1.41, 0.006 + math.sin(a) * 0.066) for a in [2 * math.pi * k / 16 for k in range(16)]],
-                   0.02, shade(jacket, 0.9), tw, seg=6, closed=True)
-            ring_at(hem, 0.006, 0.014, shade(jacket, 0.8))
+                decal(lambda u, v: ((v - 0.5) * 0.03, lerp(ztop, hem, u)), 8, 1, o['trim'], 0.005)
+            if o.get('zip'):  # a coloured zip: wide tape, and the pull at the top
+                decal(lambda u, v: ((v - 0.5) * 0.016, lerp(ztop, hem, u)), 10, 1, o['zip'], 0.0072)
+                decal(lambda u, v: ((v - 0.5) * 0.005, lerp(ztop, hem, u)), 10, 1, shade(o['zip'], 0.62), 0.0078, surf='gloss')
+                m.box(B.torso_point(0.004, ztop - 0.022, 0.011), (0.011, 0.032, 0.005), shade(o['zip'], 0.85), tw, M=rot_z(0.12), surf='gloss')
+            else:
+                decal(lambda u, v: ((v - 0.5) * 0.012, lerp(1.40, hem, u)), 8, 1, '#9a9ea3', 0.006 + 0.001 * bool(o.get('trim')), surf='gloss')
+            if o.get('hood'):  # hood down: bunched behind the neck, its lining showing round the collar
+                m.ellipsoid((0, 1.4, 0.078), (0.16 * B.wx, 0.075, 0.09), shade(jacket, 0.92), rigid('chest'), seg=14, rings=8)
+                rim = []
+                for k in range(15):
+                    a = lerp(-math.pi / 2 + 0.55, 3 * math.pi / 2 - 0.55, k / 14)
+                    rim.append((math.cos(a) * 0.08 * B.wx, 1.418 + 0.02 * math.sin(a), 0.012 + math.sin(a) * 0.074))
+                m.pipe(rim, 0.019, o['hood'], tw, seg=7)
+                rim2 = [(p[0] * 1.2, p[1] + 0.006, p[2] * 1.15 + 0.004) for p in rim]
+                m.pipe(rim2, 0.017, shade(jacket, 0.95), tw, seg=7)
+            else:
+                m.pipe([(math.cos(a) * 0.072, 1.41, 0.006 + math.sin(a) * 0.066) for a in [2 * math.pi * k / 16 for k in range(16)]],
+                       0.02, shade(jacket, 0.9), tw, seg=6, closed=True)
+            if B.baggy:  # an elasticated hem, gathered in
+                ring_at(hem + 0.008, 0.004, 0.017, shade(jacket, 0.82))
+                ring_at(hem - 0.004, -0.004, 0.012, shade(jacket, 0.74))
+            else:
+                ring_at(hem, 0.006, 0.014, shade(jacket, 0.8))
         if o.get('tie') and top == 'blazer':
             tie = o['tie']
             m.box(B.torso_point(0, 1.37, 0.014), (0.046, 0.036, 0.018), tie, tw)
@@ -711,7 +847,11 @@ def build_mesh(spec, B):
         r = B.arm_r
         aw = ystack([('hand_' + side, 0), ('forearm_' + side, B.wrist - 0.01), ('upper_arm_' + side, B.elbow)], 0.05)
         ys = sorted(set([1.315, 1.25, 1.17, 1.12, 1.06, 1.0, 0.93, 0.88, 0.86, 0.83, 0.80]))
-        rad = lambda y: r * (1.0 if y > 1.2 else lerp(0.84, 1.0, (y - 1.06) / 0.14) if y > 1.06 else lerp(0.7, 0.84, (y - 0.80) / 0.26))
+        rad0 = lambda y: r * (1.0 if y > 1.2 else lerp(0.84, 1.0, (y - 1.06) / 0.14) if y > 1.06 else lerp(0.7, 0.84, (y - 0.80) / 0.26))
+        if B.baggy and long_sleeves:  # loose sleeves, gathered back in at the cuff
+            rad = lambda y, rad0=rad0: rad0(y) * (1 + 0.14 * smooth(min(1.0, max(0.0, (y - 0.875) / 0.06))))
+        else:
+            rad = rad0
         # a rounded shoulder: dome rings above the joint, so the arm can swing up without a corner
         dome = [(1.315 + r * math.sin(a), r * math.cos(a), r * math.cos(a), 0.0) for a in (1.25, 0.95, 0.6, 0.3)]
         prof = dome + [(y, rad(y), rad(y), 0.0) for y in reversed(ys)]
@@ -723,6 +863,32 @@ def build_mesh(spec, B):
         else:
             cuff = shirt if top == 'blazer' else shade(outer, 0.85)
             m.lathe_y([(0.885, 0.75 * r + 0.006, 0.75 * r + 0.006, 0), (0.85, 0.72 * r + 0.006, 0.72 * r + 0.006, 0)], cuff, aw, seg=10, x0=x)
+        lv = o.get('livery') if top == 'jacket' else None
+        if lv and lv.get('logos') and side == 'R':  # badge on the right shoulder, lettering down the sleeve
+            def sleeve(a0, a1, y0, y1, col, lift, nu=4, nv=2, x=x, aw=aw, rad=rad):
+                def P(u, v):
+                    a, y = lerp(a0, a1, u), lerp(y0, y1, v)
+                    rr = rad(y) + lift
+                    return Vector((x + math.cos(a) * rr, y, math.sin(a) * rr))
+                m.grid(P, nu, nv, col, aw, lambda c: Vector((x, c.y, 0)))
+            em = lv.get('emblem') or [lv['logos'], lv['logos']]
+            ac, ey = -0.55, 1.225                       # front-outer side of the upper arm
+            def oval(a_c, y_c, ra, ry_, col, lift, x=x, aw=aw, rad=rad):
+                def P(u, v):
+                    a, y = a_c + v * ra * math.cos(2 * math.pi * u), y_c + v * ry_ * math.sin(2 * math.pi * u)
+                    rr = rad(y) + lift
+                    return Vector((x + math.cos(a) * rr, y, math.sin(a) * rr))
+                m.grid(P, 14, 2, col, aw, lambda c: Vector((x, c.y, 0)))
+            oval(ac, ey + 0.004, 0.36, 0.026, em[1], 0.0035)                                   # the gold sun
+            oval(ac - 0.26, ey - 0.008, 0.2, 0.014, em[0], 0.0048)                             # two red shapes
+            oval(ac + 0.26, ey - 0.008, 0.2, 0.014, em[0], 0.0048)                             # squaring up to each other
+            sleeve(ac - 0.2, ac + 0.2, ey - 0.046, ey - 0.036, lv['logos'], 0.004, 3, 1)
+            for k, (yy, wa) in enumerate(((1.13, 0.32), (1.112, 0.5), (0.99, 0.6))):
+                R2 = rng(40 + k)
+                n = 3 + k
+                for j in range(n):
+                    a0 = ac - wa + 2 * wa * j / n
+                    sleeve(a0, a0 + 2 * wa / n * (0.55 + 0.3 * R2()), yy - 0.006, yy + 0.006, lv['logos'], 0.004, 1, 1)
         if top == 'puffer':
             for y in (1.22, 1.14, 1.02, 0.94):
                 rr = rad(y) - 0.004
@@ -748,6 +914,8 @@ def build_mesh(spec, B):
             P.sort(key=lambda q: -q[0])
 
         def leg_col(c, shorts=shorts):
+            if c.y > hem + 0.01:  # the tops of the thighs poke through a long top's sides: colour them as the top
+                return outer
             if not shorts:
                 return trousers
             if c.y > 0.565:
@@ -757,17 +925,93 @@ def build_mesh(spec, B):
         if shorts:
             m.pipe([(x + math.cos(a) * (tr * 0.86 + 0.004), 0.57, math.sin(a) * (tr * 0.86 + 0.004)) for a in [2 * math.pi * k / 12 for k in range(12)]],
                    0.009, shade(trousers, 0.85), lw, seg=5, closed=True)
+            if o.get('legStripe'):  # a reflective strip up the outside seam from the hem
+                m.pipe([(x + s * (tr * rr + 0.0035), y, -0.012) for (y, rr) in ((0.585, 0.87), (0.64, 0.86), (0.7, 0.9))],
+                       0.0055, o['legStripe'], lw, seg=5, surf='gloss')
+            fr = look.get('freckles')
+            if fr is not True and isinstance(fr, (int, float)) and fr > 1:  # freckles on the bare legs too
+                FL = rng(60 + (s > 0))
+                fcol = mix(mix(shade(skin, 0.78), '#bf5e26', 0.5), skin, 0.25)
+                Ps = sorted(P)
+                def leg_r(y, Ps=Ps):
+                    for (y0, r0), (y1, r1) in zip(Ps, Ps[1:]):
+                        if y0 <= y <= y1:
+                            return lerp(r0, r1, (y - y0) / (y1 - y0))
+                    return Ps[-1][1]
+                for i in range(int(30 * fr)):
+                    y = lerp(0.19, 0.55, FL())
+                    a = lerp(-math.pi * 0.95, math.pi * 0.35, FL()) if s > 0 else lerp(math.pi * 0.65, math.pi * 1.95, FL())
+                    rr = leg_r(y) + 0.0004
+                    n = Vector((math.cos(a), 0, math.sin(a)))
+                    q = (0.0022 + 0.0018 * FL())
+                    m.disc((x + n.x * rr, y, n.z * rr), frame_from_normal(n), q, q * 0.8, fcol if FL() < 0.6 else mix(fcol, skin, 0.4), lw, seg=5, surf='matte')
         # shoe: rings along z (front -z), flat bottom on y = 0
         fw = rigid('foot_' + side)
         sw = 1.0 if footwear != 'boots' else 1.05
         Z = [(0.07, 0.040, 0.040), (0.045, 0.055, 0.052), (0.0, 0.058, 0.055), (-0.06, 0.06, 0.05), (-0.12, 0.058, 0.042), (-0.165, 0.05, 0.034)]
-        rings = [((x, ry, z), (1, 0, 0), (0, 1, 0), rx * sw, ry) for (z, rx, ry) in Z]
         sole_h = 0.024 if footwear == 'trainers' else 0.014
-        m.tube(rings, lambda c: soles if c.y < sole_h else shoes, fw, seg=12, caps=((x, 0.04, 0.085), (x, 0.032, -0.19)),
-               surf='gloss' if footwear != 'trainers' else 'matte')
+        layered = footwear == 'trainers' and bool(o.get('toe'))
+        if layered:  # finer rings, so the toe cap and the graded side panels can be coloured in
+            Zf = []
+            for a, b in zip(Z, Z[1:]):
+                for k in range(4):
+                    Zf.append(tuple(lerp(a[i], b[i], k / 4) for i in range(3)))
+            Z = Zf + [Z[-1]]
+        rings = [((x, ry, z), (1, 0, 0), (0, 1, 0), rx * sw, ry) for (z, rx, ry) in Z]
+        if layered:
+            toe, lo_panel = o['toe'], mix(shoes, o['toe'], 0.45)
+
+            def shoe_col(c):
+                if c.y < sole_h:
+                    return soles
+                if c.y < sole_h + 0.006 or c.y < 0.03 + 0.5 * max(0.0, -c.z - 0.06):
+                    return toe                       # mudguard: a band along the bottom of the upper, sweeping up over the toe
+                return mix(lo_panel, shoes, smooth((c.y - 0.034) / 0.045))   # graded side panels, dark to light
+            m.tube(rings, shoe_col, fw, seg=20, caps=((x, 0.04, 0.085), (x, 0.032, -0.19)))
+        else:
+            m.tube(rings, lambda c: soles if c.y < sole_h else shoes, fw, seg=12, caps=((x, 0.04, 0.085), (x, 0.032, -0.19)),
+                   surf='gloss' if footwear != 'trainers' else 'matte')
         if footwear == 'boots':
             m.lathe_y([(0.17, 0.062, 0.062, 0.01), (0.08, 0.064, 0.066, 0.01)], shoes, lambda p, side=side: {'shin_' + side: 1.0} if p.y > 0.12 else {'foot_' + side: 1.0},
                       seg=10, caps=(None, None), x0=x, surf='gloss')
+        elif layered:
+            accent = o.get('accent') or shade(shoes, 0.55)
+            ZR = sorted(Z)
+
+            def ring(z):
+                for a, b in zip(ZR, ZR[1:]):
+                    if a[0] <= z <= b[0]:
+                        t = (z - a[0]) / (b[0] - a[0])
+                        return lerp(a[1], b[1], t) * sw, lerp(a[2], b[2], t)
+                return ZR[0][1] * sw, ZR[0][2]
+
+            def surf(dx, z, lift=0.0):
+                rx, ry = ring(z)
+                q = math.sqrt(max(0.0, 1 - (dx / rx) ** 2))
+                return (x + dx * (1 + lift / rx), ry + (ry + lift) * q, z)
+            # wavy seams across the side panels, both sides of the shoe
+            for side_s in (-1, 1):
+                for k, yy in enumerate((0.044, 0.058)):
+                    pts = []
+                    for j in range(9):
+                        z = lerp(0.055, -0.11, j / 8)
+                        rx, ry = ring(z)
+                        y = yy + 0.006 * math.sin(j * 1.3 + k)
+                        q = max(0.0, 1 - ((y - ry) / ry) ** 2)
+                        pts.append((x + side_s * (rx * math.sqrt(q) + 0.0015), y, z))
+                    m.pipe(pts, 0.0022, shade(shoes, 0.78 - 0.06 * k), fw, seg=4)
+            # lace panel: white laces across, an orange band of eyelets either side, the tongue
+            for z in (-0.105, -0.085, -0.065, -0.045, -0.025):
+                m.pipe([surf(-0.022, z, 0.004), surf(0, z, 0.007), surf(0.022, z, 0.004)], 0.0032, '#f3f2ee', fw, seg=5)
+            for e in (-1, 1):
+                m.pipe([surf(e * 0.03, z, 0.002) for z in (-0.12, -0.09, -0.06, -0.03, 0.0, 0.02)], 0.0062, accent, fw, seg=6)
+            m.ellipsoid(surf(0, 0.02, 0.004), (0.022, 0.014, 0.016), '#f3f2ee', fw, seg=10, rings=6)
+            # the visible air units in the midsole: heel and forefoot, both sides
+            for side_s in (-1, 1):
+                for z, l in ((0.035, 0.03), (-0.095, 0.022)):
+                    rx, ry = ring(z)
+                    xs = rx * math.sqrt(max(0.0, 1 - ((0.014 - ry) / ry) ** 2))
+                    m.ellipsoid((x + side_s * (xs - 0.0015), 0.014, z), (0.004, 0.006, l), accent, fw, seg=6, rings=3, surf='gloss')
         elif footwear == 'trainers':
             # a swoosh-free side stripe in a contrasting shade
             accent = o.get('accent') or (shade(shoes, 0.55) if sum(hexrgb(shoes)) < 2.4 else '#2f6fd0')
@@ -852,6 +1096,20 @@ def build_mesh(spec, B):
         for fn, r in ((vtop, 0.0028), (vbot, 0.0042)):
             pts = [B.face_at(u, fn(u), 0.0026 * hs)[0] for u in [lerp(-W * 1.02, W * 1.02, k / 12) for k in range(13)]]
             m.pipe(pts, r * hs, lips, hw, seg=5)
+    elif smile == 'smirk':
+        # closed and lopsided: the line tilts up to the right corner, which tucks into a little crease
+        pts = []
+        for k in range(9):
+            u = lerp(-0.24, 0.26, k / 8)
+            t = (u + 0.24) / 0.5
+            p, n, M = B.face_at(u, -0.53 + 0.035 * (u / 0.25) ** 2 + 0.045 * t ** 2.2, 0.002 * hs)
+            pts.append(p)
+        m.pipe(pts, [0.0034 * hs, 0.0045 * hs, 0.005 * hs, 0.0052 * hs, 0.0052 * hs, 0.005 * hs, 0.0046 * hs, 0.004 * hs, 0.003 * hs], lips, hw, seg=5)
+        crease = [B.face_at(0.27 + 0.025 * k / 3, -0.47 + 0.04 * k / 3 - 0.012 * (k / 3) ** 2, 0.0018 * hs)[0] for k in range(4)]
+        m.pipe(crease, 0.0022 * hs, shade(skin, 0.8), hw, seg=5)
+        # the fuller lower lip under the line
+        pts = [B.face_at(u, -0.565 + 0.03 * (u / 0.2) ** 2 + 0.02 * (u + 0.2) / 0.4, 0.0016 * hs)[0] for u in [lerp(-0.17, 0.19, k / 6) for k in range(7)]]
+        m.pipe(pts, [0.003 * hs, 0.006 * hs, 0.0075 * hs, 0.008 * hs, 0.0075 * hs, 0.006 * hs, 0.003 * hs], mix(lips, skin, 0.35), hw, seg=5)
     else:
         # mouth: a little smile (or a straight line)
         curve = 0.07 if smile == 'smile' else 0.0
@@ -870,15 +1128,27 @@ def build_mesh(spec, B):
                                                                  cy + lerp(r0, r1, b) * 0.15 * math.sin(2 * math.pi * a), 0.0011 * hs)[0],
                        18, 1, mix(skin, look['cheeks'], 0.55 * (1 - i / 5) ** 1.3), hw, lambda c: hc)
     if look.get('freckles'):
+        dens = 1.0 if look['freckles'] is True else float(look['freckles'])
         FR = rng(7)
         fcol = mix(shade(skin, 0.86), '#c07a4c', 0.3)
-        for i in range(60):
+        if dens > 1:  # heavy freckles: darker, more orange, and in two shades
+            fcol = mix(shade(skin, 0.72), '#b9561f', 0.55)
+        fcol2 = mix(fcol, skin, 0.3)
+        for i in range(int(60 * dens)):
             u, v = lerp(-0.62, 0.62, FR()), lerp(-0.34, -0.04, FR())
+            if dens > 1 and i % 3 == 2:  # spread up the nose bridge and over the forehead too
+                u, v = lerp(-0.55, 0.55, FR()), lerp(-0.04, 0.5, FR())
+                if 0.26 < v < 0.42 or (abs(abs(u) - 0.37) < 0.12 and -0.06 < v < 0.14):  # not on the brows or eyes
+                    continue
             if abs(u) < 0.13 and v < -0.12:  # not on the tip of the nose
                 continue
             p, n, M = B.face_at(u, v, 0.0016 * hs)
-            r = (0.0014 + 0.001 * FR()) * hs
-            m.ellipsoid(p, (r, r, r * 0.3), fcol, hw, seg=6, rings=3, M=M)
+            if dens <= 1:  # (kept exactly as before, so existing characters rebuild unchanged)
+                r = (0.0014 + 0.001 * FR()) * hs
+                m.ellipsoid(p, (r, r, r * 0.3), fcol, hw, seg=6, rings=3, M=M)
+            else:
+                r = (0.0015 + 0.0013 * FR()) * hs
+                m.disc(p - n * (0.0008 * hs), M, r, r * (0.75 + 0.25 * FR()), fcol if FR() < 0.6 else fcol2, hw, seg=5, surf='matte')
 
     # ---------------------------------------------------------------- hair, beard, hat, glasses
     hat = look.get('hat')
@@ -946,6 +1216,49 @@ def build_mesh(spec, B):
             for j in range(seg):
                 m.face([grid[j][rows], grid[(j + 1) % seg][rows], pole], col, 'matte', True, hc)
 
+    def swept_fringe():
+        """A heavy fringe: locks from a parting on the right sweep across the forehead and droop to the
+        left brow. Under a cap only the ends show, below the brim."""
+        FR = rng(23)
+        hi = mix(hcol, '#f0b070', 0.28)
+        shades = [shade(hcol, 0.86), hcol, hcol, hi]
+        def at(u, v, off):
+            d = Vector((u, v, -math.sqrt(max(0.02, 1 - u * u - v * v)))).normalized()
+            return B.head_point(d, off)
+        if not hat:
+            for k in range(11):
+                t = k / 10                               # 0: by the parting, 1: the far (left) side
+                ub, vb = lerp(0.36, -0.1, t), 0.86 - 0.06 * t
+                ue, ve = lerp(0.3, -0.62, t) + (FR() - 0.5) * 0.05, lerp(0.48, 0.37, t ** 0.8) + (FR() - 0.5) * 0.03
+                um, vm = lerp(ub, ue, 0.55) - 0.06, lerp(vb, ve, 0.55) + 0.05
+                w0 = (0.022 + 0.006 * FR()) * hs
+                m.pipe([at(ub, vb, 0.012 * hs), at(um, vm, 0.022 * hs), at(ue, ve, 0.009 * hs)], [w0, w0 * 0.72, 0.004 * hs],
+                       shades[int(FR() * 4)], hw, seg=8)
+        else:
+            # under a cap: a flat sheet of fringe from under the front edge over the forehead, longest on
+            # the left, with a ragged edge, and a few locks on it for texture
+            hl = hat_line
+
+            def edge(t):                                 # how far below the cap line the fringe reaches
+                return lerp(0.07, 0.2, t ** 1.1) + 0.035 * abs(math.sin(t * math.pi * 6.5)) * (0.5 + t)
+
+            def sheet(a, b, dl=0.0):
+                u = lerp(0.56, -0.66, a)
+                v = lerp(hl + 0.05, hl - edge(a), b)
+                return at(u, v, lerp(0.028, 0.006, b ** 0.6) * hs + dl * hs)
+            m.grid(sheet, 26, 5, hcol, hw, lambda c: hc)
+            for k in range(9):
+                t = (k + 0.5) / 9
+                pts = [sheet(t + 0.02, 0.1, 0.002), sheet(t - 0.01, 0.55, 0.0025), sheet(t - 0.035, 0.95, 0.0015)]
+                m.pipe(pts, [0.005 * hs, 0.004 * hs, 0.0015 * hs], shades[int(FR() * 4)], hw, seg=5)
+        if not hat:  # the parting and the volume on top, swept over to the left
+            for k in range(6):
+                a = lerp(-0.3, 0.9, k / 5)
+                p0 = B.head_point(Vector((0.3, 0.9, 0.3 * a)).normalized(), 0.012 * hs)
+                p1 = B.head_point(Vector((-0.55, 0.72, 0.3 * a - 0.15)).normalized(), 0.02 * hs)
+                mid = B.head_point(Vector((-0.1, 1.0, 0.3 * a - 0.05)).normalized(), 0.035 * hs)
+                m.pipe([p0, mid, p1], [0.028 * hs, 0.03 * hs, 0.01 * hs], shades[k % 4], hw, seg=8)
+
     R = rng(11)
     if hstyle != 'bald':
         dark = shade(hcol, 0.82)
@@ -995,7 +1308,9 @@ def build_mesh(spec, B):
         else:
             top_vol = (0.1 * vol if hstyle in ('short', 'quiff') else 0.04) * (0 if hat else 1)
             hair_cap(hcol, hair_shape(0.016 * hs, 0.0025 * hs, top_vol))
-            if hstyle in ('short', 'quiff') and not hat:  # a side-swept fringe over the forehead
+            if hstyle in ('short', 'quiff') and hair.get('fringe') == 'swept':
+                swept_fringe()
+            elif hstyle in ('short', 'quiff') and not hat:  # a side-swept fringe over the forehead
                 d = Vector((0.22, 0.62, -0.76)).normalized()
                 n = B.head_normal(d)
                 p = B.head_point(d, 0.01 * hs)
@@ -1064,6 +1379,31 @@ def build_mesh(spec, B):
                 v0 = hat_line + 0.13
                 m.grid(lambda a, b: B.face_at(lerp(-0.2, 0.2, a), lerp(v0, v0 + 0.22, b), 0.033 * hs)[0], 6, 3, hat['patch'], hw, lambda c: hc)
                 m.grid(lambda a, b: B.face_at(lerp(-0.15, 0.15, a), lerp(v0 + 0.09, v0 + 0.13, b), 0.0345 * hs)[0], 6, 1, shade(hat['patch'], 0.25), hw, lambda c: hc)
+            if hat.get('embroidery'):  # an embroidered motorbike and rider on the front of the crown
+                wheel_c, rider_c, skin_c, bike_c = hat['embroidery']
+                v0 = hat_line + 0.2
+                lift = 0.0335 * hs
+
+                def F(u, v, dl=0.0):
+                    return B.face_at(u, v, lift + dl * hs)[0]
+
+                def blob(uc, vc, ru, rv, col, dl, rot=0.0):
+                    ca, sa = math.cos(rot), math.sin(rot)
+                    m.grid(lambda a, b: F(uc + b * ru * math.cos(2 * math.pi * a) * ca - b * rv * math.sin(2 * math.pi * a) * sa,
+                                          vc + b * ru * math.cos(2 * math.pi * a) * sa + b * rv * math.sin(2 * math.pi * a) * ca, dl),
+                           12, 2, col, hw, lambda c: hc)
+                for uc in (-0.16, 0.15):  # wheels: knobbly tyres round a hub
+                    m.pipe([F(uc + 0.065 * math.cos(2 * math.pi * k / 14), v0 + 0.06 + 0.065 * math.sin(2 * math.pi * k / 14), 0.0012)
+                            for k in range(14)], 0.0042 * hs, wheel_c, hw, seg=5, closed=True)
+                    blob(uc, v0 + 0.06, 0.014, 0.014, wheel_c, 0.0012)
+                # frame, tank and forks
+                m.pipe([F(-0.16, v0 + 0.06, 0.002), F(-0.05, v0 + 0.13, 0.002), F(0.08, v0 + 0.15, 0.002), F(0.15, v0 + 0.06, 0.002)],
+                       0.0048 * hs, bike_c, hw, seg=5)
+                blob(0.04, v0 + 0.15, 0.06, 0.028, bike_c, 0.0018, 0.15)
+                blob(-0.03, v0 + 0.24, 0.07, 0.065, rider_c, 0.0026, -0.3)     # the rider, hunched over the bars
+                m.pipe([F(0.0, v0 + 0.26, 0.003), F(0.08, v0 + 0.22, 0.003), F(0.11, v0 + 0.18, 0.003)], 0.006 * hs, rider_c, hw, seg=5)
+                blob(0.06, v0 + 0.32, 0.038, 0.036, skin_c, 0.003)               # head
+                blob(0.085, v0 + 0.335, 0.022, 0.012, bike_c, 0.0036, 0.3)       # goggles strap
         else:
             def beanie_shape(d):
                 s = B.head_shape(d)
@@ -1780,6 +2120,27 @@ def render_face(cid, arm, actions, B, k, outdir):
     arm.animation_data.action = None
 
 
+def render_detail(cid, arm, actions, B, k, outdir):
+    """Close-ups of the outfit (chest, back, feet, cap) in the idle pose, for checking clothing detail;
+    not used by the game."""
+    cam = bpy.context.scene.camera
+    arm.animation_data.action = actions['Idle']
+    try:
+        arm.animation_data.action_slot = actions['Idle'].slots[0]
+    except Exception:
+        pass
+    bpy.context.scene.frame_set(0)
+    cam.data.lens = 85
+    shots = (('chest', 1.12, 0.62, (0.25, 1.0, 0.02)), ('back', 1.12, 0.62, (-0.2, -1.0, 0.04)),
+             ('feet', 0.07, 0.3, (0.7, 1.0, 0.45)), ('feet-side', 0.06, 0.3, (1.0, 0.05, 0.12)),
+             ('cap', B.hc.y + 0.06, 0.3, (0.15, 1.0, 0.35)))
+    for name, ty, fh, d in shots:
+        dist = (fh * k / 2) / math.tan(math.atan(12 / 85))
+        look_from(cam, Vector((0, 0, ty * k)), d, dist)
+        render(os.path.join(outdir, f'{cid}-detail-{name}.png'), 640, 640)
+    arm.animation_data.action = None
+
+
 def render_contact(cid, arm, actions, clips, H, outdir):
     """Grid of small renders of animation frames, on a floor, side-ish view, labelled."""
     import numpy as np
@@ -1916,6 +2277,11 @@ def build(cid, opts):
             setup_render()
             setup_studio(H)
         render_face(cid, arm, actions, B, k, opts['face'])
+    if opts.get('detail'):
+        if not bpy.context.scene.camera:
+            setup_render()
+            setup_studio(H)
+        render_detail(cid, arm, actions, B, k, opts['detail'])
     contact = None
     if opts['contact']:
         if not bpy.context.scene.camera:
@@ -1937,7 +2303,7 @@ def build(cid, opts):
 
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    opts = {'contact': None, 'no_renders': False, 'blend': False, 'face': None}
+    opts = {'contact': None, 'no_renders': False, 'blend': False, 'face': None, 'detail': None}
     ids = []
     i = 0
     while i < len(argv):
@@ -1949,6 +2315,10 @@ def main():
         elif a == '--face':
             opts['face'] = os.path.abspath(argv[i + 1])
             os.makedirs(opts['face'], exist_ok=True)
+            i += 1
+        elif a == '--detail':
+            opts['detail'] = os.path.abspath(argv[i + 1])
+            os.makedirs(opts['detail'], exist_ok=True)
             i += 1
         elif a == '--no-renders':
             opts['no_renders'] = True

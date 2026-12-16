@@ -94,3 +94,12 @@ test('Shep: maxed strength, no football at all, always hungry, and still within 
   assert.equal(m.feed, 1, 'a bite to eat fills him right up');
   assert.ok(m.peckishAfter <= 180);
 });
+
+test('Ben: quick and light on his feet, not a fighter, and within budget', () => {
+  const ben = data.characters.find((c) => c.id === 'ben');
+  assert.ok(ben, 'ben is in characters.json');
+  assert.ok(ben.stats.pace > STAT_AVERAGE && ben.stats.hops > STAT_AVERAGE);
+  assert.ok(ben.stats.brawl < STAT_AVERAGE);
+  assert.ok(!ben.legend && statTotal(ben.stats) <= STAT_BUDGET);
+  assert.equal(ben.model, 'ben/model.glb');
+});

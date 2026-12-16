@@ -124,7 +124,7 @@
       "photo": null,
       "style": "cartoon",
       "height": 1.8,
-      "color": "#1e2340",
+      "color": "#4b5a37",
       "look": {
         "skin": "#ecbea0",
         "eyes": "#5b3a24",
@@ -136,11 +136,49 @@
           "volume": 1.35
         },
         "outfit": {
+          "top": "hoodie",
+          "jacket": "#4b5a37",
+          "trousers": "#1d1d21",
+          "shoes": "#efede8"
+        }
+      }
+    },
+    {
+      "id": "ben",
+      "name": "Ben",
+      "tagline": "Lives in his F1 jacket",
+      "bio": "Ginger, freckly and never seen out of the team jacket. Treats every dash across the park like a qualifying lap: quick off the line and light on his feet, but nowhere near as handy when it kicks off.",
+      "stats": {
+        "pace": 8,
+        "stamina": 6,
+        "hops": 7,
+        "touch": 6,
+        "power": 5,
+        "brawl": 4,
+        "hunger": 6
+      },
+      "portrait": "ben/portrait.png",
+      "model": "ben/model.glb",
+      "photo": null,
+      "style": "cartoon",
+      "height": 1.82,
+      "color": "#2d3247",
+      "look": {
+        "skin": "#f1cbb4",
+        "eyes": "#71806e",
+        "brows": "#a8643a",
+        "lips": "#c27a72",
+        "hair": {
+          "style": "short",
+          "color": "#b85c2a",
+          "volume": 0.9
+        },
+        "outfit": {
           "top": "jacket",
-          "jacket": "#1e2340",
-          "shirt": "#d9475c",
-          "trousers": "#76777a",
-          "shoes": "#9a9da3"
+          "jacket": "#2d3247",
+          "shirt": "#d8303a",
+          "trousers": "#7a797f",
+          "shoes": "#c9c8c6"
         }
       }
     }
