@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { GAME } from '../shared/protocol.js';
+import { GAME, parkClock } from '../shared/protocol.js';
 import { pointInPoly, nearPoly } from '../shared/arena.js';
 
 function harness() {
@@ -279,7 +279,13 @@ test('cage: teams alternate, goals only from the ball host with the ball at that
   assert.deepEqual(g.teams, [[a.id, c.id], [b.id]]);
   clock.advance(GAME.readyMs);
   assert.equal(c.last('g').g.phase, 'play');
-  const ball = (x, z) => { clock.advance(30); return a.say({ t: 'ball', p: [x, 0.2, z], v: [0, 0, 0] }); }; // (≤ 40/s)
+  // the ball host's ball, rolled there a few metres at a time (≤ 40 updates/s; a jump further than it can fly is a teleport)
+  let bp = null;
+  const ball = async (x, z) => {
+    const [fx, fz] = bp || [x, z], n = Math.max(1, Math.ceil(Math.hypot(x - fx, z - fz) / 3));
+    for (let i = 1; i <= n; i++) { clock.advance(30); await a.say({ t: 'ball', p: [fx + ((x - fx) * i) / n, 0.2, fz + ((z - fz) * i) / n], v: [0, 0, 0] }); }
+    bp = [x, z];
+  };
   await ball(15, 0);
   await a.g({ a: 'goal', g: 1 }); // the ball is in the middle
   assert.deepEqual(room.games.g.score, [0, 0]);
@@ -449,4 +455,108 @@ test('hide and seek: still hidden when time runs out wins; the seeker leaving ha
   assert.equal(g.result.seekersWon, false);
   assert.deepEqual(g.result.hidden, [hider.id]);
   assert.ok(!g.result.order.some((o) => o.id === d.id));
+});
+
+test('race abuse: no head start off the grid, and no warping straight to a checkpoint', async () => {
+  const { clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const route = [{ p: [0, 0], n: 'Start' }, { p: [100, 0], n: 'Church' }, { p: [100, 100], n: 'Finish' }];
+  await a.g({ a: 'start', k: 'race', setup: { route } });
+  await a.at(0, 0);
+  // Ann tries to drive off before the lights
+  clock.advance(2000);
+  await a.say({ t: 'st', p: [60, 0, 0], f: 0, s: 30, m: 'car', v: 1 });
+  assert.deepEqual(a.last('fix').p, [0, 0, 0]);
+  // Ben uses the game's warp to jump to the first checkpoint instead of the grid
+  await b.say({ t: 'tp', p: [100, 0, 0] });
+  clock.advance(GAME.raceGridMs);
+  await b.say({ t: 'st', p: [100, 0, 1], f: 0, s: 0, m: 'car', v: 2 });
+  await b.g({ a: 'cp', i: 1 });
+  assert.equal(a.ev('cp').length, 0, 'never started from the start');
+});
+
+test('cage abuse: a ball teleported into the goal does not score', async () => {
+  const { clock, join, room } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await a.g({ a: 'start', k: 'cage', setup: { goals: [[0, 0], [30, 0]] } });
+  clock.advance(GAME.readyMs);
+  await a.say({ t: 'ball', p: [15, 0.2, 0], v: [0, 0, 0] });
+  clock.advance(30);
+  await a.say({ t: 'ball', p: [30.5, 0.2, 0], v: [0, 0, 0] }); // 15 m in 30 ms
+  await a.g({ a: 'goal', g: 1 });
+  assert.deepEqual(room.games.g.score, [0, 0]);
+  clock.advance(GAME.ballJumpMs);
+  await a.say({ t: 'ball', p: [30.5, 0.2, 0], v: [0, 0, 0] });
+  await a.g({ a: 'goal', g: 1 }); // (sat there long enough: it counts)
+  assert.deepEqual(room.games.g.score, [1, 0]);
+});
+
+test('Once Bounce abuse: calling the other player\'s good shot "out" needs their game to agree', async () => {
+  const { clock, join } = harness();
+  const a = await join('Ann');
+  const b = await join('Ben');
+  await a.g({ a: 'start', k: 'bounce' });
+  clock.advance(GAME.readyMs);
+  await a.at(0, 0);
+  // Ann serves and returns: the ball's in flight to Ben, whose game says where it lands
+  const rally = async () => {
+    await a.g({ a: 'serve' });
+    for (let i = 0; i < 2; i++) { clock.advance(600); await a.g({ a: 'tap', q: 'perfect' }); }
+    await a.g({ a: 'kick', p: [0.5, 1, 0], v: [5, 3, 0] });
+    assert.equal(a.last('g').g.m.phase, 'flight');
+  };
+  await rally();
+  // Ben says it went out (his point); Ann's game saw it land in, in his half: played again
+  await b.g({ a: 'land', in: 0, h: 1 });
+  assert.deepEqual(a.last('g').g.m.score, [0, 0], 'waiting for the witness');
+  await a.g({ a: 'seen', in: 1, h: 1 });
+  assert.equal(a.ev('replay').at(-1).why, 'disputed');
+  assert.deepEqual(a.last('g').g.m.score, [0, 0]);
+  // an out that Ann's game saw too counts
+  await rally();
+  await a.g({ a: 'seen', in: 0, h: 1 });
+  await b.g({ a: 'land', in: 0, h: 1 });
+  assert.deepEqual(a.last('g').g.m.score, [0, 1]);
+  clock.advance(2600);
+  // (Ben serves now) and with no word from the other game (an old one), the report stands after a moment
+  const g = a.last('g').g;
+  assert.equal(g.m.server, 1);
+});
+
+test('showdown abuse: a win needs the hits to floor him, landed no faster than anyone can throw them', async () => {
+  const { room, clock, join } = harness();
+  room.clockShift = 21 * 60 - parkClock(clock.now());
+  const a = await join('Ann');
+  const b = await join('Ben');
+  const bid = b.last('welcome').id;
+  const caught = async () => {
+    clock.advance(5000);
+    await room.message(a, JSON.stringify({ t: 'kp', p: [10, 20], f: 0, h: 0, s: 7, g: 0, c: bid }));
+    clock.advance(2100); // (he's only just turned up: a moment before he can catch anyone)
+    await room.message(a, JSON.stringify({ t: 'kp', p: [10, 20], f: 0, h: 0, s: 7, g: 0, c: bid }));
+    await room.message(b, JSON.stringify({ t: 'st', p: [11, 0, 20] }));
+    await room.message(a, JSON.stringify({ t: 'kc', id: bid }));
+    await room.message(b, JSON.stringify({ t: 'sd', a: 'start' }));
+    assert.equal(a.last('sd').a, 'start');
+  };
+  // no hits at all (or an old game that doesn't send them): no win
+  await caught();
+  clock.advance(30000);
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
+  assert.equal(a.last('sd').won, false);
+  // fifteen kicks fired off in one go: the damage is there, but not the time it takes to throw them
+  await caught();
+  clock.advance(3000);
+  for (let i = 0; i < 15; i++) await room.message(b, JSON.stringify({ t: 'sd', a: 'hit', k: 'kick' }));
+  clock.advance(1100);
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
+  assert.equal(a.last('sd').won, false);
+  // a real fight: fifteen kicks, a kick's cooldown apart
+  await caught();
+  clock.advance(3000);
+  for (let i = 0; i < 15; i++) { clock.advance(560); await room.message(b, JSON.stringify({ t: 'sd', a: 'hit', k: 'kick' })); }
+  await room.message(b, JSON.stringify({ t: 'sd', a: 'end', won: true }));
+  assert.equal(a.last('sd').won, true);
 });

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Network, laneAt, seeded } from './network.js';
-import { TrafficSim, baseLat, cruise } from './traffic.js';
+import { TrafficSim, baseLat, cruise, turnAt } from './traffic.js';
 import { boxOverlap, VEHICLE_TYPES } from '../vehicleSim.js';
 import { WalkerSim } from './walkers.js';
 import { CrowSim } from './crows.js';
@@ -61,6 +61,29 @@ test('traffic: a side-road car gives way to a main-road car, and the box holds o
   }
   assert.ok(mainClearedAt !== null && sideEnteredAt !== null, 'both got through');
   assert.ok(sideEnteredAt > mainClearedAt - 0.5, `side road went at ${sideEnteredAt}, main cleared at ${mainClearedAt}`);
+});
+
+test('traffic: indicates the way it\'s about to turn, till it\'s round, and not when it goes straight on', () => {
+  const net = plus();
+  const inLanes = net.lanes.filter((l) => l.to.radius > 0), seen = new Set();
+  for (const a of inLanes) {
+    for (const b of a.to.out) {
+      if (b === a.reverse) continue;
+      const p = laneAt(a, a.len), q = laneAt(b, 0), right = p.dx * q.dz - p.dz * q.dx; // (x right, z towards you: + is a right turn)
+      const way = Math.abs(right) < 0.5 ? 0 : Math.sign(right);
+      assert.equal(turnAt(a, b), way);
+      seen.add(way);
+      const sim = new TrafficSim(net, { rand: () => 0.5 }), car = sim.spawn(a, a.len - 40);
+      car.next = b;
+      const said = [];
+      for (let i = 0; i < 30 * 25 && !(car.lane === b && car.s > 20); i++) { sim.step(DT); if (car.lane === a || car.lane === b) said.push(car.signal); }
+      assert.ok(car.lane === b && car.s > 20);
+      assert.equal(said[0], 0, 'not from miles back');
+      assert.equal(said.at(-1), 0, 'cancelled once it\'s round');
+      assert.deepEqual([...new Set(said)].filter(Boolean), way ? [way] : []);
+    }
+  }
+  assert.equal(seen.size, 3, 'left, right and straight on');
 });
 
 test('traffic: queues behind a stopped car without touching it, then moves off', () => {

@@ -190,6 +190,7 @@ The Bongs and Crow Wood Park have hiding spots: **The Den** (a big stick den wit
 
 John wanders Crow Wood Park in a mustard bobble hat and a purple trackie, after your change. He starts somewhere different each time you load the game, and he's in every mode (online, everyone has their own).
 
+- When he's on his own he has a rummage behind the bins, benches, trees and bushes, in case anyone's dropped any change.
 - Get within about 18 m and he shouts and hurries after you. You can outrun him; he gives up once you're about 35 m away.
 - If he reaches you (about 4.5 m) there's a short cutscene. He wants 20p, 50p or £1, and you pick one of three answers with `1`, `2`, `3` or a tap: pay up, make an excuse or be cheeky.
 - The meter over his head runs from green to red. Fill it and out comes a rusty knife: he knocks you flying and runs off (there's no health to lose). Pay him, or keep him calm to the end, and he leaves you alone.

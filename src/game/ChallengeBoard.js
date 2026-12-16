@@ -3,8 +3,8 @@ import { ITEMS, SLOTS, unlocked, cleanEquipped, toggle as toggleItem, itemById }
 import { Crows } from './crows.js';
 import { wear } from '../characters/wear.js';
 import { sfx } from './sfx.js';
+import { getSaveStore } from '../account/SaveStore.js';
 
-const FRIENDS_KEY = 'explorer.friends';
 const MAX_FRIENDS = 30;
 
 /**
@@ -15,7 +15,8 @@ const MAX_FRIENDS = 30;
  * records, drifts banked in Vehicles, Once Bounce results, crows found. Everything is saved in
  * Profile.progress / Profile.equipped, so it's kept between visits and, online, on the lobby
  * server too. Friends' records come with them when they're in your lobby
- * (server/room.js sends `rec`) and are remembered in this browser for the leaderboard.
+ * (server/room.js sends `rec`) and are remembered for the leaderboard (the save's `friends`
+ * section, src/account/SaveStore.js, which goes to your account when you're signed in).
  */
 export class ChallengeBoard {
   constructor({ hud, profile, world, scene, player, online, minimap }) {
@@ -33,6 +34,14 @@ export class ChallengeBoard {
     this.bindUi();
     minimap?.addLayer?.((ctx, view) => this.drawMap(ctx, view));
     this.renderTracker();
+    // signed in or out (src/account/Account.js): the whole save is swapped, so read it again
+    getSaveStore().addEventListener('replace', () => {
+      this.friends = loadFriends();
+      this.sync();
+      this.lastUnlocked = unlocked(this.p);
+      this.renderTracker();
+      if (this.open) this.render();
+    });
   }
 
   get p() {
@@ -100,6 +109,7 @@ export class ChallengeBoard {
       this.hud.toast(`★ ${done.join(' · ')} · +${stars} star${stars > 1 ? 's' : ''}`, 4500);
       (done.length > 1 ? sfx.win : sfx.bonus)?.();
       this.flash = 1.2;
+      this.onStars?.(stars);
     }
     this.save();
   }
@@ -161,7 +171,7 @@ export class ChallengeBoard {
     if (!changed) return;
     const keep = Object.entries(this.friends).sort((a, b) => b[1].seen - a[1].seen).slice(0, MAX_FRIENDS);
     this.friends = Object.fromEntries(keep);
-    try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(this.friends)); } catch { /* ignore */ }
+    getSaveStore().set('friends', { ...this.friends });
     if (this.open && this.tab === 'friends') this.render();
   }
 
@@ -410,7 +420,7 @@ function compass(dx, dz) {
 
 function loadFriends() {
   try {
-    const raw = JSON.parse(localStorage.getItem(FRIENDS_KEY) || '{}');
+    const raw = getSaveStore().get('friends');
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
     // only well-formed entries: a corrupt one would throw in the leaderboard every refresh
     const out = {};

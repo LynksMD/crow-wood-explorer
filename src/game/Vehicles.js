@@ -10,6 +10,7 @@ import { applyPose, resetPose } from '../characters/poses.js';
 import { TRAFFIC_COLOURS } from './life/traffic.js';
 import { poseRider, clearRider } from './bikes/rider.js';
 import { cadence, leanFor, tooSteep, stepWheelie, LOOP_OUT, WHEELIE_MIN } from './bikes/types.js';
+import { getSaveStore } from '../account/SaveStore.js';
 
 /**
  * Taking and driving the parked cars and vans on the estate (roadmap Phase 5b).
@@ -32,7 +33,7 @@ import { cadence, leanFor, tooSteep, stepWheelie, LOOP_OUT, WHEELIE_MIN } from '
  *    smoke and grass dust, sparks off walls, brake and reversing lights (carFx.js); parked cars
  *    you hit get shoved (they wake up as live cars, still locked); wheelie bins go flying;
  *    the park's mounds throw you into the air; drifts and jumps score points (dash + pop-ups,
- *    best drift kept in localStorage).
+ *    best drift kept in the save's `records`, src/account/SaveStore.js).
  *  - Online: the driver simulates their own car and sends it as their position (mode 'car',
  *    with the car's id); everyone else draws that car there. A car can only have one driver
  *    (the server refuses a second one), and where a car was left is shared with the lobby.
@@ -53,7 +54,6 @@ const MPH = 2.23694;
 const MASS = { car: 1, van: 1.6, bike: 0.08 };
 const THROWN_OFF = 6.5; // m/s: hitting something harder than this on a bike, you come off it
 const BIKE_ALARM_CHANCE = 0.2; // (a moped or a motorbike being hot-wired)
-const WHEELIE_KEY = 'crowy-best-wheelie';
 // carjacking traffic (src/game/life): you can grab the door of a car doing up to this (m/s, ≈ 20 mph)
 const JACK_SPEED = 9;
 const JACK_RUN = 6; // m/s to the driver's door
@@ -65,13 +65,21 @@ const AMBIENT = 3000;
 const G = 9.81;
 const MAX_KNOCKED_BINS = 30;
 const BIN_COMBO_MS = 4000; // bins hit closer together than this count as one combo ("Bin! ×3")
-const BEST_KEY = 'crowy-best-drift';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 const UP = new THREE.Vector3(0, 1, 0), AXLE = new THREE.Vector3(1, 0, 0);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class Vehicles {
+  /** Best drift (points): kept in the save. */
+  get best() {
+    return loadRecord('driftBest');
+  }
+
+  set best(pts) {
+    saveRecord('driftBest', pts);
+  }
+
   constructor({ world, scene, player, hud, follow, renderer = null }) {
     Object.assign(this, { world, scene, player, hud, follow, renderer });
     this.slots = world.parkedVehicles || [];
@@ -95,7 +103,6 @@ export class Vehicles {
     this.fx = new CarFx(scene);
     this.bins = this.setupBins();
     this.combo = { pts: 0, gap: 0 }; // the drift going on now
-    this.best = loadBest();
     this.smokeAcc = 0;
     this.near = { slots: [], live: [], bins: [] };
     this.hit = { x: 0, z: 0, nx: 0, nz: 0 };
@@ -790,11 +797,8 @@ export class Vehicles {
     const t = this.wheelieT || 0;
     this.wheelieT = 0;
     if (t < 1 || lost) return;
-    const best = this.bestWheelie ??= loadNumber(WHEELIE_KEY);
-    if (t > best) {
-      this.bestWheelie = t;
-      try { localStorage.setItem(WHEELIE_KEY, t.toFixed(1)); } catch { /* private mode */ }
-    }
+    const best = loadRecord('wheelieBest');
+    if (t > best) saveRecord('wheelieBest', Number(t.toFixed(1)));
     this.hud.pop(`Wheelie ${t.toFixed(1)} s${t > best && best ? ' · new best!' : ''}`, t > 4 ? 'bonus' : t > 2 ? 'perfect' : 'good');
   }
 
@@ -1178,7 +1182,6 @@ export class Vehicles {
     if (pts > this.best) {
       const first = !this.best;
       this.best = pts;
-      try { localStorage.setItem(BEST_KEY, String(pts)); } catch { /* private mode */ }
       this.hud.pop(first ? `Drift ${pts.toLocaleString()}` : `Drift ${pts.toLocaleString()} · new best!`, 'bonus');
     } else {
       this.hud.pop(`Drift ${pts.toLocaleString()}`, pts > 400 ? 'perfect' : 'good');
@@ -1674,12 +1677,14 @@ function lightsGeometry(van) {
   return g;
 }
 
-function loadNumber(key) {
-  try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
+/** Your best drift / wheelie (the save's `records` section: log-in and log-out swap it, so it's read each time). */
+function loadRecord(key) {
+  return Number(getSaveStore().get('records')?.[key]) || 0;
 }
 
-function loadBest() {
-  try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; }
+function saveRecord(key, value) {
+  const store = getSaveStore();
+  store.set('records', { ...store.get('records'), [key]: value });
 }
 
 function clamp(v, a, b) {

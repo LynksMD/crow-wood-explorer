@@ -206,6 +206,7 @@ class Base {
   }
 }
 
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[a.length === 3 ? 2 : 1] - b[b.length === 3 ? 2 : 1]);
 
 /** [x, z] inside the map, or null. */
@@ -222,8 +223,13 @@ function cleanXZ(q) {
  * Once Bounce between two players, with the rules from src/game/onceBounceRules.js run here.
  * Seat 0 and seat 1 are the rules' players 0 and 1. Whoever's turn it is simulates the ball
  * and streams it to everyone; they report their own keepy-uppies, returns and where the ball
- * lands, and the rules decide. (A player could lie about where their own ball landed; this is
- * for friends, and the turn order, score and timing are kept here.)
+ * lands, and the rules decide. The turn order, score and timing are kept here.
+ *
+ * Where the ball landed is the one thing only a browser knows, so the other player's game is a
+ * witness: it watches the same ball and says where it saw it land (`seen`). A landing that would
+ * win the point for the player reporting it waits up to GAME.bounceWitnessMs for that; if the two
+ * games saw it differently the point is played again. A witness who keeps disagreeing (more than
+ * GAME.bounceDisputes times a match) is taken to be lying and isn't asked again that match.
  */
 class Bounce extends Base {
   constructor(games, ids) {
@@ -236,6 +242,12 @@ class Bounce extends Base {
     this.ballAt = 0;
     this.stuck = null;
     this.next = null;
+    this.pending = null; // a landing that wins its reporter the point, waiting for the other game's word
+    this.seen = null; // what the other game last saw: { s, in, h, fence, at }
+    this.disputes = {}; // seat id → times their game disagreed this match
+    this.gbAt = 0;
+    this.lastGb = null;
+    this.gbJumpAt = -Infinity;
   }
 
   begin() {
@@ -244,6 +256,9 @@ class Bounce extends Base {
 
   newMatch() {
     this.matchNo++;
+    this.pending = null;
+    this.seen = null;
+    this.disputes = {};
     this.m = Rules.createMatch();
     this.m.firstServer = this.m.server = (this.matchNo - 1) % 2;
     this.phase = 'ready';
@@ -292,8 +307,20 @@ class Bounce extends Base {
         if (this.owner() !== p.id || t - this.ballAt < 25) return;
         const pos = cleanPos(msg.p), v = cleanVec(msg.v, 60);
         if (!pos || !v) return;
+        // (a ball that jumps further than it can fly was teleported: its landing doesn't count for a moment)
+        if (this.lastGb && dist3(pos, this.lastGb) > 60 * Math.max(0.05, (t - this.gbAt) / 1000) + 2) this.gbJumpAt = t;
+        this.lastGb = pos;
+        this.gbAt = t;
         this.ballAt = t;
         this.room.broadcast({ t: 'gb', p: pos, v }, p.id);
+        return;
+      }
+      case 'seen': {
+        // the other player's game saw the ball land (or hit the fence)
+        if (this.owner() === p.id) return;
+        if ((this.disputes[p.id] || 0) > GAME.bounceDisputes) return; // (not trusted any more this match)
+        this.seen = { s, in: msg.in === 1 || msg.in === true, h: msg.h === 1 ? 1 : 0, fence: !!msg.fence, at: t };
+        this.settle(false);
         return;
       }
       case 'serve':
@@ -319,22 +346,58 @@ class Bounce extends Base {
         this.emit({ e: 'kick', s, p: pos, v });
         break;
       }
-      case 'land': {
-        if (this.owner() !== p.id) return;
-        const res = Rules.landed(m, { inCourt: !!msg.in, half: msg.h === 1 ? 1 : 0 });
-        if (res) return this.point(res);
-        if (m.phase === 'flight' && m.bounced) this.emit({ e: 'bounce', s: m.turn });
-        break;
-      }
+      case 'land':
       case 'fence': {
-        if (this.owner() !== p.id) return;
-        const res = Rules.hitFence(m);
-        if (res) return this.point(res);
-        return;
+        if (this.owner() !== p.id || this.pending) return;
+        if (t - this.gbJumpAt < GAME.ballJumpMs) return; // (teleported there: the stuck timer replays the point)
+        const c = msg.a === 'fence' ? { fence: true } : { where: { inCourt: !!msg.in, half: msg.h === 1 ? 1 : 0 } };
+        return this.claim(s, c);
       }
       default:
         return;
     }
+    this.armStuck();
+    this.sync();
+  }
+
+  /** A landing (or fence) from the player whose ball it is. One that wins them the point waits for the witness. */
+  claim(s, c) {
+    const preview = structuredClone(this.m);
+    const res = c.fence ? Rules.hitFence(preview) : Rules.landed(preview, c.where);
+    if (!res || res.winner !== s) return this.apply(c);
+    this.pending = { s, c, at: this.now, timer: this.after(GAME.bounceWitnessMs, () => this.settle(true)) };
+    this.settle(false);
+  }
+
+  /** The witness has spoken (or the wait ran out: then the reporter's word stands). */
+  settle(timeout) {
+    const pd = this.pending;
+    if (!pd) return;
+    const v = this.seen && this.seen.s !== pd.s && Math.abs(this.seen.at - pd.at) <= GAME.bounceWitnessMs ? this.seen : null;
+    if (!v && !timeout) return;
+    this.cancel(pd.timer);
+    this.pending = null;
+    this.seen = null;
+    if (!v) return this.apply(pd.c);
+    const agree = pd.c.fence ? v.fence : !v.fence && v.in === pd.c.where.inCourt && v.h === pd.c.where.half;
+    if (agree) return this.apply(pd.c);
+    // the two games saw it differently: play the point again
+    const witness = this.seats[1 - pd.s];
+    this.disputes[witness] = (this.disputes[witness] || 0) + 1;
+    this.cancel(this.stuck);
+    Rules.startPoint(this.m);
+    this.emit({ e: 'replay', why: 'disputed' });
+    this.armStuck();
+    this.sync();
+  }
+
+  apply(c) {
+    const m = this.m;
+    this.seen = null;
+    const res = c.fence ? Rules.hitFence(m) : Rules.landed(m, c.where);
+    if (res) return this.point(res);
+    if (c.fence) return;
+    if (m.phase === 'flight' && m.bounced) this.emit({ e: 'bounce', s: m.turn });
     this.armStuck();
     this.sync();
   }
@@ -531,7 +594,7 @@ class Race extends Base {
     });
     if (this.route.length < 2 || this.route.some((c) => !c)) throw new Error('No route for the race.');
     for (let i = 1; i < this.route.length; i++) if (dist2(this.route[i].p, this.route[i - 1].p) < 30) throw new Error('Checkpoints too close together.');
-    this.racers = Object.fromEntries(this.ids.map((id, slot) => [id, { slot, next: 1, ms: null, place: null }]));
+    this.racers = Object.fromEntries(this.ids.map((id, slot) => [id, { slot, next: 1, ms: null, place: null, gridded: false }]));
     this.startAt = 0;
     this.finished = 0;
   }
@@ -552,7 +615,7 @@ class Race extends Base {
     const r = this.racers[p.id];
     if (msg.a !== 'cp' || !r || this.phase !== 'go' || r.ms !== null) return;
     const i = Number(msg.i);
-    if (i !== r.next || !p.p) return;
+    if (i !== r.next || !p.p || !r.gridded) return;
     if (dist2(p.p, this.route[i].p) > GAME.raceCpR + 10) return; // not where we last saw them
     r.next++;
     if (r.next < this.route.length) {
@@ -565,6 +628,17 @@ class Race extends Base {
       if (r.place === 1) this.after(GAME.raceAfterFirstMs, () => this.end('time'));
     }
     this.sync();
+  }
+
+  /** On the grid, once you're at the start you stay there till the lights go green (no head start). */
+  allows(p, pos) {
+    const [sx, sz] = this.route[0].p;
+    const near = (q) => Math.hypot(q[0] - sx, q[2] - sz) <= GAME.raceGridR;
+    const r = this.racers[p.id];
+    if (r && near(pos)) r.gridded = true; // (checkpoints only count for someone who started from the start)
+    if (this.phase !== 'grid') return true;
+    if (!p.p || !near(p.p)) return true; // not there yet
+    return near(pos);
   }
 
   remove(id) {
@@ -640,6 +714,7 @@ class Cage extends Base {
     const g = msg.g === 1 ? 1 : msg.g === 0 ? 0 : -1;
     const ball = this.room.lastBall;
     if (g < 0 || !ball || dist2(ball, this.goals[g]) > 4.5 || this.now - this.goalAt < 2000) return;
+    if (this.now - (this.room.ballJumpAt ?? -Infinity) < GAME.ballJumpMs) return; // (the ball was teleported there)
     this.goalAt = this.now;
     const team = 1 - g; // goal 0 is team 0's: a goal there is team 1's
     this.score[team]++;
