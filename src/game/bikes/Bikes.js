@@ -1,7 +1,7 @@
 import { headingToYaw } from '../../core/geo.js';
 import { fitsAt, bodyCircles } from '../vehicleSim.js';
 import { buildBike } from './model.js';
-import { BIKE_TYPES } from './types.js';
+import { BIKE_TYPES, BIKE_FIRST_ID as FIRST_ID, BIKE_MAX as MAX } from './types.js';
 
 /**
  * Bikes to ride (issue #44): push bikes, Sur-Rons and Talarias, mopeds and motorbikes, left where
@@ -22,8 +22,6 @@ import { BIKE_TYPES } from './types.js';
  * its spot after a while, like a car. Ids are the config's order, so everyone in a lobby agrees.
  */
 
-const FIRST_ID = 2900; // (above the parked cars, under Shep's van at 2990 and the traffic at 3000+)
-const MAX = 60;
 const DRAW_RANGE = 120; // m: further off than this they're a speck, so they're not drawn
 const DOOR_CLEAR = 1.6; // m from the middle of the door to the near end of the bike (the door's F reaches 1.7 m: src/game/interiors)
 const WALL_GAP = [0.75, 0.95, 1.15]; // m from the shop's front to the middle of the bike, nearest first

@@ -349,6 +349,11 @@ export class Online {
     this.net.send({ t: 'say', text: text.trim() });
   }
 
+  /** How your job's going (src/game/jobs/Jobs.js report): the lobby server pays what it sees you do (server/jobs.js). */
+  job(msg) {
+    if (this.net?.open) this.net.send({ t: 'job', ...msg });
+  }
+
   saveProfile() {
     if (!this.net?.open) return;
     this.net.send({ t: 'save', progress: this.profile.data.progress, equipped: this.profile.data.equipped });

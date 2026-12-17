@@ -15,6 +15,8 @@ export class PaperRound {
   constructor(jobs) {
     this.jobs = jobs;
     this.name = 'paper round';
+    this.kind = 'paper';
+    this.route = [];
     this.hint = 'Get on a pedal bike (the orange light), then V throws a paper at each door';
     this.unable = 'Papers: pedal bike only';
     this.act = 'throw the paper';
@@ -64,6 +66,7 @@ export class PaperRound {
     const round = this.round(from);
     if (!round) return null;
     this.left = round;
+    this.route = round;
     this.total = round.length;
     this.earned = 0;
     this.t = 0;
@@ -99,6 +102,7 @@ export class PaperRound {
 
   use(door, p) {
     this.left = this.left.filter((d) => d !== door);
+    this.jobs.report({ a: 'do', i: this.route.indexOf(door) });
     const y = this.jobs.world.heightAt(door.x, door.z) + 0.05;
     this.flying.push({ i: this.papers.count++, t: 0, from: [p.x, p.y + 1.3, p.z], to: [door.x, y, door.z], yaw: Math.random() * 6 });
     this.place(this.flying.at(-1));
@@ -132,6 +136,7 @@ export class PaperRound {
     if (!this.on) {
       const quick = this.t <= this.time;
       if (quick) { money.earn(PAPER.bonus); this.earned += PAPER.bonus; }
+      this.jobs.report({ a: 'done', q: quick ? 1 : 0 });
       this.jobs.done('Round done!', this.earned, quick ? 'Nice and quick: bonus included' : 'No bonus this time, but a paid round\'s a paid round');
       return true;
     }

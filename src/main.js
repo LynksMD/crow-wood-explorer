@@ -306,6 +306,7 @@ async function main() {
   interiors.online = online;
   // Jobs that pay: the paper round, from Raj's counter (src/game/jobs)
   const jobs = new Jobs({ world, scene, player, hud, money, minimap, vehicles, bikes });
+  jobs.onReport = (msg) => online.job(msg); // (online, the lobby only counts the wages it saw earned: server/jobs.js)
   interiors.jobs = jobs;
   travelled = () => jobs.active?.cheated();
   online.interiors = interiors;

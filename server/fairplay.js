@@ -9,9 +9,8 @@ import { popCount } from '../shared/records.js';
  * server can't see the playing, but it can refuse progress no one could have earned, so that
  * cheated numbers never reach the save, the friends leaderboard or what other players see you wear:
  *
- *  - money: what you've earned can only go up as fast as the jobs pay (src/game/jobs), MONEY_EARN_PER_MIN,
- *    and a save being loaded can't have more than MONEY_EARN_PER_DAY for every day there's been work.
- *    A new job that pays better: raise them.
+ *  - money: a save being loaded, or one an account sends (its own copy), can't have more than
+ *    MONEY_EARN_PER_DAY for every day there's been work (claiming a fortune), and money spent never goes back down.
  *  - records: each one has a ceiling well past anything seen in play; past it, the record is dropped.
  *  - stars: at most what every daily and weekly challenge since the park opened would have paid.
  *  - crows: only the 24 that exist.
@@ -24,28 +23,19 @@ import { popCount } from '../shared/records.js';
  * for you when the server saw you earn it. A record needs you to have just been on the thing it's
  * for (a swing for a swing jump, the slide, the roundabout, the skateboard, the driver's seat for
  * a drift); stars, crows and Once Bounce wins can only come as fast as anyone could earn them in
- * the time you've been in the lobby; a keeper win needs a showdown the server saw you win. So
- * progress made offline stays in your own browser (and counts there) but only reaches the
- * leaderboard once it's been earned again online.
+ * the time you've been in the lobby; a keeper win needs a showdown the server saw you win. Money
+ * is only what the server saw you earn (server/jobs.js: a job it watched you do, paid by the job's
+ * own rules), less what you've told it you spent. So progress made offline stays in your own
+ * browser (and counts there) but only reaches the leaderboard once it's been earned again online.
  */
-
-/** The most money (pence) a player can earn per minute of play: a quick paper round's £2.50 in about a minute. */
-export const MONEY_EARN_PER_MIN = 300;
-
-/** Minutes of that which can be saved up: the bonus at the end of a job lands all at once. */
-export const MONEY_BANK_MIN = 5;
 
 /**
- * When a player's next earnings count from, after a save at `now`: only the time their wages used up
- * is gone (the rest is kept, up to MONEY_BANK_MIN), so saving often doesn't cost them any.
+ * The most money (pence) a save can say you've earned, per day since the jobs came in, on average: no claim
+ * gets past it (a fortune). Online money is only what the server watched you earn, so this is a backstop
+ * there; for an account's own copy (what it earned on its own, which the server can't see) it's the only
+ * limit. Eight hours a day of back-to-back paper rounds, flat out (about a round every 75 s).
  */
-export function earningSince(since, earnedBefore, earnedAfter, now) {
-  const used = (Math.max(0, pence(earnedAfter) - pence(earnedBefore)) / MONEY_EARN_PER_MIN) * 60000;
-  return Math.min(now, Math.max(now - MONEY_BANK_MIN * 60000, since + used));
-}
-
-/** …and a day, on average, in a save being loaded (there's no telling how long they played): eight rounds. */
-export const MONEY_EARN_PER_DAY = 2000;
+export const MONEY_EARN_PER_DAY = 8 * 48 * 250;
 
 /** The day the first job (the paper round) came in. */
 export const JOBS_MS = Date.UTC(2026, 11, 16);
@@ -79,9 +69,9 @@ const pence = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 
 /**
  * Progress made believable (a new object; the input is a sanitised profile's progress).
- * `before`: what the server last kept for this player (or null), `minutes`: how long since then.
+ * `before`: what the server last kept for this player (or null).
  */
-export function fairProgress(progress, { now, before = null, minutes = 0 } = {}) {
+export function fairProgress(progress, { now, before = null } = {}) {
   const out = { ...progress };
   for (const [key, ceiling] of Object.entries(RECORD_CEILING)) {
     if (typeof out[key] === 'number' && out[key] > ceiling) delete out[key];
@@ -89,14 +79,13 @@ export function fairProgress(progress, { now, before = null, minutes = 0 } = {})
   if (typeof out.crowBits === 'number') out.crowBits = (out.crowBits >>> 0) & ((1 << CROW_COUNT) - 1);
   if (typeof out.stars === 'number' && out.stars > maxStars(now)) out.stars = maxStars(now);
 
-  // money: what you've spent only goes up; what you've earned can only be what the game could have
-  // paid you, plus the top-up money.js makes when the starting amount is cut below what you'd spent
+  // money: what you've spent only goes up; what you've earned can't be a fortune nobody could have earned
+  // (past the top-up money.js makes when the starting amount is cut below what you'd spent)
   if ('moneyEarned' in out || 'moneySpent' in out) {
     const spent = Math.max(pence(out.moneySpent), pence(before?.moneySpent));
     const topUp = Math.max(0, spent - START_POUNDS * 100);
-    const paid = before ? pence(before.moneyEarned) + Math.floor(Math.max(0, minutes) * MONEY_EARN_PER_MIN) : maxEarned(now);
     out.moneySpent = spent;
-    out.moneyEarned = Math.min(pence(out.moneyEarned), Math.max(topUp, paid));
+    out.moneyEarned = Math.min(pence(out.moneyEarned), Math.max(topUp, maxEarned(now)));
   }
   return out;
 }
@@ -158,4 +147,20 @@ export function witnessed(progress, { now, base = {}, before = {}, seen = {}, mi
     out.crowBits = bits >>> 0;
   }
   return out;
+}
+
+/**
+ * Online money (Room.onSave): the server's own count of what you've earned (`kept`: { moneyEarned, moneySpent }
+ * as it last kept them; earnings only come from jobs it watched, server/jobs.js) and what you've told it you've
+ * spent. `claimed`: the moneySpent your browser says now; `mark`: the moneySpent it said at its last save in this
+ * lobby (null before its first). Only spending since then counts: what you spent on your own, before you joined,
+ * came out of what you earned on your own, which the server never saw either. And it never takes you below
+ * nothing: spending more than the server knows you had comes out of money it didn't see. Returns
+ * { moneyEarned, moneySpent, mark }.
+ */
+export function onlineMoney(kept, claimed, mark) {
+  const earned = pence(kept?.moneyEarned), spent = pence(kept?.moneySpent), now = pence(claimed);
+  if (mark === null || mark === undefined) return { moneyEarned: earned, moneySpent: spent, mark: now };
+  const have = Math.max(0, START_POUNDS * 100 + earned - spent);
+  return { moneyEarned: earned, moneySpent: spent + Math.min(have, Math.max(0, now - pence(mark))), mark: Math.max(pence(mark), now) };
 }

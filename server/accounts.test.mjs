@@ -8,7 +8,7 @@ import {
   hashPassword, verifyPassword, checkUsername, checkPassword, canonicalRecovery, sanitiseSave, lobbyHeaders,
 } from './accounts.js';
 import { Room } from './room.js';
-import { maxStars } from './fairplay.js';
+import { maxStars, maxEarned } from './fairplay.js';
 
 const ORIGIN = 'https://crow.example';
 const START = Date.UTC(2026, 11, 16, 12);
@@ -506,7 +506,7 @@ test('a cheated save is cut down by fair play, and junk is dropped', async () =>
   const d = r.json.save.data;
   assert.equal(d.v, 1);
   assert.equal(d.admin, undefined);
-  assert.ok(d.profile.progress.moneyEarned <= 2000, 'no money nobody could earn');
+  assert.ok(d.profile.progress.moneyEarned <= maxEarned(h.now()), 'no money nobody could earn');
   assert.equal(d.profile.progress.moneySpent, 0);
   assert.ok(d.profile.progress.stars <= maxStars(h.now()));
   assert.equal(d.profile.progress.swingJump, undefined, 'an unbelievable record is dropped');
@@ -557,7 +557,7 @@ test('signing up claims the guest token profile (fair-played) once, then deletes
   const a = await h.signup('Claimer', PW, { guestToken: token });
   assert.equal(a.status, 201);
   assert.equal(a.json.save.data.profile.progress.onceBounceWins, 4);
-  assert.ok(a.json.save.data.profile.progress.moneyEarned <= 2000);
+  assert.ok(a.json.save.data.profile.progress.moneyEarned <= maxEarned(h.now()));
   assert.ok(a.json.save.data.profile.progress.stars <= maxStars(h.now()));
   assert.equal(a.json.save.data.profile.name, undefined, 'profile is just progress + equipped');
   assert.equal(h.legacy.has(token), false, 'deleted from the token');

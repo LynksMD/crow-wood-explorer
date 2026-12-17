@@ -36,6 +36,16 @@ const road = {
   rolling: 0.25, hop: 0,
 };
 
+/**
+ * Bike ids (Vehicles): FIRST_ID + its place in location.config.json → "bikes" (at most MAX of them), so every
+ * game and the lobby server agree which is which.
+ */
+export const BIKE_FIRST_ID = 2900; // (above the parked cars, under Shep's van at 2990 and the traffic at 3000+)
+export const BIKE_MAX = 60;
+
+/** The ids of the push bikes (the paper round's only allowed on one: server/jobs.js checks). */
+export const pedalIds = (config) => new Set((config.bikes || []).slice(0, BIKE_MAX).flatMap((b, i) => ((BIKE_TYPES[b.kind] || BIKE_TYPES.pedal).kind === 'pedal' ? [BIKE_FIRST_ID + i] : [])));
+
 export const BIKE_TYPES = {
   // as quick as a sprint and a bit more, without getting out of breath (≈ 24 mph flat out)
   pedal: {

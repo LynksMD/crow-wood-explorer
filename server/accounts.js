@@ -175,9 +175,9 @@ const profileOnly = (p) => ({ progress: p.progress, equipped: p.equipped });
 
 /**
  * The save as the server keeps it, or null when it can't be (not an object, or too big).
- * `before`: the stored save data (for fair play: money spent never goes down), `minutes` since it was stored.
+ * `before`: the stored save data (for fair play: money spent never goes down).
  */
-export function sanitiseSave(raw, { before = null, minutes = 0, now = Date.now() } = {}) {
+export function sanitiseSave(raw, { before = null, now = Date.now() } = {}) {
   if (!plain(raw)) return null;
   const out = { v: 1 };
   const beforeProgress = before?.profile?.progress || null;
@@ -187,7 +187,7 @@ export function sanitiseSave(raw, { before = null, minutes = 0, now = Date.now()
   for (const k of ['moneySpent', 'moneyEarned']) {
     if (beforeProgress && k in beforeProgress && !(k in prof.progress)) prof.progress[k] = beforeProgress[k];
   }
-  out.profile = profileOnly(fairProfile(prof, beforeProgress, minutes, now));
+  out.profile = profileOnly(fairProfile(prof, beforeProgress, now));
   const character = cleanCharacter(raw.character);
   if (character) out.character = character;
   const name = typeof raw.name === 'string' ? cleanName(raw.name) : null;
@@ -527,10 +527,10 @@ export class AccountService {
       return progress;
     };
     const ver = this.store.verified(userId);
-    const verified = profileOnly(fairProfile({ progress: merged(ver?.progress), equipped: profile?.equipped ?? ver?.equipped }, ver?.progress ?? null, 0, t));
+    const verified = profileOnly(fairProfile({ progress: merged(ver?.progress), equipped: profile?.equipped ?? ver?.equipped }, ver?.progress ?? null, t));
     const cur = this.store.save(userId) || { rev: 0, data: { v: 1 }, updatedAt: t };
     const data = sanitiseSave({ ...cur.data, profile: { progress: merged(cur.data.profile?.progress), equipped: profile?.equipped ?? cur.data.profile?.equipped } },
-      { before: cur.data, minutes: (t - cur.updatedAt) / 60000, now: t });
+      { before: cur.data, now: t });
     this.store.putVerified(userId, verified, t);
     if (data) this.store.putSave(userId, { rev: cur.rev + 1, data, updatedAt: t });
     return true;
@@ -766,7 +766,7 @@ export class AccountService {
     const t = this.now();
     const cur = this.saveOf(user.id);
     if (b.rev !== cur.rev) throw fail(409, 'conflict', MESSAGES.conflict, { save: cur });
-    const data = sanitiseSave(b.data, { before: cur.data, minutes: cur.updatedAt ? (t - cur.updatedAt) / 60000 : 0, now: t });
+    const data = sanitiseSave(b.data, { before: cur.data, now: t });
     if (!data) throw fail(400, 'bad_save');
     // (no await since reading cur: the rev can't have moved)
     const save = { rev: cur.rev + 1, data, updatedAt: t };

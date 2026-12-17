@@ -1,6 +1,7 @@
 // The paper round (src/game/jobs): take it from Raj, the pedal bike rule, throwing papers, the bonus,
 // the pay, and packing it in. Real key presses. Usage: node jobtest.mjs [url] [quality] [screenshot dir]
 import puppeteer from 'puppeteer-core';
+import fs from 'node:fs';
 const [url = 'http://localhost:5292/', quality = 'low', shots = ''] = process.argv.slice(2);
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: ['--window-size=1280,800', ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean)] });
 const page = await browser.newPage();
@@ -21,6 +22,11 @@ const shot = async (n) => { if (shots) await page.screenshot({ path: `${shots}/$
 const prompt = () => ev(() => document.getElementById('prompt').textContent);
 const pocket = () => ev(() => window.game.money.balance);
 const left = () => ev(() => window.game.jobs.active?.stops.length ?? 0);
+
+// the lobby server's copy of the doors and cars (it only pays for stops on it: server/jobs.js) is this map's
+const listed = JSON.parse(fs.readFileSync(new URL('../../shared/jobSpots.json', import.meta.url), 'utf8'));
+const spots = await ev(() => window.game.jobs.spots());
+check('shared/jobSpots.json is up to date (if not: node tools/perf/jobspots.mjs)', JSON.stringify(spots) === JSON.stringify(listed), `${spots.doors.length / 2} doors, ${spots.cars.length / 2} cars here; ${listed.doors.length / 2}, ${listed.cars.length / 2} listed`);
 
 await page.click('#btn-freeroam');
 await sleep(800);

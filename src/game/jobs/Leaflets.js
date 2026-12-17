@@ -10,6 +10,8 @@ export class Leaflets {
   constructor(jobs) {
     this.jobs = jobs;
     this.name = 'leaflets';
+    this.kind = 'leaflets';
+    this.route = [];
     this.hint = 'Walk up to the door with the orange light, then V posts a menu through it';
     this.unable = 'Leaflets: on foot only';
     this.act = 'post a menu';
@@ -43,6 +45,7 @@ export class Leaflets {
     const round = this.round(from);
     if (!round) return null;
     this.left = round;
+    this.route = round;
     this.total = round.length;
     this.earned = 0;
     this.t = 0;
@@ -73,6 +76,7 @@ export class Leaflets {
   use(door) {
     const { hud, money, player } = this.jobs;
     this.left = this.left.filter((d) => d !== door);
+    this.jobs.report({ a: 'do', i: this.route.indexOf(door) });
     player.character?.trigger?.('Use');
     sfx.ui('confirm');
     money.earn(LEAFLETS.perLeaflet);
@@ -85,6 +89,7 @@ export class Leaflets {
     if (!this.left.length) {
       const quick = this.t <= this.time;
       if (quick) { this.jobs.money.earn(LEAFLETS.bonus); this.earned += LEAFLETS.bonus; }
+      this.jobs.report({ a: 'done', q: quick ? 1 : 0 });
       this.jobs.done('All posted!', this.earned, quick ? 'Nice and quick: bonus included' : 'No bonus this time, but they\'re all out');
       return true;
     }

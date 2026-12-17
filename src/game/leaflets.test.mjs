@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEAFLETS, leafletPay } from './jobs/leafletRules.js';
+import { LEAFLETS } from './jobs/leafletRules.js';
 import { bonusTime, inReach, pickRound } from './jobs/doors.js';
-import { MONEY_EARN_PER_MIN } from '../../server/fairplay.js';
 
 // front doors every 6 m down both sides of a street, the chippy at the origin
 const doors = [];
@@ -15,10 +14,9 @@ test('a round of leaflets is a dozen different doors, each a short walk from the
     const r = pickRound(doors, chippy, LEAFLETS, rng(s * 7919));
     assert.equal(new Set(r).size, LEAFLETS.houses);
     for (let i = 1; i < r.length; i++) assert.ok(Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z) <= LEAFLETS.next[1]);
-    // the bonus is there to be had, and the wages aren't more than the server believes (server/fairplay.js)
+    // the bonus is there to be had
     const t = bonusTime(r, chippy, LEAFLETS);
     assert.ok(t >= 60 && t < 420, `${t} s`);
-    assert.ok(leafletPay() <= (MONEY_EARN_PER_MIN * t) / 60);
   }
 });
 

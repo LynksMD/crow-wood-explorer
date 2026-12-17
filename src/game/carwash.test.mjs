@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WASH, pickCars, washPay, washSpots } from './jobs/carWashRules.js';
+import { WASH, pickCars, washSpots } from './jobs/carWashRules.js';
 import { bonusTime } from './jobs/doors.js';
-import { MONEY_EARN_PER_MIN } from '../../server/fairplay.js';
 
 const cars = [];
 for (let x = -150; x <= 150; x += 12) cars.push({ x, z: 8, rot: 0 }, { x, z: -8, rot: Math.PI });
@@ -27,7 +26,6 @@ test('a round is four different cars you can get round, close to each other', ()
     for (let i = 1; i < r.length; i++) assert.ok(Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z) <= WASH.next[1]);
     const t = bonusTime(r, shop, WASH);
     assert.ok(t > WASH.cars * 4 * WASH.scrub + 20 && t < 300, `${t} s`);
-    assert.ok(washPay() <= (MONEY_EARN_PER_MIN * t) / 60); // (no more than the server believes)
   }
   assert.equal(pickCars(cars, shop, () => false, rng(3)), null);
   assert.equal(pickCars(cars.slice(0, 2), shop, () => true, rng(3)), null);
