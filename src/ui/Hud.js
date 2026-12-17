@@ -164,7 +164,7 @@ export class Hud {
     }
   }
 
-  /** admin: the game's admin character (Patrick): the name glows gold. */
+  /** admin: signed in to the admin account (shared/protocol.js ADMIN_ACCOUNTS): the name glows gold. */
   setCharacterName(name, admin = false) {
     const el = this.$('char-name');
     el.textContent = name;
@@ -258,7 +258,7 @@ export class Hud {
         this.labelEls.set(it.id, el);
       }
       if (el.textContent !== it.text) el.textContent = it.text;
-      el.classList.toggle('label-admin', !!it.admin); // (playing the admin character: a gold glowing name)
+      el.classList.toggle('label-admin', !!it.admin); // (signed in to the admin account, as the lobby says: a gold glowing name)
       el.style.transform = `translate(-50%, -100%) translate(${((_p.x + 1) / 2) * w}px, ${((1 - _p.y) / 2) * h}px)`;
       el.style.opacity = String(Math.max(0, Math.min(1, ((it.maxDist || 90) - d) / 20)));
       visible.add(it.id);

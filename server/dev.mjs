@@ -21,9 +21,11 @@ const file = path.join(dataDir, 'profiles.json');
 let store = {};
 try { store = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run */ }
 let writeTimer = null;
+// (a token claimed into an account is marked `x:<token>`, as in the Profiles DO in server/worker.js)
 const profiles = {
-  async load(token) { return store[token] ?? null; },
+  async load(token) { return store[`x:${token}`] ? { claimed: true } : store[token] ?? null; },
   async save(token, data) {
+    if (store[`x:${token}`]) return;
     store[token] = data;
     clearTimeout(writeTimer);
     writeTimer = setTimeout(() => {
@@ -51,7 +53,7 @@ const accountStore = new MemoryStore({
 const accounts = new AccountService({
   store: accountStore,
   // a guest's token profile, deleted as it's claimed into a new account
-  legacy: { take: async (token) => { const d = store[token] ?? null; if (d) await profiles.save(token, undefined); return d; } },
+  legacy: { take: async (token) => { const d = store[token] ?? null; if (d) await profiles.save(token, undefined); store[`x:${token}`] = 1; return d; } },
   secureCookies: false, // (plain http here, also from a phone on the LAN)
   log: (...a) => console.log(...a),
 });

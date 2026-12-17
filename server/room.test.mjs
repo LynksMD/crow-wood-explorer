@@ -721,6 +721,31 @@ test('names: one account in two browsers at once can\'t share a name (uniqueName
   assert.deepEqual([a.last('welcome').name, b.last('welcome').name], ['Paddy', 'Paddy (2)']);
 });
 
+test('the gold admin name goes with the admin account, never with picking Patrick', async () => {
+  const { accounts, join } = harness();
+  accounts.set('u1', { username: 'Patrick', profile: null });
+  accounts.set('u2', { username: 'Bobby', profile: null });
+  const guest = await join('Patrick', { character: 'patrick', admin: 1 }); // (a guest playing Patrick, asking for it)
+  const bob = await join('x', { accountId: 'u2', character: 'patrick' });
+  const pat = await join('y', { accountId: 'u1', character: 'friend' });
+  assert.deepEqual([guest, bob, pat].map((c) => c.last('welcome').admin), [undefined, undefined, 1]);
+  const others = pat.last('welcome').players;
+  assert.ok(others.every((o) => !o.admin), 'nobody else is gold');
+  assert.equal(guest.last('join').player.admin, 1, 'the others see the admin account gold');
+  assert.equal(bob.last('join').player.admin, 1);
+});
+
+test('a guest token claimed into an account is spent: the browser gets a new token, and nothing is saved to the old one', async () => {
+  const { store, join } = harness();
+  const old = 'a'.repeat(32);
+  store.set(old, { claimed: true }); // (what the Profiles DO loads for a claimed token)
+  const g = await join('x', { token: old });
+  const w = g.last('welcome');
+  assert.notEqual(w.token, old);
+  assert.match(w.token, /^[a-f0-9]{32}$/);
+  assert.deepEqual(w.profile.progress, {});
+});
+
 test('car reset (R): a short announced jump onto the road is taken, and the others see it once', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');

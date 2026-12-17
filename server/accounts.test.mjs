@@ -564,8 +564,18 @@ test('signing up claims the guest token profile (fair-played) once, then deletes
   const b = await h.signup('Claimer2', PW, { guestToken: token });
   assert.equal(b.status, 201);
   assert.deepEqual(b.json.save.data.profile.progress, {}, 'nothing left to claim twice');
-  // the claim is the player's own copy, never lobby-verified progress
-  assert.equal(h.store.verified(a.json.user.id), null);
+  // only lobbies write a token's profile (progress the server saw earned), so the claim is the account's verified too
+  const ver = h.store.verified(a.json.user.id);
+  assert.equal(ver.progress.onceBounceWins, 4);
+  assert.ok(ver.progress.moneyEarned <= maxEarned(h.now()));
+  assert.ok(ver.progress.stars <= maxStars(h.now()));
+  assert.deepEqual(h.store.verified(b.json.user.id), null, 'nothing claimed twice');
+  // a token the Profiles DO says is already claimed brings nothing
+  const spent = rnd(16);
+  h.legacy.set(spent, { claimed: true });
+  const d = await h.signup('Claimer4', PW, { guestToken: spent });
+  assert.deepEqual(d.json.save.data.profile.progress, {});
+  assert.equal(h.store.verified(d.json.user.id), null);
   // a bad token shape is ignored, not looked up
   const c = await h.signup('Claimer3', PW, { guestToken: '../p:x' });
   assert.equal(c.status, 201);

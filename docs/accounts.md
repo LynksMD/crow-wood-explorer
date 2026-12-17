@@ -84,8 +84,8 @@ The server keeps only what it understands:
 
 Each account also has a **server-only** `verified` `{ progress, equipped }`:
 
-- **Only lobby saves write it.** That's progress the lobby server saw being earned (room.js; the anti-cheat work adds `witnessed()`). It's merged into `verified`, so two lobbies at once can't wind it back.
-- PUT /api/save and the guest claim never touch it. A script that PUTs inflated progress changes only the player's own copy (`data.profile`).
+- **Only lobby saves write it**, and the guest claim at sign-up (below). That's progress the lobby server saw being earned (room.js; the anti-cheat work adds `witnessed()`). It's merged into `verified`, so two lobbies at once can't wind it back.
+- PUT /api/save never touches it. A script that PUTs inflated progress changes only the player's own copy (`data.profile`).
 - When an account player joins a lobby, their lobby profile is **`verified`**. That's what other players see: records on the friends leaderboard and the cosmetics they wear.
 - A lobby save is also merged into the player's own `data.profile` (raising `rev`), so a browser's next PUT gets a 409 and merges it in. Nothing is lost.
 - `GET /api/me` and the export return `verified` read-only, for showing "lobby records".
@@ -100,7 +100,7 @@ On `/room/<code>` the Worker:
 
 The lobby (`Room.connect(conn, { accountId })`) loads a signed-in player's profile from the account (`verified`) and saves back to it. Guests keep the token path exactly as before. A token gets a player back into their slot only when they're signed in as the same account, or are a guest for a guest's slot. `welcome` has `account: { username }` or `null`, and `name`: what the lobby calls you. In a lobby a signed-in player **is** their username, and a guest is "Guest 1", "Guest 2"… (the lowest number free there). The name a browser sends in `hello` is ignored.
 
-**Guest claim**: sign-up can carry the browser's `explorer.token`. If the Profiles DO has a profile for it, that's copied into the new account's `data.profile` (through `fairProfile`) and deleted from the token, so it can't be claimed twice.
+**Guest claim**: sign-up can carry the browser's `explorer.token`. If the Profiles DO has a profile for it, it goes into the new account the way a lobby save does (`saveProfile`, through `fairProfile`): into `data.profile` **and** `verified`, since only lobbies write a token's profile, so it's progress the server saw earned. It's deleted from the token, and the token is marked claimed (`x:<token>`): it's never saved to again, and a browser that joins with it gets a new token. So it can't be claimed twice, even by a lobby that still had the guest saving it when they leave.
 
 ## Storage (the Accounts Durable Object)
 
@@ -140,4 +140,3 @@ Delete `server/.data/accounts.json` (dev) or `.wrangler/state` (wrangler dev) to
 - **Locking someone out**: 10 wrong passwords for a username from one address in 15 minutes blocks that address only. Only 100 failures from everywhere block the owner too, for a while. That's the price of stopping password guessing spread over many addresses.
 - **One Durable Object**: every account request goes through one object, and each password hash takes tens of milliseconds of its CPU. That's plenty for a friends' game, and the per-address limits stop anyone filling its queue.
 - **A lost recovery code plus a forgotten password** means the account is gone. There's no email, by design.
-- **Claim race**: if a guest is in a lobby while they sign up, the lobby can save their token profile again when they leave, so another new account could claim it once more. It's their own progress, and it only reaches their own copy, never `verified`.

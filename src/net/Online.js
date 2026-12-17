@@ -178,6 +178,7 @@ export class Online {
     const first = this.myId === null;
     this.myId = m.id;
     this.name = m.name || '';
+    this.admin = !!m.admin; // (signed in to the admin account: the server says so)
     this.token = m.token;
     try { localStorage.setItem(TOKEN_KEY, m.token); } catch { /* ignore */ }
     // on a reconnect, rebuild everyone from the server's list
@@ -224,6 +225,7 @@ export class Online {
     this.net = null;
     this.myId = null;
     this.name = '';
+    this.admin = false;
     this.hostId = null;
     for (const id of [...this.remotes.keys()]) this.removeRemote(id);
     this.games?.onState(null);
@@ -299,7 +301,7 @@ export class Online {
 
   characterChanged() {
     this.net?.send({ t: 'ch', character: this.getCharacterId() });
-    this.renderPanel(); // (your own name glows gold in the list as the admin character)
+    this.renderPanel();
   }
 
   /** For Vehicles: send a message if we're in a lobby. */
@@ -471,7 +473,7 @@ export class Online {
       if (extra) { const s = document.createElement('span'); s.textContent = ` ${extra}`; li.appendChild(s); }
       list.appendChild(li);
     };
-    add(`${this.myName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '', this.library.get(this.getCharacterId())?.admin);
+    add(`${this.myName || 'You'} (you)`, this.hostId === this.myId ? '· ball' : '', this.admin);
     for (const [id, r] of this.remotes) add(r.name, [r.away ? '· reconnecting' : '', this.hostId === id ? '· ball' : ''].join(' ').trim(), r.label.admin);
     document.getElementById('lobby-count').textContent = `${this.remotes.size + 1}/4`;
     this.games?.renderBox();
@@ -496,7 +498,8 @@ class RemotePlayer {
     this.vel = { x: 0, z: 0 };
     this.collider = online.world.collision.addDynamicCircle(0, 0, 0.35, { kind: 'person' });
     this.collider.disabled = true;
-    this.label = { id: `remote-${p.id}`, text: p.name, kind: 'npc', position: new THREE.Vector3(), maxDist: 120 };
+    // admin: signed in to the admin account (only the server says so, never the character they picked): a gold name
+    this.label = { id: `remote-${p.id}`, text: p.name, kind: 'npc', position: new THREE.Vector3(), maxDist: 120, admin: !!p.admin };
     this.ready = false;
     this.carId = null; // the car they're in (Vehicles draws it), or null on foot
     this.seat = 0; // in it: 0 driving, 1–3 a passenger
@@ -509,7 +512,6 @@ class RemotePlayer {
   async setCharacter(id) {
     this.characterId = id;
     const lib = this.online.library;
-    this.label.admin = !!lib.get(id)?.admin; // (the admin character's name glows gold)
     const character = await lib.create(lib.get(id) ? id : lib.playerId);
     if (this.disposed || this.characterId !== id) return;
     if (this.character) this.object.remove(this.character.object);

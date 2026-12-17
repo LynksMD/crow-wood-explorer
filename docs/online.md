@@ -9,7 +9,7 @@ Online play is a private lobby for up to 4 people, joined by link or code. One s
 
 The server is a referee, not a simulator. Movement is predicted by each player's browser. The server:
 
-- handles who's in the lobby (4 max), their names and characters. The **server** names everyone: a signed-in player shows as their account username ([accounts.md](accounts.md)), and anyone without an account is "Guest 1", "Guest 2", "Guest 3"… (the lowest number free in that lobby, kept if they drop out and reconnect into their slot). Whatever name a browser sends is ignored;
+- handles who's in the lobby (4 max), their names and characters. The **server** names everyone: a signed-in player shows as their account username ([accounts.md](accounts.md)), and anyone without an account is "Guest 1", "Guest 2", "Guest 3"… (the lowest number free in that lobby, kept if they drop out and reconnect into their slot). Whatever name a browser sends is ignored; The gold admin name is the server's too: only a player signed in to an account in `ADMIN_ACCOUNTS` (`shared/protocol.js`, `Patrick`) gets `admin: 1`, whichever character they play;
 - picks the **ball host**, the player whose browser simulates the cage ball (the lobby creator, then the longest-standing player if they leave). The others predict their own kicks and ease towards the host's ball;
 - checks speed and map bounds and sends a correction if a position isn't possible. It allows one map-travel teleport every 3 s;
 - rate-limits everything (about 40 messages/s per player; kicks, chat, gates and saves have their own limits) and drops a connection that keeps flooding;

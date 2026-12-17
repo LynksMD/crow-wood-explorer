@@ -645,15 +645,13 @@ export class AccountService {
     try { this.store.addUser(user); } catch { throw fail(409, 'username_taken'); }
     const data = { v: 1, profile: { progress: {}, equipped: [] } };
     this.store.putSave(user.id, { rev: 0, data, updatedAt: t });
-    // the guest's online progress comes too (and is deleted from the token, so it can't be claimed twice)
+    // the guest's online progress comes too (and is deleted from the token, so it can't be claimed twice). Only
+    // lobbies write a token's profile, so it's progress the server saw earned: like a lobby save, it becomes the
+    // account's `verified` as well as its own copy (saveProfile runs it through fairProfile)
     if (this.legacy && typeof b.guestToken === 'string' && /^[a-f0-9]{32}$/.test(b.guestToken)) {
       try {
         const old = await this.legacy.take(b.guestToken);
-        if (old && this.store.user(user.id)) {
-          const cur = this.store.save(user.id);
-          const claimed = sanitiseSave({ ...cur.data, profile: old }, { now: this.now() });
-          if (claimed) this.store.putSave(user.id, { rev: cur.rev, data: claimed, updatedAt: this.now() });
-        }
+        if (plain(old) && !old.claimed) this.saveProfile(user.id, { progress: old.progress, equipped: Array.isArray(old.equipped) ? old.equipped : [] });
       } catch (err) { this.log('guest claim failed', err); }
     }
     this.setCookie(ctx, await this.newSession(user.id));

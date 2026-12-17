@@ -43,19 +43,26 @@ export class LobbyRoom extends DurableObject {
   }
 }
 
-/** Saved progress and equipped items, keyed by each player's private token. */
+/**
+ * Saved progress and equipped items, keyed by each player's private token. A token claimed into an account
+ * (take) is marked `x:`: it loads as { claimed: true } (the lobby gives that browser a new token) and is never
+ * saved to again, so a lobby that still had the guest can't write it back for a second account to claim.
+ */
 export class Profiles extends DurableObject {
   async load(token) {
+    if (await this.ctx.storage.get(`x:${token}`)) return { claimed: true };
     return (await this.ctx.storage.get(`p:${token}`)) ?? null;
   }
 
   async save(token, data) {
+    if (await this.ctx.storage.get(`x:${token}`)) return;
     await this.ctx.storage.put(`p:${token}`, data);
   }
 
   /** A guest's profile, deleted as it's read: claimed into a new account (only once). */
   async take(token) {
     const data = (await this.ctx.storage.get(`p:${token}`)) ?? null;
+    await this.ctx.storage.put(`x:${token}`, 1);
     if (data) await this.ctx.storage.delete(`p:${token}`);
     return data;
   }
