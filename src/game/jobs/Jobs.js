@@ -4,6 +4,7 @@ import { Marker } from './Marker.js';
 import { PaperRound } from './PaperRound.js';
 import { Leaflets } from './Leaflets.js';
 import { CarWash } from './CarWash.js';
+import { streetDoors } from './doors.js';
 
 /**
  * Jobs that pay (src/game/money.js). You ask the person behind a counter for one (Interiors.js
@@ -24,6 +25,12 @@ import { CarWash } from './CarWash.js';
  *   able, unable   whether you can do it as you are (on the right bike…), and the prompt if not
  *   status, stops, goal   the panel's [title, how far, clock], the places to show on the map, and the next one
  *   cheated(), end()
+ *   kind, route    its name to the lobby server ('paper'…: server/jobs.js JOBS) and the stops it picked
+ *                  ({ x, z }, in the order it picked them); it calls jobs.report({ a: 'do', i }) with a stop's
+ *                  index in `route` as each is done, and jobs.report({ a: 'done', q }) at the end (q: 1 for the bonus)
+ *
+ * Online, the lobby server watches each job (report → onReport → Online.job) and only counts the money it saw
+ * earned: what you earn on your own stays in your own game.
  */
 export class Jobs {
   constructor({ world, scene, player, hud, money, minimap, vehicles, bikes }) {
@@ -34,6 +41,7 @@ export class Jobs {
     this.el = document.getElementById('job');
     this.el.querySelector('button').addEventListener('click', (e) => { e.currentTarget.blur(); this.quit(); });
     this.shown = '';
+    this.onReport = null; // (msg) → the lobby, if you're in one (main.js)
     minimap?.addLayer((ctx, view) => this.drawMap(ctx, view));
   }
 
@@ -55,6 +63,7 @@ export class Jobs {
     const said = job.start(from);
     if (!said) return 'Nothing going right now, sorry.';
     this.active = job;
+    this.report({ a: 'start', k: job.kind, from: [r2(from.x), r2(from.z)], at: job.route.map((s) => [r2(s.x), r2(s.z)]) });
     this.hud.toast(job.hint, 7000);
     return said;
   }
@@ -63,7 +72,28 @@ export class Jobs {
     if (!this.active) return;
     this.active.end();
     this.active = null;
+    this.report({ a: 'end' });
     this.hud.toast('Job packed in. You keep what you\'ve earned.');
+  }
+
+  /**
+   * Every stop a job could have here: the front doors and the parked cars, to the nearest 10 cm, as flat
+   * [x, z, x, z…] lists. The lobby server keeps a copy (shared/jobSpots.json, written by tools/perf/jobspots.mjs)
+   * and only pays for stops on it.
+   */
+  spots() {
+    const { world, vehicles } = this, b = world.bounds, r = (v) => Math.round(v * 10) / 10;
+    const inside = (s) => s.x > b.minX + 10 && s.x < b.maxX - 10 && s.z > b.minZ + 10 && s.z < b.maxZ - 10; // (CarWash.round)
+    return {
+      v: 1,
+      doors: streetDoors(world).flatMap((d) => [r(d.x), r(d.z)]),
+      cars: vehicles.slots.filter(inside).flatMap((s) => [r(s.x), r(s.z)]),
+    };
+  }
+
+  /** Tells the lobby server how the job's going (server/jobs.js), if you're in a lobby. */
+  report(msg) {
+    this.onReport?.(msg);
   }
 
   done(title, earned, sub) {
@@ -126,3 +156,5 @@ export class Jobs {
     }
   }
 }
+
+const r2 = (v) => Math.round(v * 100) / 100;

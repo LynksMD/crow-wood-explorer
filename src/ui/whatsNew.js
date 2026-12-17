@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-16-money-saved',
+    date: '16 Dec 2026',
+    items: [
+      'Money you earn is no longer cut down when it\'s saved to your account: a quick job keeps every penny',
+    ],
+  },
+  {
     id: '2026-12-16-progress-per-account',
     date: '16 Dec 2026',
     items: [

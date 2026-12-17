@@ -2,11 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from './room.js';
-import { fairProgress, fairEquipped, maxStars, maxEarned, MONEY_BANK_MIN, MONEY_EARN_PER_MIN, OPENED_MS, RECORD_CEILING } from './fairplay.js';
+import { fairProgress, fairEquipped, maxStars, maxEarned, onlineMoney, MONEY_EARN_PER_DAY, OPENED_MS, RECORD_CEILING } from './fairplay.js';
 import { START_POUNDS } from '../src/game/money.js';
 import { popCount } from '../shared/records.js';
-import { PAPER, roundPay } from '../src/game/jobs/paperRules.js';
-import { bonusTime } from '../src/game/jobs/doors.js';
+import { roundPay } from '../src/game/jobs/paperRules.js';
 
 const NOW = OPENED_MS + 10 * 86400000;
 
@@ -14,44 +13,29 @@ test('money: more than anyone could have earned is refused', () => {
   const out = fairProgress({ moneyEarned: 100000000, moneySpent: 0 }, { now: NOW });
   assert.equal(out.moneyEarned, maxEarned(NOW));
   assert.equal(maxEarned(OPENED_MS), 0); // (no jobs yet)
-  assert.equal(fairProgress({ moneyEarned: 5000 }, { now: NOW, before: { moneyEarned: 700 }, minutes: 0 }).moneyEarned, 700);
+  // a day's ceiling is a lot of rounds: it's for a fortune, not for anyone working hard
+  assert.ok(MONEY_EARN_PER_DAY >= 300 * roundPay());
   // spending is kept, and can't be wound back to get money again
   const spent = fairProgress({ moneySpent: 300 }, { now: NOW, before: { moneySpent: 900 } });
   assert.equal(spent.moneySpent, 900);
 });
 
-test('money: wages from a paper round are kept, saved and loaded again', async () => {
-  // eight houses as close as they come: nobody's quicker than that flat out
-  const round = Array.from({ length: PAPER.houses }, (_, i) => ({ x: PAPER.first[0] + i * PAPER.next[0] * 2, z: 0 }));
-  assert.ok(MONEY_EARN_PER_MIN * bonusTime(round, { x: 0, z: 0 }, PAPER) / 60 >= roundPay());
-  const { room, join, tick } = lobby();
+test('money: what a lobby kept is loaded again as it was', async () => {
   const token = 'b'.repeat(32);
-  const c = await join('Ann', { token });
-  tick(120000);
-  await room.message(c, JSON.stringify({ t: 'save', progress: { moneyEarned: roundPay(), moneySpent: 120 } }));
-  assert.equal([...room.players.values()][0].profile.progress.moneyEarned, roundPay());
   const again = lobby();
   again.store.set(token, { progress: { moneyEarned: roundPay(), moneySpent: 120 } });
-  assert.equal((await again.join('Ann', { token })).last('welcome').profile.progress.moneyEarned, roundPay());
+  const w = (await again.join('Ann', { token })).last('welcome');
+  assert.equal(w.profile.progress.moneyEarned, roundPay());
+  assert.equal(w.profile.progress.moneySpent, 120);
 });
 
-test('money: a whole round is kept however often it saves, and the limit still holds', async () => {
-  const { room, join, tick } = lobby();
-  const c = await join('Ann');
-  const save = (moneyEarned) => room.message(c, JSON.stringify({ t: 'save', progress: { moneyEarned } }));
-  const kept = () => [...room.players.values()][0].profile.progress.moneyEarned;
-  let earned = 0;
-  for (let i = 0; i < PAPER.houses; i++) { tick(12000); earned += PAPER.perPaper; await save(earned); }
-  earned += PAPER.bonus; // (at the same moment as the last paper)
-  await save(earned);
-  assert.equal(kept(), roundPay());
-  // asking for a fortune every second for a minute gets you the limit and what was left over, no more
-  for (let i = 0; i < 60; i++) { tick(1000); await save(1e8); }
-  assert.ok(kept() <= MONEY_EARN_PER_MIN * (8 * 12 + 60) / 60, `${kept()}p`);
-  // and an hour's idling doesn't save up an hour's wages
-  const was = kept();
-  tick(3600000); await save(was); tick(1000); await save(1e8);
-  assert.ok(kept() - was <= MONEY_EARN_PER_MIN * (MONEY_BANK_MIN + 0.1), `${kept() - was}p`);
+test('money online: only spending since the last save counts, never below nothing, never wound back', () => {
+  const kept = { moneyEarned: 300, moneySpent: 100 }; // (balance: £20 + £3 - £1 = £22)
+  assert.deepEqual(onlineMoney(kept, 5000, null), { moneyEarned: 300, moneySpent: 100, mark: 5000 }, 'the first save just marks where they are');
+  assert.deepEqual(onlineMoney(kept, 5120, 5000), { moneyEarned: 300, moneySpent: 220, mark: 5120 });
+  assert.deepEqual(onlineMoney(kept, 1e9, 5000), { moneyEarned: 300, moneySpent: START_POUNDS * 100 + 300, mark: 1e9 });
+  assert.deepEqual(onlineMoney(kept, 10, 5000), { moneyEarned: 300, moneySpent: 100, mark: 5000 });
+  assert.deepEqual(onlineMoney({}, 'lots', 0), { moneyEarned: 0, moneySpent: 0, mark: 0 });
 });
 
 test('money: the top-up for a cut starting amount still works', () => {
@@ -102,7 +86,7 @@ test('a hand-made save message can\'t give you money, records or a crown', async
   const b = await join('Ben');
   await room.message(b, JSON.stringify({ t: 'save', progress: { moneyEarned: 99999999, swingJump: 500, stars: 99999 }, equipped: ['crown'] }));
   const p = [...room.players.values()].find((x) => x.name === 'Guest 2'); // (Ben: the second guest in)
-  assert.equal(p.profile.progress.moneyEarned, 0);
+  assert.equal(p.profile.progress.moneyEarned ?? 0, 0);
   assert.equal(p.profile.progress.swingJump, undefined);
   assert.equal(p.profile.progress.stars, 0, 'online, stars only come as fast as anyone earns them');
   assert.deepEqual(p.profile.equipped, []);

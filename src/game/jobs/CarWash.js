@@ -15,6 +15,8 @@ export class CarWash {
   constructor(jobs) {
     this.jobs = jobs;
     this.name = 'car washing';
+    this.kind = 'wash';
+    this.route = [];
     this.hint = 'Go to the car with the orange light, then V scrubs each side of it';
     this.unable = 'Car washing: on foot only';
     this.act = 'scrub';
@@ -50,6 +52,7 @@ export class CarWash {
     const round = this.round(from);
     if (!round) return null;
     this.left = round.map((slot) => ({ slot, x: slot.x, z: slot.z, sides: washSpots(slot, this.type(slot)) }));
+    this.route = [...this.left];
     this.total = round.length;
     this.washed = this.earned = this.t = 0;
     this.time = bonusTime(round, from, WASH);
@@ -110,6 +113,7 @@ export class CarWash {
     if (!this.left.length) {
       const quick = this.washed === this.total && this.t <= this.time;
       if (quick) { this.jobs.money.earn(WASH.bonus); this.earned += WASH.bonus; }
+      this.jobs.report({ a: 'done', q: quick ? 1 : 0 });
       this.jobs.done(this.washed ? 'All clean!' : 'Nothing washed', this.earned, quick ? 'Nice and quick: bonus included' : this.washed ? 'No bonus this time, but they\'re gleaming' : 'You\'re meant to wash them, not drive them');
       return true;
     }
@@ -133,6 +137,7 @@ export class CarWash {
     if (s.car.sides.length) return;
     this.left = this.left.filter((c) => c !== s.car);
     this.washed++;
+    this.jobs.report({ a: 'do', i: this.route.indexOf(s.car) });
     money.earn(WASH.perCar);
     this.earned += WASH.perCar;
     sfx.ui('confirm');

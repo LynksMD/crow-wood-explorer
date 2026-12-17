@@ -73,10 +73,10 @@ try {
   });
   await page.evaluate(() => window.__crow.account.syncNow());
   s = await shows(page);
-  // (money: the server only takes it as fast as anyone could earn it, server/fairplay.js, so £15 a few seconds
-  // into a new account comes back trimmed. What matters here is that what it kept is Ann's, and stays Ann's)
+  // (money: her own save keeps what she earned in full, even £15 a few seconds into a new account: GitHub #115.
+  // Only what a lobby saw her earn is `verified`, server/jobs.js)
   annMoney = s.earned;
-  check('Ann\'s progress is saved to her account', annMoney > 0 && annMoney <= 1500 && s.crows === 3 && s.drift === 4321 && s.story === 1, JSON.stringify(s));
+  check('Ann\'s progress is saved to her account, every penny', annMoney === 1500 && s.crows === 3 && s.drift === 4321 && s.story === 1, JSON.stringify(s));
 
   await logOut(page);
   s = await shows(page);

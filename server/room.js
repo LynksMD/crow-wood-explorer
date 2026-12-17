@@ -8,7 +8,8 @@ import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
 import { SHOWDOWN, hitOnHim } from '../src/game/dayNightRules.js';
 import { STRIKES } from '../src/game/strike.js';
-import { earningSince, fairProgress, fairEquipped, witnessed, evidenceOf } from './fairplay.js';
+import { fairProgress, fairEquipped, witnessed, evidenceOf, onlineMoney } from './fairplay.js';
+import { startJob, seen, indoors, travelled, deliver, finish, SLACK as JOB_SLACK } from './jobs.js';
 
 /**
  * One online lobby (up to 4 players). Runs the same in the local Node server (server/dev.mjs)
@@ -153,6 +154,7 @@ export class Room {
       case 'kc': return this.onCaught(p, msg);
       case 'sd': return this.onShowdown(p, msg);
       case 'wait': return this.onWait(p, msg);
+      case 'job': return this.onJob(p, msg);
       case 'g': return this.games.message(p, msg);
       default: return undefined;
     }
@@ -215,8 +217,9 @@ export class Room {
     const p = {
       id: this.nextId++, token, account, name, character, conn, away: false,
       p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, resetAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
-      profile: fairProfile(profile, null, 0, this.now()), saveAt: this.now(), dirty: false, savedAt: 0, graceTimer: null,
+      profile: fairProfile(profile, null, this.now()), dirty: false, savedAt: 0, graceTimer: null,
       joinedAt: this.now(), seen: {}, wins: 0, // what the server saw them earn here (server/fairplay.js witnessed)
+      job: null, jobAt: -Infinity, spentMark: null, // the job it's watching them do (server/jobs.js), and money (fairplay.js onlineMoney)
     };
     p.base = { ...p.profile.progress }; // what they had when they joined: online progress only grows from here
     if (this.players.size === 0) { this.keeper = null; this.keeperDown = null; } // (a new lobby)
@@ -331,6 +334,7 @@ export class Room {
     }
     p.v = car;
     p.seat = seat;
+    if (p.job) seen(p.job, p, t); // (where they've been, for the job's deliveries: server/jobs.js)
     const pl = { t: 'pl', id: p.id, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v };
     if (seat) pl.ps = seat;
     if (p.space) pl.in = p.space;
@@ -393,6 +397,7 @@ export class Room {
       return;
     }
     p.travelAt = t;
+    if (p.job) { if (p.space) indoors(p.job, false, t); travelled(p.job); }
     p.p = pos;
     p.at = t;
     p.space = null; // (the game takes them out of any shop first)
@@ -426,6 +431,7 @@ export class Room {
     p.f = Number.isFinite(+msg.f) ? Math.round(+msg.f * 1000) / 1000 : p.f;
     p.s = 0;
     p.at = t;
+    if (p.job) seen(p.job, p, t);
     // tp: drawn there straight away, not sliding over from the kerb
     this.broadcast({ t: 'pl', id: p.id, p: pos, f: p.f, s: 0, m: 'car', v: i, tp: 1 }, p.id);
     for (const o of this.players.values()) {
@@ -470,6 +476,7 @@ export class Room {
       p.door = null;
     }
     p.spaceAt = t;
+    if (p.job) indoors(p.job, !!s, t);
     p.space = s;
     p.p = at;
     p.at = t;
@@ -691,14 +698,23 @@ export class Room {
     this.broadcast({ t: 'ch', id: p.id, character }, p.id);
   }
 
+  /**
+   * Their game saved its progress. Records, stars, crows… count as far as the server saw them earned
+   * (fairplay.js witnessed). Money is the server's own: what it saw them earn (onJob), less what they've
+   * said they spent since they joined (fairplay.js onlineMoney). What their game says they've earned is ignored.
+   */
   onSave(p, msg) {
     const t = this.now();
-    const minutes = (t - p.saveAt) / 60000; // (what they could have earned: since they joined, less what's been paid already)
-    const earned = p.profile?.progress?.moneyEarned;
     const before = JSON.stringify([recordsOf(p.profile?.progress), p.profile?.equipped || []]);
-    p.profile = fairProfile({ progress: msg.progress, equipped: msg.equipped }, p.profile?.progress, minutes, t,
+    const said = msg.progress && typeof msg.progress === 'object' && !Array.isArray(msg.progress) ? msg.progress : {};
+    const money = onlineMoney(p.profile?.progress, said.moneySpent, p.spentMark);
+    p.spentMark = money.mark;
+    const { moneyEarned: _e, moneySpent: _s, ...rest } = said;
+    // (the money first: sanitiseProfile keeps only the first 64 keys; none at all till there's some)
+    const progress = money.moneyEarned || money.moneySpent || 'moneyEarned' in (p.profile?.progress || {})
+      ? { moneyEarned: money.moneyEarned, moneySpent: money.moneySpent, ...rest } : rest;
+    p.profile = fairProfile({ progress, equipped: msg.equipped }, p.profile?.progress, t,
       { base: p.base, seen: p.seen, minutes: (t - p.joinedAt) / 60000, wins: p.wins });
-    p.saveAt = earningSince(p.saveAt, earned, p.profile.progress.moneyEarned, t);
     p.profile.name = p.name;
     p.profile.character = p.character;
     p.dirty = true;
@@ -706,6 +722,39 @@ export class Room {
     // new records or a different hat: tell the others (friends leaderboard, cosmetics)
     const rec = recordsOf(p.profile.progress), eq = p.profile.equipped;
     if (JSON.stringify([rec, eq]) !== before) this.broadcast({ t: 'rec', id: p.id, rec, eq }, p.id);
+  }
+
+  /**
+   * A job (src/game/jobs), as their game does it: { a: 'start', k, from, at } at the counter, { a: 'do', i }
+   * for each stop, { a: 'done', q } at the end, { a: 'end' } to pack it in. The server pays what it saw
+   * done, by the job's own rules (server/jobs.js), straight into the money it keeps for them, and tells
+   * them ({ t: 'job', a: 'paid', n, earned }). Anything it didn't see is just not paid.
+   */
+  onJob(p, msg) {
+    const t = this.now();
+    if (msg.a === 'start') {
+      if (t - p.jobAt < JOB_SLACK.every) return;
+      p.jobAt = t;
+      p.job = startJob(msg, { space: p.space, door: p.door, now: t });
+    } else if (msg.a === 'do' && p.job) {
+      this.pay(p, deliver(p.job, msg.i, t));
+    } else if (msg.a === 'done' && p.job) {
+      this.pay(p, finish(p.job, msg.q === 1 || msg.q === true, t));
+      p.job = null;
+    } else if (msg.a === 'end') {
+      p.job = null;
+    }
+  }
+
+  /** Wages the server saw earned: into the money it keeps for them (and saved, like any progress). */
+  pay(p, n) {
+    if (!(n > 0)) return;
+    const progress = p.profile.progress;
+    progress.moneyEarned = (Number.isFinite(progress.moneyEarned) && progress.moneyEarned > 0 ? Math.round(progress.moneyEarned) : 0) + n;
+    if (!Number.isFinite(progress.moneySpent)) progress.moneySpent = 0;
+    p.dirty = true;
+    this.persist(p, false);
+    this.send(p.conn, { t: 'job', a: 'paid', n, earned: progress.moneyEarned });
   }
 
   /** Writes the profile at most every 20 s (storage writes are limited on the free tier), and on leaving. */
@@ -746,9 +795,9 @@ export class Room {
  * A profile cleaned (sanitiseProfile) and made believable (server/fairplay.js): no money, records,
  * stars or cosmetics nobody could have earned. `before`: the progress we last kept for them.
  */
-export function fairProfile(raw, before, minutes, now, evidence = null) {
+export function fairProfile(raw, before, now, evidence = null) {
   const out = sanitiseProfile(raw);
-  out.progress = fairProgress(out.progress, { now, before, minutes });
+  out.progress = fairProgress(out.progress, { now, before });
   if (evidence) out.progress = witnessed(out.progress, { now, before, ...evidence }); // (online: only what was seen earned)
   out.equipped = fairEquipped(out.equipped, out.progress);
   return out;
