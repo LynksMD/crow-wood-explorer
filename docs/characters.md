@@ -180,7 +180,7 @@ The spec's `notes` field is committed, so keep it to a description of what the m
     "hair": { "style": "curly", "color": "#5e3d27", "volume": 1.0, "fringe": null },
         // style: short | curly | long | buzz | bald | ponytail | bun | quiff | crop | mop
         // crop: a short textured top with a fringe of locks, faded back and sides
-        // mop: a short messy cut, close sides with the ears showing, a fringe of flat locks lying forwards to just above the brows (Patrick)
+        // mop: a short cut, close sides with the ears showing, the top combed into one smooth swoop from a right parting across the forehead to the left temple (Patrick)
         // volume 0–2: how much it stands up (curly, short, quiff)
         // fringe: "swept" (short, quiff): a heavy fringe swept from a right parting to the left brow; under a cap it hangs out below the front
     "beard": null,             // or { "style": "stubble" | "short" | "full" | "moustache" | "goatee", "color": "#...", "weight": 1.0, "width": 1.0 }

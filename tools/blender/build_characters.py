@@ -51,8 +51,8 @@ on a bad spec or a failed build.
     },
     "hair":  { "style": "short",         short | curly | long | buzz | bald | ponytail | bun | quiff | crop | mop
                                          (crop: short textured top, faded back and sides;
-                                          mop: a short messy cut, short sides with the ears showing, a textured
-                                          top of wavy locks pushed forwards onto the upper forehead)
+                                          mop: a short cut, close sides with the ears showing, the top combed
+                                          into one smooth swoop from a right parting across the forehead)
                "color": "#5e3d27",
                "volume": 1.0,            0-2, how much the hair stands up (curly/quiff/short)
                "fringe": null },         "swept": a heavy fringe swept from a right parting across the
@@ -1331,9 +1331,9 @@ def build_mesh(spec, B):
                     w0 = (0.026 + 0.006 * R()) * hs
                     m.pipe([base, mid, tip], [w0, w0 * 0.75, 0.004 * hs], shades[int(R() * 3)], hw, seg=8)
         elif hstyle == 'mop':
-            # a short messy cut: close at the sides and back with the ears showing, a short textured
-            # top, and a fringe of flat locks lying forwards onto the upper forehead
-            hair_cap(hcol, hair_shape((0.012 + 0.005 * vol) * hs, 0.003 * hs, 0.0))
+            # a short cut: close at the sides and back with the ears showing, and the top combed into a
+            # swoop from a parting on the right across the forehead to the left temple
+            hair_cap(hcol, hair_shape((0.016 + 0.006 * vol) * hs, 0.003 * hs, 0.05 * vol))
             if not hat:
                 FR = rng(31)
                 shades = [shade(hcol, 0.82), shade(hcol, 0.9), hcol, mix(hcol, '#a8784c', 0.14)]
@@ -1343,26 +1343,24 @@ def build_mesh(spec, B):
 
                 def lock(ds, lifts, ws, col):
                     m.pipe([B.head_point(d, l * hs) for d, l in zip(ds, lifts)], [w * hs for w in ws], col, hw, seg=6)
-                # the fringe: broad flat locks from the crown, lying close, the tips on the upper forehead,
-                # combed a little over to his right
-                for k in range(13):
-                    t = k / 12
-                    u1 = lerp(-0.6, 0.58, t) + (FR() - 0.5) * 0.05
-                    v1 = 0.42 + 0.12 * abs(u1) ** 1.4 + (FR() - 0.5) * 0.05
-                    d1 = at(u1 - 0.08, v1)
-                    dm = at(u1 * 0.92 - 0.02, 0.6)
-                    d0 = Vector((u1 * 0.6 + 0.04, 0.9, -0.2)).normalized()
-                    w = 0.03 + 0.008 * FR()
-                    lock([d0, dm, d1], [0.011 + 0.003 * vol, 0.01, 0.005], [w, w * 0.95, 0.012],
-                         shades[int(FR() * 4)])
-                # texture on the top: short tufts pushed forwards
-                for k in range(12):
-                    a = lerp(-1.3, 1.3, k / 11) + (FR() - 0.5) * 0.2   # (the front half: lying forwards)
-                    d0 = Vector((math.sin(a) * 0.3, 0.95, 0.15)).normalized()
-                    d1 = Vector((math.sin(a) * 0.55, 0.8, -0.3)).normalized()
-                    w = 0.026 + 0.008 * FR()
-                    lock([d0, (d0 + d1).normalized(), d1], [0.009, 0.011 + 0.003 * vol, 0.008], [w, w, 0.01],
-                         shades[int(FR() * 4)])
+                # the swoop: one smooth sheet of hair from a parting on his right, arcing across the
+                # forehead to the left temple (a: back of the parting -> front edge, b: root -> tip),
+                # with strands combed along it on top for texture
+                def swoop(a_, b_, extra=0.0):
+                    ub, vb = lerp(0.46, 0.38, a_), lerp(0.9, 0.5, a_)
+                    ue, ve = lerp(-0.42, -0.74, a_), lerp(0.66, 0.36, a_ ** 0.9)
+                    um, vm = lerp(ub, ue, 0.45), lerp(vb, ve, 0.45) + 0.06
+                    q = 1 - b_
+                    u = q * q * ub + 2 * q * b_ * um + b_ * b_ * ue
+                    v = q * q * vb + 2 * q * b_ * vm + b_ * b_ * ve
+                    thick = (0.012 + 0.016 * math.sin(math.pi * min(1.0, b_ * 1.15)) + 0.004 * vol) * (1 - 0.55 * b_ ** 3)
+                    return B.head_point(at(u, v), (thick + extra) * hs)
+                m.grid(lambda a_, b_: swoop(a_, b_), 10, 8, hcol, hw, lambda c: hc)
+                for k in range(7):
+                    a_ = (k + 0.5) / 7 + (FR() - 0.5) * 0.05
+                    pts = [swoop(a_, b_, 0.002) for b_ in (0.08, 0.32, 0.56, 0.8, 0.98)]
+                    m.pipe(pts, [0.008 * hs, 0.012 * hs, 0.011 * hs, 0.008 * hs, 0.003 * hs],
+                           (shade(hcol, 0.9), hcol, mix(hcol, '#a8784c', 0.1))[k % 3], hw, seg=6)
         elif hstyle == 'curly':
             hair_cap(dark, hair_shape(0.014 * hs, 0.003 * hs, 0.0))
             shades = [shade(hcol, 0.8), hcol, mix(hcol, '#a0714a', 0.22)]
