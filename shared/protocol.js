@@ -37,6 +37,8 @@
  *    a guest's profile is keyed by token as before)
  *   kp { … } (the keeper, from the host) · kc {} (the keeper caught you) · sd { a, id, won? } (player id's showdown with him; won: he's out for the night)
  *   (welcome.down: someone beat the keeper tonight, so the park's open)
+ *   (welcome.admin / a player's admin: 1: signed in to an admin account (ADMIN_ACCOUNTS): the name glows gold. Only the
+ *    server sets it, from the account; picking Patrick, the admin character, doesn't)
  *   clock { clock, id }   player id skipped the night or the day: the lobby's park clock is now `clock` (minutes since Monday 00:00)
  *   full { max } · nolobby {} · bad { why }
  *   join { player } · leave { id } · away { id } · back { id } · host { id }
@@ -51,6 +53,9 @@ export const SEND_HZ = 15; // position updates per second
 export const MAP_LIMIT = 640; // metres from the centre (the map is ±560 m)
 export const MAX_MSG_BYTES = 4096;
 export const NAME_MAX = 16;
+/** Accounts (usernames, lower case) whose name glows gold online: the game's admin. Only the server decides it. */
+export const ADMIN_ACCOUNTS = ['patrick'];
+export const isAdminAccount = (username) => typeof username === 'string' && ADMIN_ACCOUNTS.includes(username.toLowerCase());
 // Fastest legitimate movement per mode (m/s), with slack for frame hitches; travel uses `tp`.
 export const MODE_SPEED = { walk: 13, car: 40 };
 /**

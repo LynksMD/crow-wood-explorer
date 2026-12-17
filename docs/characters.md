@@ -38,7 +38,7 @@ Every character has seven stats from 0 to 10, in `characters.json`:
 
 **Legends** skip the budget: `"legend": true` on a character lets its stats add up to anything (still 0–10 each). Bobby has Pace, Stamina, Strength and Brawling at 10. Patrick, the game's admin, has every stat at 10 except Hunger, which stays at 6 (above 6 is a drawback: you get peckish). Keep it rare, or the budget stops meaning anything.
 
-**The admin:** `"admin": true` (Patrick only) makes the character's name glow gold wherever it shows: the character card and detail panel, your name on the HUD, your name tag over your head online and in the lobby list. It's cosmetic and goes with the character, so anyone who picks Patrick gets the gold name (`.admin-name` and `.label-admin` in `src/style.css`).
+**The admin:** `"admin": true` (Patrick only) makes the character's name glow gold on the character card and detail panel. Anyone can play as Patrick, but the gold player name goes with the admin **account**, not the character: only someone signed in to an account in `ADMIN_ACCOUNTS` (`shared/protocol.js`: `Patrick`) gets the gold name on the HUD, over their head online and in the lobby list, whichever character they play. Online, the lobby server sets it from the signed-in account (`admin: 1` in `welcome` and on each player), so it can't be faked from the browser (`.admin-name` and `.label-admin` in `src/style.css`).
 
 | Stat | Changes | At 0 | At 6 | At 10 |
 |---|---|---|---|---|

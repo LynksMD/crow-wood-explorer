@@ -47,7 +47,7 @@ import { STORY_ON } from './game/story/enabled.js';
 import { HideSeek } from './game/hide/HideSeek.js';
 import { Brawl } from './game/Brawl.js';
 import { John } from './game/John.js';
-import { normaliseCode } from '../shared/protocol.js';
+import { normaliseCode, isAdminAccount } from '../shared/protocol.js';
 import './style.css';
 
 const hud = new Hud({ config });
@@ -197,7 +197,11 @@ async function main() {
     },
   });
 
-  hud.setCharacterName(library.get(playerCharId).name, library.get(playerCharId).admin);
+  // the character's name; gold only when signed in to the admin account (shared/protocol.js ADMIN_ACCOUNTS), not for
+  // whoever picks Patrick, the admin character
+  const showCharacterName = () => hud.setCharacterName(library.get(playerCharId).name, isAdminAccount(account.user?.username));
+  showCharacterName();
+  account.addEventListener('change', showCharacterName);
   /** Play as another character: its look and its stats (see characters/stats.js). */
   const useCharacter = async (id) => {
     if (id === playerCharId || !library.get(id)) return;
@@ -205,7 +209,7 @@ async function main() {
     player.setCharacter(await getCharacter(id));
     shepVan?.setCharacter(id); // (playing as Shep: his van turns up nearby)
     online?.characterChanged();
-    hud.setCharacterName(library.get(id).name, library.get(id).admin);
+    showCharacterName();
     saveStore.set('character', id);
   };
   // signed in or out: play as the character that save had

@@ -2,7 +2,7 @@ import {
   PROTOCOL_VERSION, MAX_PLAYERS, GRACE_MS, MAX_MSG_BYTES, MODE_SPEED, NAME_MAX,
   cleanText, cleanCharacter, cleanPos, cleanVec, cleanRide, cleanNums, PLAY_ID,
   ROOM_MIN_X, ROOM_EXIT_RANGE, cleanSpace, MAP_LIMIT,
-  parkClock, WEEK, WAIT_LIMITS, CAR_RESET, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS,
+  parkClock, WEEK, WAIT_LIMITS, CAR_RESET, KEEPER_STATES, KEEPER_REACH, KEEPER_LINES_MAX, nightOf, parkShutAt, FIGHT_MIN_MS, isAdminAccount,
 } from '../shared/protocol.js';
 import { recordsOf } from '../shared/records.js';
 import { Games } from './games.js';
@@ -205,6 +205,8 @@ export class Room {
       const a = c.accountId && this.accounts ? await this.accounts.load(c.accountId) : null;
       if (a) { account = { id: c.accountId, username: a.username }; profile = a.profile; } else profile = this.profiles ? await this.profiles.load(token) : null;
     } catch (err) { this.log('profile load failed', err); }
+    // a guest token already claimed into an account (sign-up): it's spent, so this browser plays on with a new one
+    if (profile?.claimed === true) { profile = null; token = randomToken(); }
     c.joining = false;
     if (!this.conns.has(conn)) return; // left while we were loading
     if (this.players.size >= MAX_PLAYERS) {
@@ -216,6 +218,7 @@ export class Room {
     const name = this.uniqueName(account ? account.username : this.guestName(), null);
     const p = {
       id: this.nextId++, token, account, name, character, conn, away: false,
+      admin: !!account && isAdminAccount(account.username), // (the admin account: their name glows gold)
       p: null, f: 0, s: 0, m: 'walk', v: null, seat: 0, at: 0, travelAt: -Infinity, resetAt: -Infinity, kickAt: [], actAt: [], ballAt: 0, sayAt: 0,
       profile: fairProfile(profile, null, this.now()), dirty: false, savedAt: 0, graceTimer: null,
       joinedAt: this.now(), seen: {}, wins: 0, // what the server saw them earn here (server/fairplay.js witnessed)
@@ -259,13 +262,14 @@ export class Room {
       keeper: this.keeper && this.now() - this.keeperAt < 5000 ? this.keeper : null,
       down: this.keeperDownTonight() || undefined,
       account: p.account ? { username: p.account.username } : null,
+      admin: p.admin ? 1 : undefined,
     };
   }
 
   summary(p) {
     return {
       id: p.id, name: p.name, character: p.character, p: p.p, f: p.f, s: p.s, m: p.m, v: p.v, ...(p.seat ? { ps: p.seat } : {}), away: p.away, in: p.space || null,
-      rec: recordsOf(p.profile?.progress), eq: p.profile?.equipped || [],
+      rec: recordsOf(p.profile?.progress), eq: p.profile?.equipped || [], ...(p.admin ? { admin: 1 } : {}),
     };
   }
 
