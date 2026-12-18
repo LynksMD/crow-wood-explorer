@@ -178,7 +178,7 @@ export class FollowCamera {
       const x = _focus.x + _dir.x * d, y = _focus.y + _dir.y * d, z = _focus.z + _dir.z * d;
       // thin things don't yank the camera in: in a car lamp posts, bollards and thin trunks flashing
       // past; on foot posts and poles (a monkey-bar upright behind you put the camera in your head)
-      if (y < 0.25 || col.blocksCamera(x, y, z, 0.32, this.vehicle ? 0.5 : THIN_POST)) {
+      if (y < (this.world.heightAt?.(x, z) ?? 0) + 0.25 || col.blocksCamera(x, y, z, 0.32, this.vehicle ? 0.5 : THIN_POST)) {
         allowed = Math.max(0.6, d - 0.35);
         break;
       }
@@ -189,7 +189,8 @@ export class FollowCamera {
     this.currentDistance = Math.min(this.currentDistance, allowed + 0.05);
 
     this.camera.position.copy(_focus).addScaledVector(_dir, this.currentDistance);
-    if (this.camera.position.y < 0.35) this.camera.position.y = 0.35;
+    const floor = (this.world.heightAt?.(this.camera.position.x, this.camera.position.z) ?? 0) + 0.35; // not into the hill behind you
+    if (this.camera.position.y < floor) this.camera.position.y = floor;
     if (this.shake > 0.001) {
       const s = this.shake * 0.35;
       this.camera.position.x += (Math.random() - 0.5) * s;

@@ -176,7 +176,7 @@ export class Onboarding {
     const p = this.player.position;
     const d = Math.hypot(poi.x - p.x, poi.z - p.z);
     if (d < 4 || d > 70) return [];
-    const y = poi.live ? poi.live().y + 3.5 : (poi.y ?? 4);
+    const y = poi.live ? poi.live().y + 3.5 : this.world.heightAt(poi.x, poi.z) + (poi.y ?? 4);
     this._label ||= { id: 'goal', kind: 'goal', text: '▼', position: new this.player.position.constructor(), maxDist: 90 };
     this._label.position.set(poi.x, y, poi.z);
     return [this._label];

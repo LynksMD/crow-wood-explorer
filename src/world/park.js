@@ -542,7 +542,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
       const place = (fu, fv, r2, fn, ...args) => {
         const [x, z] = P(fu, fv);
         if (!pointInPolygon(x, z, a.rings)) return;
+        const m0 = eq.mark();
         fn(eq, frame(x, z, rot + r2), rot + r2, ...args);
+        eq.rigid(m0, x, z); // stands level on the ground there (drape.js)
         // see: an open frame the camera can look through (it still stops you walking into it)
         colliders.push({ x, z, r: fn === roundabout ? 0.95 : fn === springer ? 0.3 : 0.35, h: fn === roundabout ? 0.4 : undefined, see: true });
         const def = PLAY.get(fn);
@@ -602,7 +604,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
             for (let k = 0; k < 14; k++) { const t = (k / 14) * Math.PI * 2; bed.push([bx + Math.cos(t) * 2.6, bz + Math.sin(t) * 1.8]); }
             groundPoly(gravel, bed, 0.032, 1.5);
             hardMask?.polygon(bed);
+            const m0 = eq.mark();
             cordyline(eq, frame(bx, bz, 0), 0);
+            eq.rigid(m0, bx, bz);
             for (let k = 0; k < 4; k++) trees.push({ x: bx + Math.cos(k * 1.7) * 1.6, z: bz + Math.sin(k * 1.7) * 1.1, species: 'bush', scale: 0.55 + rnd() * 0.25 });
           }
         } else kit.run(x0, z0, x1, z1, 'railing', { tint: '#6c95c2', clearance: 0.2 });
@@ -702,7 +706,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
       for (const g of goals) {
         // local -z must point into the court: rot such that (sin r, cos r) = outward normal
         const rot = Math.atan2(-g.nx, -g.nz);
+        const m0 = eq.mark();
         cageGoal(eq, frame(g.x, g.z, rot), rot, g.width, g.height);
+        eq.rigid(m0, g.x, g.z);
         for (const s of [-1, 1]) {
           const px = g.x + g.dx * (g.width / 2) * s, pz = g.z + g.dz * (g.width / 2) * s;
           colliders.push({ x: px, z: pz, r: 0.09, h: 3.85 });
@@ -763,7 +769,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
       for (const s of [-1, 1]) {
         const [x, z] = ob.at(s > 0 ? ob.u1 - 0.1 : ob.u0 + 0.1, (ob.v0 + ob.v1) / 2);
         const T = frame(x, z, ob.rot + Math.PI / 2);
+        const m0 = eq.mark();
         rugbyPosts(eq, T);
+        eq.rigid(m0, x, z);
         for (const lx of [-2.8, 2.8]) { const [cx, , cz] = T(lx, 0, 0); colliders.push({ x: cx, z: cz, r: 0.12, h: 10 }); }
       }
       if (a.fence === 'security') {
@@ -783,7 +791,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
       for (const s of [-1, 1]) {
         const [x, z] = ob.at(s > 0 ? ob.u1 - 0.06 : ob.u0 + 0.06, (ob.v0 + ob.v1) / 2); // posts on the painted goal line
         const r = ob.rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2); // goal frame's +z (the net) points out of the pitch
+        const m0 = eq.mark();
         goal(kit, eq, x, z, r, w, h);
+        eq.rigid(m0, x, z);
         // the goal mouth, for goal confetti (src/game/Football.js): along the line, inward normal
         pitchGoals.push({ x, z, dx: Math.cos(r), dz: -Math.sin(r), nx: -Math.sin(r), nz: -Math.cos(r), half: w / 2, height: h, depth: Math.min(1.5, h * 0.8) });
         const T = frame(x, z, r);
@@ -839,7 +849,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
     if (e.type !== 'pavilion') continue;
     const p = projection.toLocal(e.lat, e.lon);
     const rot = ((e.rotation || 0) * Math.PI) / 180, L = e.length || 9, W = e.width || 4;
+    const m0 = eq.mark();
     pavilion(eq, p.x, p.z, rot, L, W);
+    eq.rigid(m0, p.x, p.z);
     const T = frame(p.x, p.z, rot);
     const corners = [[-L / 2, -W / 2], [L / 2, -W / 2], [L / 2, W / 2], [-L / 2, W / 2]].map(([u, v]) => { const q = T(u - 0.15 * Math.sign(u), 0, v + 0.15 * Math.sign(v)); return [q[0], q[2]]; });
     collision.addPolygon([corners], 3.6);

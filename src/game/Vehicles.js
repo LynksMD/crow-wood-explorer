@@ -1606,8 +1606,9 @@ class Vehicle {
     const s = this.state, T = this.type, w = this.mgr.world;
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw), rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
     const half = T.wheelbase / 2, hw = T.width / 2 - 0.1;
-    const hF = w.heightAt(s.x + fx * half, s.z + fz * half), hB = w.heightAt(s.x - fx * half, s.z - fz * half);
-    const hR = w.heightAt(s.x + rx * hw, s.z + rz * hw), hL = w.heightAt(s.x - rx * hw, s.z - rz * hw);
+    const at = this.ground ?? undefined; // (on a bridge, or in the cutting under it)
+    const hF = w.heightAt(s.x + fx * half, s.z + fz * half, at), hB = w.heightAt(s.x - fx * half, s.z - fz * half, at);
+    const hR = w.heightAt(s.x + rx * hw, s.z + rz * hw, at), hL = w.heightAt(s.x - rx * hw, s.z - rz * hw, at);
     const y = this.bike ? (hF + hB) / 2 : (hF + hB + hR + hL) / 4;
     const local = this.driver === null || this.driver === 'me'; // simulated here (not someone else's)
     if (this.ground === null || dt <= 0) {

@@ -185,6 +185,129 @@ function paint(features, { minX, minZ, size, pixels, blur, mode }) {
   return canvas;
 }
 
+/**
+ * The ground on the real terrain (terrain.js): one vertex per DTM sample (2 m), each cell split along its
+ * (i, j)–(i+1, j+1) diagonal, as Terrain.ground() interpolates. Uvs run (0,0)–(1,1) across the map with v
+ * up the map (−z), as on the flat plane.
+ *
+ * The full grid is ~1M triangles, so it's cut into tiles (TILE cells square) that share one vertex buffer,
+ * each with four levels of detail (every 1st, 2nd, 4th, 8th sample) in one index buffer; just before a tile
+ * is drawn it picks a level from the camera's distance (LOD_RANGE) by its draw range. Every level keeps the
+ * tile's border at full detail (the coarse cells along it are fanned to the border samples), so tiles at
+ * different levels still meet exactly. Close up (where things are draped on the ground) it's the full grid.
+ */
+const TILE = 104; // cells: 208 m at 2 m (the 729-sample grid is 7 × 7 tiles)
+const LOD_STEPS = [1, 2, 4, 8];
+const LOD_RANGE = [200, 450, 800]; // m from the camera to the tile's box: beyond each, the next level
+
+export function terrainTiles(grid, mapMin, mapSize) {
+  const { n, step, minX, minZ, h } = grid;
+  const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2);
+  const H = (i, j) => h[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
+  for (let j = 0, v = 0; j < n; j++) {
+    for (let i = 0; i < n; i++, v++) {
+      const x = minX + i * step, z = minZ + j * step;
+      pos[v * 3] = x; pos[v * 3 + 1] = h[v]; pos[v * 3 + 2] = z;
+      // normal from the slope either side
+      const dx = (H(i + 1, j) - H(i - 1, j)) / (2 * step), dz = (H(i, j + 1) - H(i, j - 1)) / (2 * step);
+      const l = Math.sqrt(dx * dx + 1 + dz * dz);
+      nor[v * 3] = -dx / l; nor[v * 3 + 1] = 1 / l; nor[v * 3 + 2] = -dz / l;
+      uv[v * 2] = (x - mapMin.x) / mapSize; uv[v * 2 + 1] = 1 - (z - mapMin.z) / mapSize;
+    }
+  }
+  const attrs = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 3), uv: new THREE.BufferAttribute(uv, 2) };
+  const V = (i, j) => j * n + i;
+  const tiles = [];
+  const cells = n - 1;
+  for (let j0 = 0; j0 < cells; j0 += TILE) {
+    for (let i0 = 0; i0 < cells; i0 += TILE) {
+      const i1 = Math.min(cells, i0 + TILE), j1 = Math.min(cells, j0 + TILE);
+      const idx = [], ranges = [];
+      for (const want of LOD_STEPS) {
+        // the coarsest step that divides the tile and leaves at least 2 coarse cells across it
+        let s = want;
+        while (s > 1 && ((i1 - i0) % s || (j1 - j0) % s || (i1 - i0) / s < 2 || (j1 - j0) / s < 2)) s >>= 1;
+        const start = idx.length;
+        tileLevel(idx, V, i0, j0, i1, j1, s);
+        ranges.push([start, idx.length - start]);
+      }
+      const g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(attrs)) g.setAttribute(k, a);
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+      let y0 = Infinity, y1 = -Infinity;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const y = h[V(i, j)]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      g.boundingBox = new THREE.Box3(new THREE.Vector3(minX + i0 * step, y0, minZ + j0 * step), new THREE.Vector3(minX + i1 * step, y1, minZ + j1 * step));
+      g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+      g.userData.lod = ranges;
+      g.setDrawRange(...ranges[0]);
+      tiles.push(g);
+    }
+  }
+  return tiles;
+}
+
+/**
+ * One level of a tile: a grid every `s` samples; coarse cells on the tile's border are fanned from an inner
+ * corner to every border sample along their edge(s). Wound as the full grid: (a, d, b), (a, c, d).
+ */
+function tileLevel(out, V, i0, j0, i1, j1, s) {
+  for (let cj = j0; cj < j1; cj += s) {
+    for (let ci = i0; ci < i1; ci += s) {
+      const top = cj === j0, bottom = cj + s === j1, left = ci === i0, right = ci + s === i1;
+      const a = V(ci, cj), b = V(ci + s, cj), c = V(ci, cj + s), d = V(ci + s, cj + s);
+      if (s === 1 || !(top || bottom || left || right)) { out.push(a, d, b, a, c, d); continue; }
+      // the cell's outline, A → C → D → B (down the left, along the bottom, up the right, back along the
+      // top), with the border samples on its border edges
+      const ring = [[ci, cj, 'A']];
+      for (let k = 1; k < s && left; k++) ring.push([ci, cj + k]);
+      ring.push([ci, cj + s, 'C']);
+      for (let k = 1; k < s && bottom; k++) ring.push([ci + k, cj + s]);
+      ring.push([ci + s, cj + s, 'D']);
+      for (let k = 1; k < s && right; k++) ring.push([ci + s, cj + s - k]);
+      ring.push([ci + s, cj, 'B']);
+      for (let k = 1; k < s && top; k++) ring.push([ci + s - k, cj]);
+      // fan from a corner whose own two edges are both inside the tile (so no fan triangle is flat)
+      const free = { A: !top && !left, C: !left && !bottom, D: !bottom && !right, B: !right && !top };
+      const at = ring.findIndex((p) => p[2] && free[p[2]]);
+      const m = ring.length, o = (k) => { const p = ring[(at + k) % m]; return V(p[0], p[1]); };
+      for (let k = 1; k < m - 1; k++) out.push(o(0), o(k), o(k + 1));
+    }
+  }
+}
+
+/** A ring from the terrain grid's edge out to ±S, each edge vertex carried straight outwards at its height. */
+function skirtGeometry(grid, S) {
+  const { n, step, minX, minZ, h } = grid;
+  const maxX = minX + (n - 1) * step, maxZ = minZ + (n - 1) * step;
+  // the edge, anticlockwise seen from above starting at the north-west corner
+  const edge = [];
+  for (let i = 0; i < n - 1; i++) edge.push([i, 0]);
+  for (let j = 0; j < n - 1; j++) edge.push([n - 1, j]);
+  for (let i = n - 1; i > 0; i--) edge.push([i, n - 1]);
+  for (let j = n - 1; j > 0; j--) edge.push([0, j]);
+  const pos = [], idx = [];
+  for (const [i, j] of edge) {
+    const x = minX + i * step, z = minZ + j * step, y = h[j * n + i] - 0.02;
+    // pushed out along the side it's on (corners diagonally)
+    const ox = i === 0 ? -S : i === n - 1 ? S : x, oz = j === 0 ? -S : j === n - 1 ? S : z;
+    pos.push(x, y, z, x === ox ? x : ox, y, z === oz ? z : oz);
+  }
+  void maxX; void maxZ;
+  const m = edge.length;
+  for (let k = 0; k < m; k++) {
+    const a = k * 2, b = a + 1, c = ((k + 1) % m) * 2, d = c + 1;
+    idx.push(a, b, d, a, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // the skirt is seen from above: make sure its faces point up
+  const nr = g.attributes.normal;
+  if (nr.getY(0) < 0) { const ix = g.index.array; for (let t = 0; t < ix.length; t += 3) { const tmp = ix[t + 1]; ix[t + 1] = ix[t + 2]; ix[t + 2] = tmp; } g.computeVertexNormals(); }
+  return g;
+}
+
 export function buildGround(features, { mapMin, mapSize, textures, anisotropy, terrain = null }) {
   const opts = { minX: mapMin.x, minZ: mapMin.z, size: mapSize };
   const colorCanvas = paint(features, { ...opts, pixels: 4096, blur: 1.2, mode: 'color' });
@@ -304,7 +427,8 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
   mat.customProgramCacheKey = () => `ground-v5-${shaped}-${WET_KEY}`;
 
   let geo;
-  if (shapes.length && !overlap) {
+  if (terrain?.grid) geo = null;
+  else if (shapes.length && !overlap) {
     const plane = new THREE.Shape(), x0 = mapMin.x, y0 = mapMin.z, x1 = x0 + mapSize, y1 = y0 + mapSize;
     plane.moveTo(x0, y0); plane.lineTo(x1, y0); plane.lineTo(x1, y1); plane.lineTo(x0, y1); plane.closePath();
     for (const sh of shapes) {
@@ -325,10 +449,27 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
     geo = new THREE.PlaneGeometry(mapSize, mapSize, 1, 1);
     geo.rotateX(-Math.PI / 2);
   }
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  mesh.name = 'ground';
-  mesh.matrixAutoUpdate = false;
+  const ground = [];
+  const tileGeos = geo ? [geo] : terrainTiles(terrain.grid, mapMin, mapSize);
+  const _p = new THREE.Vector3();
+  for (const g of tileGeos) {
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.receiveShadow = true;
+    mesh.name = 'ground';
+    mesh.matrixAutoUpdate = false;
+    mesh.userData.onTerrain = true;
+    const lod = g.userData.lod;
+    if (lod) {
+      // the level of detail for this camera (the main view and its depth pre-pass see the same one)
+      mesh.onBeforeRender = (r, sc, camera) => {
+        const d = g.boundingBox.distanceToPoint(_p.setFromMatrixPosition(camera.matrixWorld));
+        let k = 0;
+        while (k < LOD_RANGE.length && d > LOD_RANGE[k]) k++;
+        g.setDrawRange(...lod[k]);
+      };
+    }
+    ground.push(mesh);
+  }
 
   const extra = [];
   const pg = terrain?.patchGeometry(mapMin, mapSize);
@@ -343,19 +484,26 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
     patch.receiveShadow = patch.castShadow = true;
     patch.name = 'ground-shapes';
     patch.matrixAutoUpdate = false;
+    patch.userData.onTerrain = true;
     extra.push(patch);
   }
 
-  // a wide flat skirt just under the map; holes under dips so it doesn't cover them
-  const skirt = new THREE.Shape(), S = mapSize * 4;
-  skirt.moveTo(-S, -S); skirt.lineTo(S, -S); skirt.lineTo(S, S); skirt.lineTo(-S, S); skirt.closePath();
-  for (const sh of terrain?.shapes || []) if (sh.height < 0) skirt.holes.push(new THREE.Path().absarc(sh.x, -sh.z, sh.radius - 0.05, 0, Math.PI * 2, true));
-  const outer = new THREE.ShapeGeometry(skirt, 24);
-  outer.rotateX(-Math.PI / 2);
-  outer.translate(0, -0.08, 0);
+  // a wide skirt round the map (on real ground, a ring that carries the map's edge outwards);
+  // on a flat map a plane just under it, with holes under dips so it doesn't cover them
+  let outer;
+  if (terrain?.grid) outer = skirtGeometry(terrain.grid, mapSize * 4);
+  else {
+    const skirt = new THREE.Shape(), S = mapSize * 4;
+    skirt.moveTo(-S, -S); skirt.lineTo(S, -S); skirt.lineTo(S, S); skirt.lineTo(-S, S); skirt.closePath();
+    for (const sh of terrain?.shapes || []) if (sh.height < 0) skirt.holes.push(new THREE.Path().absarc(sh.x, -sh.z, sh.radius - 0.05, 0, Math.PI * 2, true));
+    outer = new THREE.ShapeGeometry(skirt, 24);
+    outer.rotateX(-Math.PI / 2);
+    outer.translate(0, -0.08, 0);
+  }
   const surround = new THREE.Mesh(outer, new THREE.MeshStandardMaterial({ color: new THREE.Color('#5a7a37').multiply(new THREE.Color(...TURF_TINT)), roughness: 1 }));
   surround.receiveShadow = true;
   surround.name = 'surround';
+  surround.userData.onTerrain = true;
 
   // CPU copies for grass placement / colour sampling
   const maskData = maskCanvas.getContext('2d').getImageData(0, 0, maskCanvas.width, maskCanvas.height);
@@ -365,7 +513,7 @@ export function buildGround(features, { mapMin, mapSize, textures, anisotropy, t
   const colorData = small.getContext('2d').getImageData(0, 0, 1024, 1024);
 
   return {
-    meshes: [mesh, ...extra, surround],
+    meshes: [...ground, ...extra, surround],
     /** Samples the surface at world (x, z): { grass (0–1 length or 0), soil, hard, color [r,g,b] 0–255 }. */
     sample(x, z) {
       const u = (x - mapMin.x) / mapSize, v = (z - mapMin.z) / mapSize;

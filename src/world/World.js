@@ -3,7 +3,8 @@ import { configureAlphaCoverage } from '../core/alphaCoverage.js';
 import { parseOSM, pointInPolygon, areaTest } from './osm.js';
 import { paintMap } from './mapPainter.js';
 import { buildGround } from './ground.js';
-import { Terrain } from './terrain.js';
+import { Terrain, terrainReady } from './terrain.js';
+import { drapeObject } from './drape.js';
 import { buildRoads, sidewalks } from './roads.js';
 import { buildBuildings } from './buildings.js';
 import { buildShopfronts } from './shopfronts.js';
@@ -194,6 +195,9 @@ export class World {
     this.models = models;
     // measured roof and tree heights (public/data/lidar.json, downloading since page load)
     this.lidar = await lidarReady;
+    // the real shape of the ground (public/data/terrain.bin): everything below is draped over it
+    this.terrain.setGrid(await terrainReady);
+    this.collision.groundAt = (x, z) => this.terrain.ground(x, z); // collision heights are above the ground
     this.lidarBuildings = applyLidarHeights(this.features.buildings, this.lidar);
     const steps = [
       ['Shaping the ground', () => this.buildGround()],
@@ -213,6 +217,8 @@ export class World {
     const signs = []; // their material only gets its texture (a different shader) at atlas.finalize()
     const isSign = (o) => (Array.isArray(o.material) ? o.material : [o.material]).some((m) => this.atlas.materials.includes(m));
     const handOver = () => {
+      // built flat: put each new mesh on the real ground before it's shown (drape.js)
+      for (const o of this.group.children.slice(built)) drapeObject(o, this.terrain);
       const fresh = this.group.children.slice(built).filter((o) => {
         if (!isSign(o)) return true;
         signs.push(o);
@@ -317,7 +323,7 @@ export class World {
     this.cage = park.cage;
     // every goal mouth a ball can go in: the cage's two, then the grass pitches' (goal confetti)
     this.goalMouths = [...(park.cage?.goals || []), ...park.pitchGoals];
-    this.gates = new SwingGates(this.collision);
+    this.gates = new SwingGates(this.collision, (x, z) => this.terrain.ground(x, z));
     for (const g of park.swingGates) this.gates.add(g);
   }
 
@@ -468,7 +474,7 @@ export class World {
       trees.push({ x: t.x, z: t.z, scale: t.scale, species: t.species || pickSpecies(setting, rnd()) });
     }
 
-    this.trees = new TreeField(trees, { textures: this.textures, uniforms: this.uniforms });
+    this.trees = new TreeField(trees, { textures: this.textures, uniforms: this.uniforms, height: (x, z) => this.terrain.ground(x, z) });
     this.group.add(this.trees.group);
     for (const t of trees) {
       if (t.species !== 'bush') this.collision.addCircle(t.x, t.z, 0.32 * (t._scale || 1));
@@ -481,8 +487,9 @@ export class World {
   }
 
   /** Ground height at (x, z): 0 except on hand-placed mounds and dips. */
-  heightAt(x, z) {
-    return this.terrain ? this.terrain.heightAt(x, z) : 0;
+  /** The surface at (x, z); y (the asker's height now) picks a bridge deck or the ground under it. */
+  heightAt(x, z, y) {
+    return this.terrain ? this.terrain.heightAt(x, z, y) : 0;
   }
 
   /** True if (x, z) is within `d` metres of a building wall (keeps trees off houses). */

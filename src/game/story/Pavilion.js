@@ -38,6 +38,7 @@ export class Pavilion {
     this.rot = ((e.rotation || 0) * Math.PI) / 180;
     const c = Math.cos(this.rot), s = Math.sin(this.rot);
     this.c = c; this.s = s; this.ax = a.x; this.az = a.z;
+    this.y0 = world.terrain?.ground?.(a.x, a.z) ?? 0; // the building stands level on the ground here (world/drape.js)
     this.state = 'ground'; // 'ground' | 'pipe' | 'roof' | 'down' (climbing down) | 'drop' (jumping off)
     this.game = null;
     this.taps = new SideTaps();
@@ -46,7 +47,7 @@ export class Pavilion {
     this.top = this.at(...TOP);
     this.wallYaw = Math.atan2(-(this.pipe.x - this.foot.x), -(this.pipe.z - this.foot.z)); // facing the wall
     this.surface = {
-      heightAt: (x, z) => { const [lx, lz] = this.local(x, z); return inRect(CAFE, lx, lz, 0.1) ? CAFE_ROOF : ROOF; },
+      heightAt: (x, z) => { const [lx, lz] = this.local(x, z); return this.y0 + (inRect(CAFE, lx, lz, 0.1) ? CAFE_ROOF : ROOF); },
       clamp: (x, z) => this.clamp(x, z),
     };
     this.buildPipe();
@@ -128,6 +129,7 @@ export class Pavilion {
     shoe.rotation.x = 0.5;
     g.add(hopper, shoe);
     g.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+    g.position.y = this.y0;
     g.updateMatrixWorld(true);
     this.scene.add(g);
     this.group = g;
@@ -197,12 +199,13 @@ export class Pavilion {
 
   startClimb() {
     const pl = this.player;
-    this.game = new ClimbGame({ top: ROOF, climbTime: pl.mods?.climbTime || 1 });
+    const foot = this.world.heightAt(this.foot.x, this.foot.z);
+    this.game = new ClimbGame({ top: this.y0 + ROOF - foot, climbTime: pl.mods?.climbTime || 1 }); // (the climb is measured from your feet)
     this.taps = new SideTaps();
     this.att = pl.attach('Climb');
     this.att.rate = 0;
     pl.facing = this.wallYaw;
-    pl.position.set(this.foot.x * 0.35 + this.pipe.x * 0.65, this.world.heightAt(this.foot.x, this.foot.z), this.foot.z * 0.35 + this.pipe.z * 0.65);
+    pl.position.set(this.foot.x * 0.35 + this.pipe.x * 0.65, foot, this.foot.z * 0.35 + this.pipe.z * 0.65);
     this.base = pl.position.y;
     this.state = 'pipe';
     this.pulls = 0;
@@ -260,7 +263,7 @@ export class Pavilion {
   toRoof() {
     const pl = this.player;
     pl.detach();
-    pl.position.set(this.top.x, ROOF, this.top.z);
+    pl.position.set(this.top.x, this.y0 + ROOF, this.top.z);
     pl.velocity.set(0, 0, 0);
     pl.surface = this.surface;
     pl.grounded = true;
@@ -282,7 +285,7 @@ export class Pavilion {
       this.att = pl.attach('Climb');
       this.att.rate = -1;
       pl.facing = this.wallYaw;
-      pl.position.set(this.foot.x * 0.35 + this.pipe.x * 0.65, ROOF, this.foot.z * 0.35 + this.pipe.z * 0.65);
+      pl.position.set(this.foot.x * 0.35 + this.pipe.x * 0.65, this.y0 + ROOF, this.foot.z * 0.35 + this.pipe.z * 0.65);
       this.base = this.world.heightAt(this.foot.x, this.foot.z);
       this.state = 'down';
       return 'Climbing down…';

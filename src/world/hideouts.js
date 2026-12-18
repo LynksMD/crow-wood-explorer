@@ -237,6 +237,7 @@ export function buildHideouts(spots, { heightAt = () => 0, uniforms = { uTime: {
     const m = new THREE.Mesh(b.build(), propMaterial(uniforms));
     m.castShadow = m.receiveShadow = true;
     m.name = 'hideouts';
+    m.userData.onTerrain = true; // built on heightAt already
     m.matrixAutoUpdate = false;
     meshes.push(m);
   }

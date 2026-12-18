@@ -13,8 +13,9 @@ const REACH = 1.7; // m from the middle of the gateway
  * Gates live in the scene (not the merged world) because they move.
  */
 export class SwingGates {
-  constructor(collision) {
+  constructor(collision, ground = () => 0) {
     this.collision = collision;
+    this.ground = ground; // the gates hang on the real ground (terrain.js)
     this.group = new THREE.Group();
     this.group.name = 'swing-gates';
     this.gates = [];
@@ -23,7 +24,7 @@ export class SwingGates {
 
   add({ hx, hz, ux, uz, inx, inz, width, height = 1.0, tint = '#e3b51e' }) {
     const pivot = new THREE.Group();
-    pivot.position.set(hx, 0, hz);
+    pivot.position.set(hx, this.ground(hx, hz), hz);
     const base = Math.atan2(-uz, ux); // rotation.y that points local +x along the fence
     pivot.rotation.y = base;
     pivot.add(leafMesh(width, height, tint));

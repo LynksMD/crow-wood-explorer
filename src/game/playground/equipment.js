@@ -32,6 +32,8 @@ export class Item {
     this.x = def.x;
     this.z = def.z;
     this.rot = def.rot || 0;
+    // the ground the frame stands on (the static frame is lifted level to it: world/drape.js)
+    this.y0 = kit.world?.terrain?.ground?.(this.x, this.z) ?? 0;
     this.c = Math.cos(this.rot);
     this.s = Math.sin(this.rot);
     this.occ = [];
@@ -48,7 +50,7 @@ export class Item {
   /** local point → world Vector3 */
   P(lx, ly, lz) {
     const [x, z] = this.w(lx, lz);
-    return new THREE.Vector3(x, ly, z);
+    return new THREE.Vector3(x, this.y0 + ly, z);
   }
 
   /** world → local [lx, lz] */
@@ -66,7 +68,7 @@ export class Item {
   makeGroup() {
     const g = new THREE.Group();
     g.name = `play:${this.id}`;
-    g.position.set(this.x, 0, this.z);
+    g.position.set(this.x, this.y0, this.z);
     g.rotation.y = this.rot;
     this.kit.group.add(g);
     this.group = g;
@@ -75,7 +77,7 @@ export class Item {
 
   addSpot(lx, lz, label, act, { r = 0.9, y = 0, slot = null } = {}) {
     const [x, z] = this.w(lx, lz);
-    const s = { x, z, y, r, label, act, slot, item: this };
+    const s = { x, z, y: this.y0 + y, r, label, act, slot, item: this };
     this.spots.push(s);
     return s;
   }
@@ -176,7 +178,7 @@ export class SwingSet extends Item {
     const s = this.seats[i];
     const ly = s.H - s.l * Math.cos(s.th), lz = s.lz - s.l * Math.sin(s.th);
     const [x, z] = this.w(s.lx, lz);
-    a.x = x; a.y = ly; a.z = z;
+    a.x = x; a.y = this.y0 + ly; a.z = z;
     a.facing = this.rot; a.pitch = s.th; a.roll = 0; a.pose = 'Sit'; a.hands = 'chains'; a.speed = 0;
     return a;
   }
@@ -345,7 +347,7 @@ export class SeeSaw extends Item {
   anchor(i, a) {
     const lx = i ? 1.3 : -1.3, ly = 0.14, c = Math.cos(this.a), s = Math.sin(this.a);
     const [x, z] = this.w(lx * c - ly * s, 0);
-    a.x = x; a.y = 0.45 + lx * s + ly * c; a.z = z;
+    a.x = x; a.y = this.y0 + 0.45 + lx * s + ly * c; a.z = z;
     a.facing = this.yaw(i ? -1 : 1, 0);
     a.pitch = i ? -this.a : this.a;
     a.roll = 0; a.pose = 'Sit'; a.hands = 'handles'; a.speed = 0;
@@ -416,7 +418,7 @@ export class Roundabout extends Item {
     const t = (i / 4) * Math.PI * 2 + Math.PI / 4;
     const [lx, lz] = this.turn(0.62, t);
     const [x, z] = this.w(lx, lz);
-    a.x = x; a.y = 0.31; a.z = z;
+    a.x = x; a.y = this.y0 + 0.31; a.z = z;
     a.facing = this.yaw(-lx, -lz);
     a.pitch = 0; a.roll = Math.min(0.35, Math.abs(this.av) * 0.06); a.pose = 'Sit'; a.hands = 'handles'; a.speed = 0;
     return a;
@@ -523,7 +525,7 @@ export class Springer extends Item {
   anchor(i, a) {
     _v.set(0, 0.67, 0.1).applyEuler(this.pivot.rotation);
     const [x, z] = this.w(_v.x, _v.z);
-    a.x = x; a.y = 0.04 + _v.y; a.z = z;
+    a.x = x; a.y = this.y0 + 0.04 + _v.y; a.z = z;
     a.facing = this.rot; a.pitch = this.p; a.roll = this.r; a.pose = 'Sit'; a.hands = 'handles'; a.speed = 0;
     return a;
   }
@@ -555,8 +557,8 @@ export class Springer extends Item {
 export class Seats extends Item {
   constructor(kit, def, id) {
     super(kit, { ...def, x: def.seats[0].x, z: def.seats[0].z }, id);
-    this.seats = def.seats;
-    this.seats.forEach((s, i) => this.spots.push({ x: s.x, z: s.z, y: 0, r: 1.0, label: def.label || 'sit down', slot: i, act: () => kit.startSeat(this, i), item: this }));
+    this.seats = def.seats.map((s) => ({ ...s, y: this.y0 + s.y })); // seat heights above the ground
+    this.seats.forEach((s, i) => this.spots.push({ x: s.x, z: s.z, y: this.y0, r: 1.0, label: def.label || 'sit down', slot: i, act: () => kit.startSeat(this, i), item: this }));
     this.radius = def.seats.reduce((m, s) => Math.max(m, Math.hypot(s.x - this.x, s.z - this.z)), 0) + 1;
   }
 

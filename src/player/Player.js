@@ -247,7 +247,7 @@ export class Player {
     this.position.x = x;
     this.position.z = z;
     this.position.y += this.velocity.y * dt;
-    const gy = surf ? surf.heightAt(x, z) : this.world.heightAt ? this.world.heightAt(x, z) : 0;
+    const gy = surf ? surf.heightAt(x, z) : this.world.heightAt ? this.world.heightAt(x, z, this.position.y) : 0;
     // land, or stay glued to the ground walking down a slope (instead of a tiny fall every step)
     if (this.position.y <= gy || (this.grounded && this.velocity.y <= 0 && this.position.y - gy < 0.4)) {
       // a long drop hurts (not being flung off the swings: that's a game, and you land it)

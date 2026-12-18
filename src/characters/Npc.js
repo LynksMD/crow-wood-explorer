@@ -19,7 +19,7 @@ export class Npc {
     const p = projection.toLocal(def.lat, def.lon);
     const free = world.collision.findFreeSpot(p.x, p.z, 0.4);
     this.home = new THREE.Vector2(free.x, free.z);
-    this.object.position.set(free.x, 0, free.z);
+    this.object.position.set(free.x, world.heightAt?.(free.x, free.z) ?? 0, free.z);
     this.facing = headingToYaw(def.heading || 0);
     this.wander = def.wander || 0;
     this.target = null;

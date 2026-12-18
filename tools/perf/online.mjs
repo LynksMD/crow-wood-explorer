@@ -228,7 +228,8 @@ try {
     if (!r?.character?.object.visible || v?.driver !== r.id || !v.chassis) return false;
     const Q = g.camera.quaternion.constructor, V = g.camera.position.constructor;
     const f = new V(0, 0, -1).applyQuaternion(r.character.object.getWorldQuaternion(new Q())), b = new V(0, 0, -1).applyQuaternion(v.group.quaternion);
-    return f.x * b.x + f.z * b.z > 0.9 && v.chassis.rotation.x > 0.3;
+    // (headings only: the wheelie tips the rider back and the ground tilts the bike, so compare the level directions)
+    return (f.x * b.x + f.z * b.z) / (Math.hypot(f.x, f.z) * Math.hypot(b.x, b.z)) > 0.9 && v.chassis.rotation.x > 0.3;
   }, ron, 30000));
   await B.ev(() => { clearInterval(window.__wheelie); window.game.vehicles.exit(true); });
   check("and the front down once they're off", await waitFor(A, (id) => {

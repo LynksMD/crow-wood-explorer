@@ -34,7 +34,8 @@ export class Pcsos {
     this.held = 0; // s you're held after being caught
     this.onCaught = null; // () => … (Story.js)
     this.onEscaped = null;
-    this.see = (ax, ay, az, bx, by, bz) => lineOfSight((x, y, z) => this.world.collision.insideBuilding(x, z, y), ax, ay, az, bx, by, bz);
+    // ay is a witness's eye height above the ground they stand on (heat.js); by is the player's real height
+    this.see = (ax, ay, az, bx, by, bz) => lineOfSight((x, y, z) => this.world.collision.insideBuilding(x, z, y), ax, this.world.heightAt(ax, az) + ay, az, bx, by, bz);
     this.$ = makeStrip();
     this.t = 0;
     // ways round the park's fences, 90 m each way from the pavilion (built the first time someone rings it in)

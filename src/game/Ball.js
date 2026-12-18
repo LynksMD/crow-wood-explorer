@@ -195,10 +195,12 @@ export class Ball {
 
     if (this.container) this.contain();
 
-    // fences, walls and building sides lower than the ball pass underneath it
+    // fences, walls and building sides lower than the ball pass underneath it (their heights
+    // are above the ground, so the ball's is too)
+    const g0 = gy - R;
     const col = this.world.collision;
     col.eachSegment(p.x, p.z, R + 0.3, (s) => {
-      if (p.y - R > s.h || (s.y0 > 0 && p.y + R < s.y0)) return;
+      if (p.y - R - g0 > s.h || (s.y0 > 0 && p.y + R - g0 < s.y0)) return;
       const c = CollisionWorld.closest(s, p.x, p.z);
       if (c.d >= R || c.d < 1e-6) return;
       const nx = (p.x - c.px) / c.d, nz = (p.z - c.pz) / c.d;
@@ -211,7 +213,7 @@ export class Ball {
     });
     // posts, trunks, bins…
     col.eachCircle(p.x, p.z, R + 0.6, (c) => {
-      if (c.ball === false || p.y - R > (c.height ?? 1.8)) return;
+      if (c.ball === false || p.y - R - g0 > (c.height ?? 1.8)) return;
       const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), rr = R + c.r;
       if (d >= rr || d < 1e-6) return;
       const nx = dx / d, nz = dz / d;
@@ -224,7 +226,7 @@ export class Ball {
     });
     // people: walking into the ball nudges it along (a little faster than you, so you can dribble)
     for (const b of bodies) {
-      if (p.y - R > 1.0) continue;
+      if (p.y - R - g0 > 1.0) continue;
       const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz), rr = R + b.r;
       if (d >= rr || d < 1e-6) continue;
       const nx = dx / d, nz = dz / d;

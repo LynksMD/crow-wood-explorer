@@ -26,8 +26,8 @@ Status: **OK** means the newest evidence is from 2025 or later. **STALE** means 
 | Junior play area: individual kit | park.js (generated: galvanised arch frame with nets, swings, springers) | Same photos: an arch frame with nets and swings, a red play panel at the north-west corner, a blue seat or see-saw. Only partly visible | Medium | OK for what's visible; the layout is UNKNOWN |
 | Cycle stands (new in 2026) | `cycle_stand` extras (added in this pass) | Same photos (20 Aug 2026); condition signed off 6 Oct 2026 | High that they exist; low for the exact spot | OK |
 | Wooden playground: swing and climbing trail | `timber_swing`, `timber_climber` | 2025-05-02 aerial (swing beam); HBC photo (about Feb 2026, climbing trail) | High that they exist; low for the trail layout | OK |
-| Wooden playground: mound | `ground_shape` | Street View, July 2015 only | Medium | STALE |
-| Dip east of the wooden playground | `ground_shape` | Paddy (Dec 2026); position estimated | Low | OK (exists), UNKNOWN (position) |
+| Wooden playground: mound | the ground (`terrain.bin`) | EA LiDAR DTM 2022 (about 2.5 m, at about (2, −57)) | High | OK |
+| Dip east of the wooden playground | the ground (`terrain.bin`) | Paddy (Dec 2026); EA LiDAR DTM 2022 (the low ground between the mound and the bank) | High | OK |
 | Skate pad, ramps | `surface`, `skate_ramp` | 2025-05-02 aerial; Paddy (Dec 2026); the 2016 plan places a skate ramp and youth shelter at the Bongs entrance | High (layout), low (sizes) | OK |
 | Youth shelter ("the hut") colour and panels | `shelter` | Street View July 2015 (blue roof, dark-blue posts); aerial 2025 (blue octagon) | Medium | STALE (colours and panels) |
 | South (Barnes Road) gate | `park_gate` | Street View 2025; OS Open Greenspace access point (2026-10) agrees within 1 m; the 2016 drawings give 3.2 m gates against 2.6 m in Street View | High (position), medium (width) | OK |
@@ -259,7 +259,7 @@ One visit resolves most of the STALE and UNKNOWN rows above. The items are in or
 | # | What | Where (game x, z) | Why (row it resolves) |
 |---|---|---|---|
 | 1 | The junior play area: one wide shot from each of its four corners, then one close shot per piece of kit (frame, slide, springers, roundabout, swings, nest swing), showing its colours | Fenced playground north of the main path, by the pavilion (x 38…61, z −21…18) | **Junior play kit: UNKNOWN.** The game generates generic kit there. Four corner shots are enough to place every piece. Include the 3 cycle stands by the north railing (one shot with the railing corner in frame) to fix their position. |
-| 2 | The wooden playground: wide shots from the yellow gate and from the far (west) side; the climbing trail end-on; whether the grassy mound is still there | Wooden playground (x −21…15, z −82…−34), gate at (51, −21) | **Climbing trail layout: estimated. Mound: STALE (2015 only).** |
+| 2 | The wooden playground: wide shots from the yellow gate and from the far (west) side; the climbing trail end-on | Wooden playground (x −21…15, z −82…−34), gate at (51, −21) | **Climbing trail layout: estimated.** (The mound is in the 2022 DTM.) |
 | 3 | The hut and both ramps: each ramp side-on (so the profile shows) and face-on; the hut from two sides, showing posts, panels and roof colour; the bins; any graffiti | Bongs end: hut (−43, −44), ramps (−40, −54) and (−42, −48) | **Hut colour: STALE (2015). Ramp size and height: estimated.** |
 | 4 | The second self-closing playground gate | "Somewhere on the other side of the park" | **Second gate: UNKNOWN.** One photo with GPS fixes it. |
 | 5 | The pavilion's north and west sides, the back door, the café sign and the opening-hours board (close enough to read) | Pavilion (57, −44); the garden path behind it | **Pavilion north/west façades and café signage: UNKNOWN.** |
@@ -324,33 +324,9 @@ The Mapillary app on the phone can capture as you walk, or upload the photos aft
 - **Draw the traffic calming:** done (below).
 - **EPC data: yes.** Paddy provided a free key, and only aggregates are used (see "EPC: what the estate's houses are").
 
-## Terrain: feasibility note (not in scope; not started)
+## Terrain: done (Dec 2026)
 
-**What's real.** The EA 2022 composite DTM (OGL v3, 1 m, already cached by `tools/lidar/extract.py`) shows about 25 m of relief across the drawn map. That's about 34 m at the park, about 43 m in the north-west and 23–25 m in the south, with a north–south valley about 160 m west of the park. Inside the park itself, the fall is a few metres. That's enough to notice on foot, but not steep.
-
-**What the game has.** The map is flat at y = 0. One hook already exists: `Terrain.heightAt(x, z)` in `src/world/terrain.js` (today it only does mounds, dips and the pavilion terrace). The player, NPCs, ball, vehicles, crows and most game modes already ask it for the ground height; about 40 files call it. So the moving parts are mostly ready.
-
-**What would have to change.** Everything built once at load assumes y = 0:
-- the ground plane and its grass mask;
-- the road and pavement meshes, with their kerbs, markings and joints;
-- the buildings (each would need a plinth down to its lowest corner, as real ones do on a slope);
-- fences, garden walls, hedges and gates (per post or per panel);
-- instanced props, trees and grass blades (one y offset per instance);
-- shadows and the chunking (bounding boxes grow);
-- and collision, plus any code that compares heights to decide "on the ground" or "on a roof".
-
-The online protocol sends positions, so it would carry y too. That should be checked rather than assumed.
-
-**Data cost.** A 2 m grid over the drawn area (about 1.5 × 1.5 km) is about 560k samples. Quantised to 16-bit, that's about 1.1 MB raw, or a few hundred kB as a PNG height map. A 4 m grid is a quarter of that and is still enough for gentle relief.
-
-**Suggested path, in stages, each shippable on its own:**
-1. The extractor writes a smoothed height grid. `Terrain.heightAt` adds it, times a `reliefScale` that defaults to 0, so nothing changes yet.
-2. Drape the ground and roads at full scale on a test flag, and walk it.
-3. Buildings get plinths; props and trees get per-instance offsets.
-4. Fences and walls follow the ground.
-5. Turn it on, perhaps at reduced scale first (for example 0.5×), to keep the streets readable.
-
-Stages 2–4 touch the files that other threads own (World.js, roads.js, buildings.js, estate.js, props.js, Graphics.js), so this needs a dedicated thread and the head agent's agreement. A rough size: several days of work, plus a full browser regression pass.
+The map now follows the EA 2022 DTM everywhere, sampled every 2 m (`public/data/terrain.bin`, about 400 KB). The world is still built flat and then draped onto the ground, with houses, the pavilion and the play kit lifted level and bridges spanning the cutting. [`lidar.md`](lidar.md) has the details. The online protocol already sent y for players, and the keeper's height is relative to the ground, so nothing changed there.
 
 ## Privacy notes
 

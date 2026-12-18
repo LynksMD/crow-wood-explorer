@@ -235,6 +235,7 @@ export class CollisionWorld {
   insideBuilding(x, z, y = -Infinity) {
     const b = this.bucket(Math.floor(x / this.cell), Math.floor(z / this.cell), false);
     if (!b) return false;
+    if (y > -Infinity && this.groundAt) y -= this.groundAt(x, z); // heights are above the ground
     for (const p of b.polys) {
       if (p.height < y || x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
       if (!pointInRing(x, z, p.rings[0])) continue;
@@ -255,8 +256,9 @@ export class CollisionWorld {
     for (const [ox, oz] of [[pad, 0], [-pad, 0], [0, pad], [0, -pad]]) if (this.insideBuilding(x + ox, z + oz, y - pad)) return true;
     const b = this.bucket(Math.floor(x / this.cell), Math.floor(z / this.cell), false);
     if (b) {
+      const above = this.groundAt ? y - this.groundAt(x, z) : y;
       for (const c of b.circles) {
-        if (c.disabled || c.see || y - pad > c.height || c.r < minR) continue; // (see: open play equipment)
+        if (c.disabled || c.see || above - pad > c.height || c.r < minR) continue; // (see: open play equipment)
         const rr = c.r + pad;
         if ((x - c.x) ** 2 + (z - c.z) ** 2 < rr * rr) return true;
       }
