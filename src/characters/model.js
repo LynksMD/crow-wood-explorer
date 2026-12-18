@@ -113,6 +113,8 @@ class Rig {
     this.object.add(scene);
     this.neck = scene.getObjectByName('neck');
     this.head = scene.getObjectByName('head');
+    // photo-built heads are already real size (crow.headScale 1); modelled ones get the realism shrink
+    this.headScale = model.meta.headScale ?? HEAD_SCALE;
     this.chest = scene.getObjectByName('chest');
     this.arm = scene.getObjectByName('upper_arm_R');
     this.forearm = scene.getObjectByName('forearm_R');
@@ -211,7 +213,7 @@ class Rig {
 
     this.blend(dt, speed);
     this.mixer.update(dt);
-    if (this.head && HEAD_SCALE !== 1) this.head.scale.setScalar(HEAD_SCALE); // (after the clips, in case they key scale)
+    if (this.head && this.headScale !== 1) this.head.scale.setScalar(this.headScale); // (after the clips, in case they key scale)
     this.lean(dt, speed);
     if (this.jab) this.jabPose(dt);
   }

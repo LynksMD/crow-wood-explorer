@@ -1,0 +1,6 @@
+{
+  "frames": 100,
+  "best": "v03",
+  "finalize": {"delight": 0.35, "sigma": 70, "hair": [0.27, 0.19, 0.135], "shell": 0.85, "side_skin": 0.88, "feather": 105, "skin": [0.77, 0.57, 0.51]},
+  "strands": {"hair": [0.24, 0.175, 0.125]}
+}

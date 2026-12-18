@@ -235,6 +235,48 @@ The model is a cartoon, so aim for "you can tell who it is from across the park"
 
 For the face, the `face` block is where a likeness comes from: the shape of the smile, how heavy the lids are, the brows, nose and ears. `npm run characters -- sam --face /tmp/faces` renders front, 3/4 and side close-ups of the head (`sam-face-*.png`). They're for checking your work, so keep them out of the repo.
 
+### Photo heads (Patrick)
+
+A character can have a head built from a selfie video instead of the modelled one. Patrick's is: `"photoHead": {"dir": "photohead", "scale": 1.06}` in `assets/characters/patrick/model.json`.
+- `dir` is a folder next to the spec. It holds:
+  - `head.json`: the mesh parts in head coordinates;
+  - `head.jpg`: a 2048×1024 texture atlas (face, skull, ears, hair shell);
+  - `strands.png`: alpha-cut strands for the hair cards.
+
+  They are made from the video, so they are committed. The video itself stays in `refs/`.
+- `scale` sizes the head against the body (1.0 = the size measured from the video).
+- With a photo head the builder also makes the body "real":
+  - a slimmer frame;
+  - a lower crew neck, tilted up at the nape;
+  - a loose tee with separate sleeves;
+  - textured cloth (a knitted space-dye marl and washed denim, made by the builder). The colours still come from the spec's outfit.
+- The GLB then has textured materials too: `Face`, `Hair`, `HairCards` (alpha-tested), `Tee` and `Jeans`, besides `Body` and `Gloss`. The game gives the cloth the same shader as `Body` (`src/characters/realism.js`).
+
+**Making one** (`tools/photohead/`): you need Python 3.12 with `mediapipe opencv-python scipy pillow numpy`, and macOS for the frame grab.
+1. Film a slow selfie video, turning the head left and right, in even light. Portrait 1080×1920 (the scripts assume that size). Put it in `refs/`.
+2. Make a work dir outside the repo. It needs a `venv/`, and an `mp/` folder holding these MediaPipe files:
+   - `face_landmarker.task`;
+   - `selfie_multiclass.tflite` (the 256×256 selfie multiclass segmenter);
+   - `canonical_face_model.obj` (from mediapipe's `face_geometry/data`).
+3. Copy `assets/characters/patrick/photohead/pipeline.json` into the new character's `photohead/` and adjust it:
+   - `frames`: how many frames to grab;
+   - `best`: the sharpest frontal frame, which owns the face texture;
+   - `finalize`: skin and hair targets (linear sRGB), how much lamp light to take out, how wide the face blends into the plain skin;
+   - `strands`: the hair card colour.
+4. `tools/photohead/run.sh <id> refs/video.mov <work dir>`. A step number as the last argument restarts from that step. The steps are:
+   1. frames;
+   2. landmarks;
+   3. averaged 3D face, cameras and masks;
+   4. perspective cameras;
+   5. raw hairline;
+   6. hairline and hair shell fit;
+   7. texture projection;
+   8. texture clean-up and strand texture;
+   9. export.
+5. `npm run characters -- <id> --face /tmp/faces` and look at the close-ups.
+
+The hairline shaping in `hairfit.py` (the fringe down to the brows, the hair over the tops of the ears) and the card mix in `geom.py` are tuned for Patrick's hair; change them for someone else's. `check_poses.py` renders a built model in any clips (Blender) to check the sleeves, shoulders and neck with the arms up.
+
 ### What's in the GLB (the contract with the game)
 
 - **Axes and size:** glTF binary, +Y up, feet on y = 0, **facing −Z**, real height in metres.
@@ -251,7 +293,7 @@ For the face, the `face` block is where a likeness comes from: the shape of the 
   - `Gloss`: eyes, glasses frames, buttons, leather shoes;
   - `Lens`: alpha-blended; only present when the character wears glasses.
 
-  No textures. That's 2–3 draw calls per character.
+  No textures. That's 2–3 draw calls per character. (A photo-head character adds textured materials: see [Photo heads](#photo-heads-patrick).)
 - **Clips** (30 fps, in place, no root motion; every clip keys every bone):
 
   | Clip | Kind | Length | Notes |
