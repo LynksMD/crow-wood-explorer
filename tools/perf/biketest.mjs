@@ -134,6 +134,22 @@ for (let i = 0; i < 25; i++) { top = Math.max(top, (await state()).y); await sle
 await page.keyboard.up('Space');
 check('Space hops', top > 0.2 && top < 0.9, `${top.toFixed(2)} m`);
 check('and lands', await until(() => !window.game.vehicles.driving.air));
+// a push bike wheelies too: pedal and hold Space (and a quick tap of Space while pedalling still hops)
+await place(open.x + 3, open.z, EAST, 5);
+await page.keyboard.down('KeyW');
+await sleep(250);
+await page.keyboard.down('Space');
+check('a push bike wheelies: pedal and hold Space', await until(() => window.game.vehicles.driving?.wheelie.a > 0.3, 3000));
+check('the wheelie meter shows', await ev(() => document.getElementById('wheelie-meter').classList.contains('show')));
+await page.keyboard.up('Space');
+check('let go of Space and the front comes down', await until(() => window.game.vehicles.driving?.wheelie.a === 0, 4000));
+await place(open.x + 3, open.z, EAST, 5);
+await sleep(200);
+await tap('Space');
+check('a tap of Space while pedalling hops', await until(() => window.game.vehicles.driving?.air, 1500));
+await page.keyboard.up('KeyW');
+await until(() => !window.game.vehicles.driving.air);
+check('and the meter goes', await until(() => !document.getElementById('wheelie-meter').classList.contains('show'), 3000));
 await tap('KeyX');
 await page.keyboard.down('KeyS');
 check('S stops it', await until(() => Math.hypot(window.game.vehicles.driving.state.vx, window.game.vehicles.driving.state.vz) < 0.8));
@@ -185,22 +201,28 @@ check('quicker than the pedal one', e.speed > 12, `${e.speed.toFixed(1)} m/s`);
 await ev(() => { const f = window.game.follow; f.goalYaw = f.yaw = f.yaw - 2.4; f.idleLook = -3; });
 await sleep(250);
 await shot('surron');
-// a wheelie: Space with W lifts the front; feather W to hold it; let go and it comes down
+// a wheelie: Space with W lifts the front; feather W to hold it, A/D keep it upright; let go and it comes down
 await place(open.x + 3, open.z + 6, EAST, 8);
 await page.keyboard.down('Space');
 const up = await until(() => window.game.vehicles.driving?.wheelie.a > 0.4, 4000);
 const wh = await ev(() => { const v = window.game.vehicles.driving; return { a: v.wheelie.a, chassis: v.chassis.rotation.x, front: v.model.grip(1, new (window.game.camera.position.constructor)()).y - v.group.position.y }; });
 check('Space and W: the front comes up (the rider with it)', up && wh.chassis > 0.35 && wh.front > 1.15, JSON.stringify(wh));
 await page.keyboard.up('KeyW');
-let wheelieT = 0;
+let wheelieT = 0, leaned = 0, dashSaid = false;
 for (let i = 0; i < 60; i++) {
-  const w = await ev(() => window.game.vehicles.driving?.wheelie.a ?? 0);
-  if (w > 0.25) { wheelieT++; if (w > 0.6) await page.keyboard.up('KeyW'); } else await page.keyboard.down('KeyW');
+  const w = await ev(() => { const w = window.game.vehicles.driving?.wheelie; return w ? { a: w.a, lean: w.lean + w.lv * 0.3 } : { a: 0, lean: 0 }; });
+  if (w.a > 0.25) { wheelieT++; if (w.a > 0.6) await page.keyboard.up('KeyW'); } else await page.keyboard.down('KeyW');
+  // A/D against the lean, the way you'd keep it upright
+  await page.keyboard.up('KeyA'); await page.keyboard.up('KeyD');
+  if (Math.abs(w.lean) > 0.05) { await page.keyboard.down(w.lean > 0 ? 'KeyA' : 'KeyD'); leaned++; }
   if (i === 20) await shot('wheelie');
+  if (!dashSaid && i % 5 === 4) dashSaid = await ev(() => /Wheelie [\d.]+ s · \d+ m/.test(document.getElementById('dash').textContent));
   await sleep(40);
 }
+await page.keyboard.up('KeyA'); await page.keyboard.up('KeyD');
 await page.keyboard.up('KeyW');
-check('feathering W holds it up, and the dash counts it', wheelieT > 25 && await ev(() => /Wheelie/.test(document.getElementById('dash').textContent) || window.game.vehicles.bestWheelie > 0), `${wheelieT} frames up`);
+console.log(`  (caught ${leaned} leans)`);
+check('feathering W holds it up, and the dash counts it (time and distance)', wheelieT > 25 && dashSaid, `${wheelieT} frames up`);
 await page.keyboard.up('Space');
 check('let go and it comes back down', await until(() => window.game.vehicles.driving?.wheelie.a === 0, 4000));
 check("you're still on it", await ev(() => window.game.vehicles.driving?.type.kind === 'surron'));

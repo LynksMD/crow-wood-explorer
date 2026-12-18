@@ -27,10 +27,12 @@ export function poseRider(character, v) {
   }
   const b = bones(rig);
   if (!b) return;
-  b.spine.quaternion.setFromAxisAngle(X, fit.lean * 0.6);
-  b.chest.quaternion.setFromAxisAngle(X, fit.lean * 0.4);
-  b.neck.quaternion.setFromAxisAngle(X, -fit.lean * 0.45);
-  b.head.quaternion.setFromAxisAngle(X, -fit.lean * 0.35); // (looking where you're going)
+  // on the back wheel the rider hangs on at arm's length and sits more upright than the bike, still
+  // looking ahead (the torso comes forward over the tank by most of the wheelie, the head the rest)
+  b.spine.quaternion.setFromAxisAngle(X, fit.lean * 0.6 + up * 0.4);
+  b.chest.quaternion.setFromAxisAngle(X, fit.lean * 0.4 + up * 0.2);
+  b.neck.quaternion.setFromAxisAngle(X, -fit.lean * 0.45 + up * 0.2);
+  b.head.quaternion.setFromAxisAngle(X, -fit.lean * 0.35 + up * 0.15); // (looking where you're going)
   root.updateWorldMatrix(false, true);
   g.matrixWorld.extractBasis(_right, _up, _fwd);
   _fwd.negate();
