@@ -68,7 +68,9 @@
       "type": "tree",
       "lat": 53.377995,
       "lon": -2.714428,
-      "species": "poplar"
+      "species": "birch",
+      "scale": 0.7,
+      "note": "Small leafy tree by the pavilion's west end (Dec 2026 player photos from the swing: no tall poplar here; it was a placeholder)"
     },
     {
       "type": "tree",
@@ -212,36 +214,7 @@
       "lat": 53.3779953,
       "lon": -2.7141416,
       "rotation": 0,
-      "note": "Park pavilion built 2019 (Halton BC / Arcus): pale brick block with keeper's store and WCs, glazed viewing box (The Glass Nook café from 2026), paved terrace. Footprint from the May 2025 aerial; anchor is the south-east corner of the brick block."
-    },
-    {
-      "type": "hedge",
-      "height": 1.5,
-      "note": "Dark hedge line behind the pavilion (2025 aerial), broken where the garden path leaves the back of the building",
-      "points": [
-        [
-          53.3780725,
-          -2.7143449
-        ],
-        [
-          53.3780725,
-          -2.7141206
-        ]
-      ]
-    },
-    {
-      "type": "hedge",
-      "height": 1.5,
-      "points": [
-        [
-          53.3780725,
-          -2.7140694
-        ],
-        [
-          53.3780725,
-          -2.7140272
-        ]
-      ]
+      "note": "Park pavilion built 2019 (Halton BC / Arcus): dark brick block (pale-clad north wall) with keeper's store and WCs, glazed viewing box (The Glass Nook café from 2026), paved terrace. Footprint from the May 2025 aerial; anchor is the south-east corner of the brick block."
     },
     {
       "type": "sign_board",
@@ -845,7 +818,7 @@
       "length": 3.6,
       "height": 2.4,
       "rotation": 49,
-      "note": "Pale timber A-frame swing, beam running NE-SW (beam visible on the 2025 aerial; swing in 2015 Street View)",
+      "note": "Timber A-frame swing with a galvanised beam and one nest seat, beam running NE-SW (beam visible on the 2025 aerial; user photos Dec 2026)",
       "lat": 53.3781228,
       "lon": -2.7150151
     },

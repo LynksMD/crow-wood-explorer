@@ -330,8 +330,6 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
     tube(b, T(lx, FLOOR + 0.95, 6.6), T(lx, 0.95, 8.4), 0.025, STEEL, 6);
     for (const [lz, y] of [[6.6, FLOOR], [8.4, 0]]) tube(b, T(lx, y, lz), T(lx, y + 0.95, lz), 0.025, STEEL, 6);
   }
-  for (const lz of [0.9, 6.1]) tube(b, T(-16.4, 0.9, lz), T(-16.4, 0.9, lz === 0.9 ? 6.1 : 0.9), 0.025, STEEL, 6);
-  for (const lz of [0.9, 3.5, 6.1]) tube(b, T(-16.4, 0, lz), T(-16.4, 0.9, lz), 0.025, STEEL, 6);
 
   // brick block: keeper's store, WCs and the café kitchen
   const H = 3.3;
@@ -365,20 +363,39 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
         [...P(hw, y0), rect.u0, rect.v0], [...P(hw, y1), rect.u1, rect.v0], [...P(-hw, y1), rect.u1, rect.v1], [...P(-hw, y0), rect.u0, rect.v1]);
     }
   }
-  // west and north faces: a door and a couple of high windows (positions estimated, not visible
-  // in imagery). The north (rear) wall is rendered light grey, with dark-grey perforated steel
-  // grilles over two windows to match the shutters (Halton planning 22/00403/NMA, approved
-  // 1 Sep 2022; whether the green wall planned there was built isn't known, so it's left out)
+  // west face: a door (position estimated; it's behind the enclosure). The north (rear) wall is
+  // clad in big pale buff blocks right up to the parapet, with no fascia band and no windows
+  // showing, and the dark brick turns the north-west corner as a narrow strip (Dec 2026 player
+  // photos from the timber play area, looking south-east, and a Dec 2026 video from the garden
+  // path behind: a plain pale wall over a dark brick plinth. The 2022 planning render had light
+  // grey render and two grilled windows there, and a green wall that wasn't built)
   box(-12.52, FLOOR, -3.5, 0.06, 2.1, 1.0, FRAME);
-  b.set(0.9, 0);
-  box(-4.25, 0, -7.03, 16.5, H - 0.5, 0.05, C('#b9bab6'));
-  b.set(0.6, 0.1);
-  for (const lx of [-9, -4, 1]) box(lx, 2.0, -7.07, 1.4, 0.6, 0.06, FRAME);
-  b.set(0.5, 0.4);
-  for (const lx of [-9, -4]) {
-    box(lx, 1.98, -7.11, 1.5, 0.64, 0.03, C('#434750')); // RAL 7015 grille
-    for (let k = -3; k <= 3; k++) box(lx + k * 0.2, 1.98, -7.13, 0.02, 0.64, 0.01, C('#30333a'));
+  {
+    const PLINTH = 0.32, ROWS = 7, rowH = (H + 0.12 - PLINTH) / ROWS, BLK = 0.9, x0 = -12.0, x1 = 4.0;
+    b.set(0.9, 0);
+    box((x0 + x1) / 2, 0, -7.06, x1 - x0, H + 0.12, 0.08, C('#a29c8f')); // joints (fine, barely there in the video)
+    b.set(0.85, 0);
+    box((x0 + x1) / 2, 0, -7.11, x1 - x0, PLINTH, 0.04, BRICKG); // dark brick plinth
+    b.set(0.9, 0);
+    const BUFF = C('#aba597');
+    for (let r = 0; r < ROWS; r++) {
+      for (let bx0 = x0 - (r % 2 ? BLK / 2 : 0); bx0 < x1; bx0 += BLK) {
+        const a = Math.max(x0, bx0), c = Math.min(x1, bx0 + BLK);
+        if (c - a < 0.05) continue;
+        const k = 0.975 + 0.05 * ((Math.sin(r * 12.9898 + bx0 * 78.233) * 43758.5453) % 1 + 1) % 1; // per-block shade
+        box((a + c) / 2, PLINTH + r * rowH + 0.004, -7.11, c - a - 0.008, rowH - 0.008, 0.02, BUFF.clone().multiplyScalar(k));
+      }
+    }
+    b.set(0.85, 0);
+    box(-12.3, 0, -6.8, 0.6, H + 0.12, 0.66, BRICKG); // brick return at the north-west corner
+    for (let y = 0.15; y < H; y += 0.15) box(-12.3, y, -6.8, 0.62, 0.012, 0.68, C('#55504d'));
+    b.set(0.5, 0.3);
+    box(2.6, 0, -7.17, 0.1, H + 0.05, 0.1, FASCIA); // downpipe
   }
+  // CCTV camera on the fascia at the south-west corner (photo: dark dome at the roof corner)
+  b.set(0.4, 0.4);
+  box(-12.72, H - 0.12, -0.35, 0.16, 0.06, 0.16, C('#2b2d30'));
+  tube(b, T(-12.72, H - 0.12, -0.35), T(-12.72, H - 0.3, -0.35), 0.07, C('#2b2d30'), 8);
 
   // glass viewing box under a deep dark roof
   const gx0 = 4.0, gx1 = 11.9, gz0 = -5.4, gz1 = 2.4, GH = 3.0;
@@ -432,14 +449,37 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
     const c = pt(tx, tz); collision.addCircle(c[0], c[1], 0.7, 1);
   }
   collision.addPolygon([[pt(-12.6, -7.1), pt(4.05, -7.1), pt(4.05, 0.1), pt(-12.6, 0.1)]], H + 0.2);
-  // tall black steel mesh bin / plant enclosure at the west end (pale shape on the aerial, photos)
-  barPanel(b, ...pt(-16.5, -5), ...pt(-12.5, -5), 0.02, 2.4, C('#1d1f21'), 0.09);
-  barPanel(b, ...pt(-16.4, -5), ...pt(-16.4, 0.5), 0.02, 2.4, C('#1d1f21'), 0.09);
+  // Bin / plant enclosure at the west end (footprint from the aerial). Dec 2026 player photos
+  // from the timber play area: a low dark-brick wall with a darker coping course, black steel bar
+  // panels on top between slim black posts up to ~2.5 m, and a tall square brick pier at its
+  // south-west corner. The low wall carries on south past the pier along the ramp. The south
+  // side, towards the ramp, is left open (the gate isn't visible in any photo).
+  const BLACK = C('#1d1f21'), MORTAR = C('#55504d'), COPING = C('#363331'), LOW = 1.35, TOP = 2.6;
+  const wall = (ax, az, bx2, bz, h) => {
+    const ns = Math.abs(bz - az) > Math.abs(bx2 - ax), len = Math.hypot(bx2 - ax, bz - az), cx = (ax + bx2) / 2, cz = (az + bz) / 2;
+    const run = (l, t, y, hh, col) => box(cx, y, cz, ns ? t : l, hh, ns ? l : t, col); // l along the wall, t across it
+    b.set(0.85, 0);
+    run(len, 0.33, 0, h, BRICKG);
+    for (let y = 0.15; y < h - 0.1; y += 0.15) run(len + 0.02, 0.35, y, 0.012, MORTAR);
+    run(len + 0.04, 0.37, h, 0.08, COPING);
+  };
+  wall(-16.5, -5, -12.5, -5, LOW);
+  wall(-16.5, -5, -16.5, 0.5, LOW);
+  wall(-16.67, 0.95, -16.67, 6.5, 0.9); // along the ramp, south of the pier
+  barPanel(b, ...pt(-16.4, -5), ...pt(-12.6, -5), LOW + 0.08, TOP, BLACK, 0.07);
+  barPanel(b, ...pt(-16.5, -4.9), ...pt(-16.5, 0.05), LOW + 0.08, TOP, BLACK, 0.07);
   b.set(0.55, 0.3);
-  for (const [px, pz] of [[-16.5, -5], [-12.5, -5], [-16.4, 0.5], [-16.4, -2.2]]) box(px, 0, pz, 0.1, 2.5, 0.1, C('#1d1f21'));
-  collision.addSegment(...pt(-16.5, -5), ...pt(-12.5, -5));
-  collision.addSegment(...pt(-16.4, -5), ...pt(-16.4, 0.5));
-  return [pt(-16.6, -7.2), pt(13.1, -7.2), pt(13.1, 8.0), pt(-16.6, 8.0)];
+  for (const [px, pz] of [[-16.5, -5], [-15.2, -5], [-13.9, -5], [-12.65, -5], [-16.5, -3.7], [-16.5, -2.4], [-16.5, -1.1]]) box(px, LOW, pz, 0.07, TOP - LOW + 0.04, 0.07, BLACK);
+  b.set(0.85, 0);
+  const PIER = 3.15;
+  box(-16.5, 0, 0.5, 0.9, PIER, 0.9, BRICKG);
+  for (let y = 0.15; y < PIER - 0.1; y += 0.15) box(-16.5, y, 0.5, 0.92, 0.012, 0.92, MORTAR);
+  box(-16.5, PIER, 0.5, 0.98, 0.08, 0.98, COPING);
+  collision.addSegment(...pt(-16.5, -5), ...pt(-12.5, -5), { h: TOP });
+  collision.addSegment(...pt(-16.5, -5), ...pt(-16.5, 0.05), { h: TOP });
+  collision.addSegment(...pt(-16.67, 0.95), ...pt(-16.67, 6.5), { h: 0.98, vault: true });
+  collision.addPolygon([[pt(-16.95, 0.05), pt(-16.05, 0.05), pt(-16.05, 0.95), pt(-16.95, 0.95)]], PIER);
+  return [pt(-17.0, -7.2), pt(13.1, -7.2), pt(13.1, 8.0), pt(-17.0, 8.0)];
 }
 
 const PALE_TIMBER = C('#c9b17c'), GALV = C('#b9bdbf'), GALV_DARK = C('#8f9496');
@@ -447,20 +487,26 @@ const PALE_TIMBER = C('#c9b17c'), GALV = C('#b9bdbf'), GALV_DARK = C('#8f9496');
 /** Log between two points (pale pressure-treated timber, as in the play-area photos). */
 const log = (b, a, c, r = 0.09) => tube(b, a, c, r, PALE_TIMBER, 7);
 
-/** Timber A-frame swing: a log beam on splayed legs, a flat seat and a cradle seat on chains. */
+/**
+ * Timber A-frame swing: weathered log legs splayed across the beam, a galvanised steel tube beam
+ * and one black rope nest seat on chains (Dec 2026 player photos: no cross braces, grass mats
+ * worn through underneath). The 2015 Street View had a flat seat and a cradle seat here.
+ */
 function timberSwing(b, x, z, rot, e, collision) {
   const T = frame(x, z, rot), L = e.length || 3.6, H = e.height || 2.4, sp = 0.95;
-  b.set(0.85, 0);
+  const AGED = C('#8a8572'); // weathered grey timber
+  b.set(0.9, 0);
   for (const s of [-1, 1]) {
     const lx = (s * L) / 2;
-    log(b, T(lx, 0, -sp), T(lx, H, 0), 0.08);
-    log(b, T(lx, 0, sp), T(lx, H, 0), 0.08);
-    log(b, T(lx, 0.7, -sp * 0.7), T(lx, 0.7, sp * 0.7), 0.05); // brace
+    tube(b, T(lx, 0, -sp), T(lx, H + 0.12, 0.05), 0.085, AGED, 7);
+    tube(b, T(lx, 0, sp), T(lx, H + 0.12, -0.05), 0.085, AGED, 7);
     for (const lz of [-sp, sp]) { const p = T(lx, 0, lz); collision.addCircle(p[0], p[2], 0.1, H); }
   }
-  log(b, T(-L / 2 - 0.15, H, 0), T(L / 2 + 0.15, H, 0), 0.1);
-  // the seats (a flat one and a cradle) swing, so the playground kit draws them (src/game/playground)
-  return { type: 'swing', x, z, rot, H, color: '#7d8285', timber: true, seats: [{ lx: -L / 4, kind: 'flat' }, { lx: L / 4, kind: 'cradle' }] };
+  b.set(0.35, 0.85);
+  tube(b, T(-L / 2 - 0.1, H, 0), T(L / 2 + 0.1, H, 0), 0.055, GALV, 10);
+  for (const s of [-1, 1]) { const p = T((s * L) / 2, H - 0.12, 0); addBox(b, p[0], p[1], p[2], 0.2, 0.24, 0.16, rot, GALV_DARK); } // clamp brackets
+  // the seat swings, so the playground kit draws it (src/game/playground)
+  return { type: 'swing', x, z, rot, H, color: '#7d8285', timber: true, seats: [{ lx: 0, kind: 'nest' }] };
 }
 
 /**

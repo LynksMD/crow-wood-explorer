@@ -100,7 +100,7 @@ function courtPosts(b, ring, gaps, colliders) {
       if (M) M.place(x, z, rot, { sy: (corner ? 2.0 : 1.25) / (M.meta.height || (corner ? 2.0 : 1.25)) });
       else {
         addBox(b, x, 0, z, 0.13, corner ? 2.0 : 1.25, 0.13, rot, YELLOW);
-        addBox(b, x, corner ? 2.0 : 1.25, z, 0.15, 0.04, 0.15, rot, C('#2a2b2d'));
+        addBox(b, x, corner ? 2.0 : 1.25, z, 0.12, 0.05, 0.12, rot, YELLOW); // yellow top (no black cap)
       }
       colliders.push({ x, z, r: corner ? 0.1 : 0.08, h: corner ? 2.0 : 1.25 });
       posts.push([x, z]);
@@ -680,7 +680,7 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
       }
       // drawn with the Blender railing bay when it's loaded (the kit then only adds the collision)
       const RAIL = models.get('cage_rail');
-      const opts = { tint: '#2f5fae', h: 1.1, clearance: 0.1, dedupe: false, draw: !RAIL };
+      const opts = { tint: '#26457a', h: 1.1, clearance: 0.1, dedupe: false, draw: !RAIL };
       const railPieces = [];
       for (let i = 0; i < ring.length - 1; i++) {
         const [ax, az] = ring[i], [bx, bz] = ring[i + 1];

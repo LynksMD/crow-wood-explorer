@@ -28,6 +28,7 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 | trucksandfins skatepark listing | "Widnes skatepark… miniramp" at 53.37807, −2.71560, about (−40, −52) | Matches the aerial. |
 | Halton Playing Pitch Strategy (2013, 2021) | One youth 11v11 pitch at Crow Wood | No goal sizes or photos. |
 | User (local knowledge) | Bowling green fenced high; courts fenced with something similar to it; no way through behind the pavilion; dip in the grass east of the wooden playground; goals facing the wrong way; hut and skate ramp at the Bongs end | Taken as ground truth for what exists. Positions came from the imagery. |
+| User's own photos and a short video (December 2026; not kept in the repo, people in them) | Pavilion from the timber play area (north-west) and from the garden path behind; the cage railing close up; the timber swing both ways | Summer 2026 and winter 2026. The viewpoints were worked out from the layout (the swing at about (3, −58)); used for shapes, materials and colours. |
 | Halton BC planning register (pa.halton.gov.uk), read 16 Dec 2026 | 26/00168/HBCFUL (café plans, form, site photo); 26/00326/COND (photos dated 20 Aug 2026); 16/00518/HBCFUL (2016 park plan, gates); 22/00403/NMA (pavilion render, 2022); Moorfield 22/00528/DEM, 23/00319/FUL, 23/00459/FUL; 24/00458/FUL (Crow Wood Lane homes) | REFERENCE. Dated documents; see `sources-2026.md` for the full list. |
 | OS Open Greenspace 2026-10 | Park extents and 15 access points | OGL (SHIP), used only to confirm positions. |
 | Food Standards Agency ratings API | The Glass Nook café rated 4 Aug 2026; a Bancroft Road convenience store rated 2 Nov 2026; no takeaway on Bancroft Road | OGL (SHIP). |
@@ -47,14 +48,14 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
   - Glass box: thick dark-grey square corner columns and a white dot manifestation band on the glass (photos; high).
   - Two navy vertical timber panels lettered "crow wood park" in white flank the entrance door (photos; legible; high). There is also a tall dark louvred door (medium).
 - **Terrace:** a raised, pale paved plinth across the south front, x 45.5–70, z −44…−36.5. It has two or three broad steps with dark nosings and stainless handrails down to the tarmac (photos; high for the steps, medium for the count).
-- **West end:** a tall black steel mesh enclosure, about 2.4 m, beside a low dark-brick wall (2026 photo; medium).
+- **West end (user photos, Dec 2026; high):** a bin/plant enclosure on the aerial footprint. It has a low dark-brick wall (about 1.35 m) with a darker coping, black steel bar panels on top between slim black posts to about 2.6 m, and a tall square brick pier (about 3.1 m) at its south-west corner, just past the building's corner. The low wall carries on south along the ramp. There's a CCTV dome on the fascia at the south-west corner. The south side of the enclosure and its gate aren't visible in any photo.
 - **Behind the building:** a winding tarmac garden path with a bench and shrub beds (aerial and Flickr 2016; medium), and a tarmac strip along the poplar row at x ≈ 71 (aerial; medium). Neither is in OSM.
 - **Café interior:** light tables, orange and green chairs (2026 photo; medium). The café is the glazed "Park Room" (33.5 m²) at the east end: counter on the north wall, about 5 tables, takeaway, open seasonal daylight hours (planning 26/00168/HBCFUL, approved 29 Jun 2026; high). It was trading by 4 Aug 2026 (FSA rating 5; high).
-- **North (rear) and east walls:** rendered light grey, with dark-grey (RAL 7015) perforated grilles on two windows to match the shutters. A green wall was planned for the north wall (planning 22/00403/NMA, approved 1 Sep 2022). This is medium confidence: it's an approved change, not a photo, and whether the green wall was built isn't known.
+- **North (rear) wall (user photos and video, Dec 2026; high):** big pale buff-grey blocks with fine joints, over a dark brick plinth, rising to the parapet with no fascia band. No windows, grilles or green wall show. The dark brick turns the north-west corner as a narrow strip. The 2022 planning amendment (22/00403/NMA) had light grey render, two grilled windows and a green wall; the photos show the built wall differs. The east wall is still unseen.
 - **Materials** (application form, Apr 2026): "copper glazed facing brick", membrane flat roof, slim dark-grey frames, structural glazing to the park room, smooth concrete paving. CCTV cameras under the canopy (site photo, winter 2025–26). The game keeps the dark charcoal brick from the photos; a glazed brick can read dark.
 - **Cycle stands:** three stainless Sheffield stands on the tarmac against the junior play area's north railing, towards its west end, in front of a shrub bed. Uncovered, although the planning condition asked for cover (council photos dated 20 Aug 2026, 26/00326/COND, signed off 6 Oct 2026). High that they exist; position read from two photos (about ±3 m).
 - **Tarmac apron:** roughly x 33–76, z −36…−22, joining the service road and park paths (aerial; high).
-- **Hedge:** a dark hedge line about 1.5 m tall behind the building at z ≈ −52 (aerial; medium for the height). The garden path passes through a gap in it.
+- **No hedge behind the building:** grass runs up to the north wall (user video, Dec 2026; high). The dark line on the May 2025 aerial about 2 m north of the wall, once drawn as a hedge, is the building's shadow.
 - **Removed since 2015:** the green steel keeper's hut, the small green store, and the oval flower island in the apron. All three are in the 2015 panoramas but absent from the 2025 aerial and the council's account of the scheme (high).
 
 **Estimated:**
@@ -64,7 +65,7 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 - **Terrace height:** 0.3 m in two steps.
 
 **Unknown:**
-- The west façade, and the layout of doors and windows on the north façade.
+- The enclosure's south side and gate, and the east wall of the brick block.
 - Exact door count.
 - Where exactly the garden path meets the back of the building.
 
@@ -151,7 +152,7 @@ The same photos show white goals at both ends of the big field, lamp columns alo
 ### Wooden playground (OSM 1108810458, x −21…15, z −82…−34)
 
 **Confirmed:**
-- **Timber A-frame swing:** pale log beam running NE–SW at about (−1, −58). The beam shows on the 2025 aerial; the swing in use is in 2015 Street View (high).
+- **Timber A-frame swing:** beam running NE–SW at about (−1, −58) (2025 aerial). User photos (Dec 2026; high): weathered grey log legs splayed across the beam, no cross braces, a galvanised steel tube beam, and one black rope nest seat on chains, with rubber grass mats worn through underneath. The flat and cradle seats in 2015 Street View are gone.
 - **Timber climbing frame:** pale log posts with horizontal rails, a long sloping log and a taller leaning A-frame (2015 Street View and 2026 café photo; high that it exists).
 - **Grassy mound,** about 1–1.5 m high, between the climbing frame and the swing (2015 Street View; medium that it's still there).
 - **Dip** in the grass east of the playground (user; high that it exists).
@@ -194,7 +195,7 @@ The same photos show white goals at both ends of the big field, lamp columns alo
 | South gate narrowed to 2.6 m; island trees; lime by the alley | south / east | config extras |
 | Sign atlas fix: street plates are drawn smaller, only for streets in the play area, and the atlas is 2048×4096 | — | `textAtlas.js`, `roads.js`, `World.js`. Before this, the plates filled the atlas and every shop fascia and notice board was silently dropped. |
 
-| Courts: blue bar railing with yellow posts round the northern court only, entered through goal openings at each end (or by climbing the railing); southern court open tarmac | east | `park.js` (`courtPosts`, `cageGoal`); `playgrounds` → `"open"` |
+| Courts: navy-framed railing with galvanised bars and rounded yellow posts (user photo, Dec 2026) round the northern court only, entered through goal openings at each end (or by climbing the railing); southern court open tarmac | east | `park.js` (`courtPosts`, `cageGoal`); `playgrounds` → `"open"` |
 | Rear gardens that back onto the park run to the real park edge, so their fences line the park boundary | north | `estate.js` |
 | Every enclosure has a way in: the play area gate is no longer assigned to a short corner edge (which drew no gap), court gates never land on a shared edge, and bowling-green benches keep clear of its gate | park | `park.js` |
 | Bench moved off the court onto the grass beside it | east | first `extras` entry |
@@ -211,7 +212,7 @@ The same photos show white goals at both ends of the big field, lamp columns alo
 
 Refreshed 16 Dec 2026. The freshness audit and Paddy's shot list in [`sources-2026.md`](sources-2026.md) say which photo or measurement closes each one.
 
-- Pavilion: the west façade, the door and window layout on the north side, whether the north wall's render and green wall were actually built, and the café sign and opening-hours board.
+- Pavilion: the enclosure's south side and gate, the east wall of the brick block, and the café sign and opening-hours board.
 - The junior play area's layout beyond what the Aug 2026 photos show; the exact position of the cycle stands.
 - Court extras: the Street Snooker panel (in the 2016 plan; last photographed in 2017), signs and a bin.
 - Whether the play mound is still there (only seen in 2015), and the exact position and depth of the dip.

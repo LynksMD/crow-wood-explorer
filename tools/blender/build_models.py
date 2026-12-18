@@ -79,7 +79,8 @@ MATS = {
     'timber':        ('wood', dict(col='#8a6b4c')),
     'timber_light':  ('wood', dict(col='#94744f')),
     # park detail pass (cage railing and posts, goal, bin, court sign, ramp graffiti)
-    'paint_blue':    ('paint', dict(col='#2f5fae', rough=0.42, wear=0.38, dirt=0.6)),   # cage railing (2026 photo: blue bars)
+    'paint_blue':    ('paint', dict(col='#2f5fae', rough=0.42, wear=0.38, dirt=0.6)),   # goal back mesh
+    'cage_navy':     ('paint', dict(col='#26457a', rough=0.42, wear=0.38, dirt=0.6)),   # cage railing frame (Dec 2026 player photo: dark navy)
     'cap_black':     ('paint', dict(col='#202224', rough=0.62, wear=0.0, dirt=0.35)),   # plastic post caps
     'concrete':      ('stone', dict(col='#b3b0a8')),                                     # shelter base, sign footing
     'chain':         ('galv', dict(col='#a7acae', dirt=0.25)),                           # chain net
@@ -666,36 +667,37 @@ CAGE_RAIL_W, CAGE_RAIL_H = 2.5, 1.1
 
 
 def cage_rail():
-    """One bay of the cage's blue vertical-bar railing, post to post (2026 photo; the playground's
-    blue railing in Street View 2021 has the same build: flat top rail, bottom rail ~0.1 m up, round
-    bars ~110 mm apart). Native 2.5 m long, centred on x; the game stretches it to each bay.
-    End stiles so a bay reads as a welded panel bolted to the posts' fin plates."""
+    """One bay of the cage railing, post to post: a dark navy welded frame (end stiles, flat top
+    rail, bottom rail ~0.1 m up) filled with plain galvanised round bars ~110 mm apart (Dec 2026
+    player photo, close up: the frame is painted, the bars are bare galvanised steel). Native 2.5 m
+    long, centred on x; the game stretches it to each bay."""
     W, H = CAGE_RAIL_W, CAGE_RAIL_H
-    coll, root = new_model('cage_rail', {'width': W, 'height': H, 'collision': 'game', 'source': '2026 photo + 2021 Street View (playground railing)'})
+    coll, root = new_model('cage_rail', {'width': W, 'height': H, 'collision': 'game', 'source': 'Dec 2026 player photo + 2021 Street View (playground railing)'})
     b = Builder()
     hw = W / 2
     for s in (-1, 1):
-        b.box(s * (hw - 0.022), 0.04, 0, 0.04, H - 0.04, 0.04, 'paint_blue')          # end stile (bolts to the post's fin plates)
-    b.box(0, H - 0.04, 0, W, 0.04, 0.055, 'paint_blue')                                # flat top rail
-    b.box(0, 0.09, 0, W, 0.04, 0.04, 'paint_blue')                                     # bottom rail
+        b.box(s * (hw - 0.022), 0.04, 0, 0.04, H - 0.04, 0.04, 'cage_navy')           # end stile (bolts to the post's fin plates)
+    b.box(0, H - 0.04, 0, W, 0.04, 0.055, 'cage_navy')                                 # flat top rail
+    b.box(0, 0.09, 0, W, 0.04, 0.04, 'cage_navy')                                      # bottom rail
     n = round((W - 0.09) / 0.11)
     for i in range(1, n):
         x = -hw + 0.045 + (W - 0.09) * i / n
-        b.tube((x, 0.13, 0), (x, H - 0.04, 0), 0.0105, 'paint_blue', seg=6)            # 21 mm round bars
+        b.tube((x, 0.13, 0), (x, H - 0.04, 0), 0.0105, 'galv', seg=6)                  # 21 mm galvanised round bars
     ob = b.finish('cage_rail_mesh', coll)
     ob.parent = root
     return coll
 
 
 def _cage_post(name, h):
-    """Chunky yellow 120 mm box-section post on a bolted base plate, black cap, fin plates the
-    railing bolts to (2026 photo: yellow posts, taller at the corners)."""
+    """Chunky yellow 120 mm box-section post on a bolted base plate with a rounded yellow top,
+    fin plates the railing bolts to (2026 photo: yellow posts, taller at the corners; Dec 2026
+    player photo: the tops are rounded and painted yellow, no black cap)."""
     coll, root = new_model(name, {'height': h, 'collision': 'game', 'source': '2026 photo'})
     b = Builder()
     b.box(0, 0, 0, 0.12, h, 0.12, 'yellow_paint')
     b.box(0, 0, 0, 0.22, 0.014, 0.22, 'yellow_paint')
     bolts(b, [(sx * 0.082, 0.014, sz * 0.082) for sx in (-1, 1) for sz in (-1, 1)], 0.013, 0.018)
-    b.box(0, h, 0, 0.135, 0.035, 0.135, 'cap_black')
+    b.tube((-0.06, h, 0), (0.06, h, 0), 0.06, 'yellow_paint', seg=12, caps=True)              # rounded top across the post
     for y in (0.1, CAGE_RAIL_H - 0.1):                                                 # fin plates, both sides
         b.box(0, y - 0.04, 0, 0.2, 0.08, 0.01, 'yellow_paint')
     ob = b.finish(name + '_mesh', coll)
