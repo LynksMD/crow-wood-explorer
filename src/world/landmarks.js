@@ -453,7 +453,8 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   // from the timber play area: a low dark-brick wall with a darker coping course, black steel bar
   // panels on top between slim black posts up to ~2.5 m, and a tall square brick pier at its
   // south-west corner. The low wall carries on south past the pier along the ramp. The south
-  // side, towards the ramp, is left open (the gate isn't visible in any photo).
+  // side, facing the ramp, is closed by black bar panels right down to the ground with no brick
+  // wall under them (Paddy, Dec 2026).
   const BLACK = C('#1d1f21'), MORTAR = C('#55504d'), COPING = C('#363331'), LOW = 1.35, TOP = 2.6;
   const wall = (ax, az, bx2, bz, h) => {
     const ns = Math.abs(bz - az) > Math.abs(bx2 - ax), len = Math.hypot(bx2 - ax, bz - az), cx = (ax + bx2) / 2, cz = (az + bz) / 2;
@@ -470,6 +471,8 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   barPanel(b, ...pt(-16.5, -4.9), ...pt(-16.5, 0.05), LOW + 0.08, TOP, BLACK, 0.07);
   b.set(0.55, 0.3);
   for (const [px, pz] of [[-16.5, -5], [-15.2, -5], [-13.9, -5], [-12.65, -5], [-16.5, -3.7], [-16.5, -2.4], [-16.5, -1.1]]) box(px, LOW, pz, 0.07, TOP - LOW + 0.04, 0.07, BLACK);
+  barPanel(b, ...pt(-16.05, 0.1), ...pt(-12.5, 0.1), 0, TOP, BLACK, 0.07); // the front, pier to building
+  for (const px of [-16.0, -14.83, -13.67, -12.55]) box(px, 0, 0.1, 0.07, TOP + 0.04, 0.07, BLACK);
   b.set(0.85, 0);
   const PIER = 3.15;
   box(-16.5, 0, 0.5, 0.9, PIER, 0.9, BRICKG);
@@ -477,6 +480,7 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   box(-16.5, PIER, 0.5, 0.98, 0.08, 0.98, COPING);
   collision.addSegment(...pt(-16.5, -5), ...pt(-12.5, -5), { h: TOP });
   collision.addSegment(...pt(-16.5, -5), ...pt(-16.5, 0.05), { h: TOP });
+  collision.addSegment(...pt(-16.05, 0.1), ...pt(-12.5, 0.1), { h: TOP });
   collision.addSegment(...pt(-16.67, 0.95), ...pt(-16.67, 6.5), { h: 0.98, vault: true });
   collision.addPolygon([[pt(-16.95, 0.05), pt(-16.05, 0.05), pt(-16.05, 0.95), pt(-16.95, 0.95)]], PIER);
   return [pt(-17.0, -7.2), pt(13.1, -7.2), pt(13.1, 8.0), pt(-17.0, 8.0)];
