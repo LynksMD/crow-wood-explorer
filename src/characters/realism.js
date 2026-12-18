@@ -251,9 +251,10 @@ export function realCharacterModel(root) {
     if (!o.isMesh) return;
     const m = o.material;
     if (Array.isArray(m) || !m?.isMeshStandardMaterial) return;
+    if (m.name === 'HairCards') m.userData.a2c = true; // photo-head strand cards: keep their coverage at distance (alphaCoverage.js)
     const found = m.name === 'Body' && o.isSkinnedMesh && classifySurfaces(o);
     if (DEBUG) console.log('[realism]', o.name, found);
     if (found) realPeople(m, 'attr');
-    else if (m.name === 'Body') realPeople(m, SURF.cloth);
+    else if (m.name === 'Body' || m.name === 'Tee' || m.name === 'Jeans') realPeople(m, SURF.cloth); // (Tee/Jeans: photo-head characters' textured clothes)
   });
 }

@@ -61,6 +61,10 @@ on a bad spec or a failed build.
                       "weight": 1.0,     0.3-1.5, thickness of the moustache line (0.4 = a wispy teenage one)
                       "width": 1.0 },    0.8-1.6, how far the moustache reaches (1.4 = out past the mouth corners)
     "glasses": null | { "color": "#2c2c31", "shape": "square" | "round" },
+    "photoHead": null | { "dir": "photohead", "scale": 1.0 },
+                                         a head built from photos (tools/photohead): <dir>/head.json (mesh) and
+                                         <dir>/head.jpg (texture) replace the modelled head, face, hair and beard;
+                                         sized to real proportions (scale 1.0 = as measured). Not with a hat or glasses.
     "hat":   null | { "style": "cap" | "beanie", "color": "#...", "pompom": false,
                       "patch": null | "#c8262c",     cap only: a coloured patch on the front of the crown
                       "embroidery": null | ["#wheels", "#rider", "#skin", "#bike"] },
@@ -108,7 +112,9 @@ on a bad spec or a failed build.
     Character's right hand side is +X, front is -Z.)
   - One skinned mesh, one skeleton (bones listed in BONES), max 4 influences per vertex.
     Three materials: "Body" (matte, vertex colours), "Gloss" (eyes, frames, shoes...; vertex
-    colours) and "Lens" (glasses, transparent; only if the character wears glasses).
+    colours) and "Lens" (glasses, transparent; only if the character wears glasses). A photo
+    head adds "Face" and "Hair" (one shared texture, UVs) and root extras "headScale": 1 (the
+    game leaves the head bone at its real size instead of shrinking it).
   - Root node (an empty named after the id) extras:
       { "crow": { "kind": "character", "id", "name", "height", "forward": "-Z",
                   "clips": { "Walk": { "speed": 4.2, "loop": true }, "Run": { "speed": 8.5, ... }, ... },
@@ -312,9 +318,14 @@ class MeshBuilder:
     def tube(self, rings, col, w, seg=10, caps=(None, None), surf='matte', sm=True):
         """rings: [(centre, U, V, ru, rv)]. caps: None (open), 'flat' or a pole point."""
         R = []
-        for (cc, U, Vv, ru, rv) in rings:
+        for ring in rings:
+            cc, U, Vv, ru, rv = ring[:5]
+            ex = 2.0 / ring[5] if len(ring) > 5 else 1.0  # optional superellipse exponent n (2 = ellipse, more = squarer)
             cc, U, Vv = Vector(cc), Vector(U), Vector(Vv)
-            R.append([self.vert(cc + U * (ru * math.cos(2 * math.pi * k / seg)) + Vv * (rv * math.sin(2 * math.pi * k / seg)), w)
+
+            def sq(t, ex=ex):
+                return t if ex == 1.0 else math.copysign(abs(t) ** ex, t)
+            R.append([self.vert(cc + U * (ru * sq(math.cos(2 * math.pi * k / seg))) + Vv * (rv * sq(math.sin(2 * math.pi * k / seg))), w)
                       for k in range(seg)])
         for a in range(len(R) - 1):
             ref = (Vector(rings[a][0]) + Vector(rings[a + 1][0])) / 2
@@ -336,8 +347,8 @@ class MeshBuilder:
                 self.face([R[end][k], R[end][(k + 1) % seg], pole], col, surf, sm if not isinstance(cap, str) else False, ref)
 
     def lathe_y(self, prof, col, w, seg=12, caps=(None, None), surf='matte', sm=True, x0=0.0, z0=0.0):
-        """Vertical tube: prof [(y, rx, rz, cz)], rings horizontal."""
-        rings = [((x0, y, z0 + cz), (1, 0, 0), (0, 0, 1), rx, rz) for (y, rx, rz, cz) in prof]
+        """Vertical tube: prof [(y, rx, rz, cz[, n])], rings horizontal (n: superellipse exponent)."""
+        rings = [((x0, p[0], z0 + p[3]), (1, 0, 0), (0, 0, 1), p[1], p[2]) + tuple(p[4:5]) for p in prof]
         self.tube(rings, col, w, seg, caps, surf, sm)
 
     def pipe(self, pts, r, col, w, seg=6, closed=False, caps=True, surf='matte', sm=True):
@@ -536,6 +547,20 @@ def load_spec(cid):
         errs.append(f'look.outfit.jacket (colour) is required for top "{o.get("top")}"')
     if o.get('top', 'tshirt') in ('tshirt', 'shirt', 'blazer', 'jacket', 'puffer') and not o.get('shirt'):
         errs.append(f'look.outfit.shirt (colour) is required for top "{o.get("top", "tshirt")}"')
+    ph = look.get('photoHead')
+    if ph is not None:
+        if not isinstance(ph, dict) or not isinstance(ph.get('dir'), str) or not re.fullmatch(r'[a-z0-9_-]+', ph['dir']):
+            errs.append('look.photoHead must be null or { "dir": "<folder next to model.json>", "scale": 1.0 }')
+        else:
+            d = os.path.join(SPECS, cid, ph['dir'])
+            for f in ('head.json', 'head.jpg'):
+                if not os.path.exists(os.path.join(d, f)):
+                    errs.append(f'look.photoHead: {d}/{f} is missing (make it with tools/photohead, see docs/characters.md)')
+            sc = ph.get('scale', 1.0)
+            if not isinstance(sc, (int, float)) or not 0.8 <= sc <= 1.25:
+                errs.append(f'look.photoHead.scale must be between 0.8 and 1.25, got {sc!r}')
+            if look.get('hat') or look.get('glasses'):
+                errs.append('look.photoHead can\'t be combined with a hat or glasses yet')
     if errs:
         raise SpecError(f'{cid}: bad spec {path}:\n  - ' + '\n  - '.join(errs))
     return spec
@@ -550,6 +575,10 @@ class Body:
         self.wx = BUILDS[spec.get('build', 'average')]
         self.wz = 1 + (self.wx - 1) * 0.7
         self.limb = 1 + (self.wx - 1) * 0.8
+        self.real = bool((spec.get('look') or {}).get('photoHead'))
+        if self.real:  # a real-size head wants real body proportions, not the cartoon's
+            self.wx *= 0.9
+            self.limb *= 0.9
         self.hs = spec.get('headScale', 1.0)
         self.jaw = ((spec.get('look') or {}).get('face') or {}).get('jaw', 1.0)
         wx, wz = self.wx, self.wz
@@ -557,19 +586,30 @@ class Body:
         T = [(0.775, 0.10, 0.066, 0.0), (0.82, 0.15, 0.094, 0.0), (0.88, 0.17, 0.108, 0.0), (0.93, 0.172, 0.114, 0.0), (0.98, 0.165, 0.112, -0.004),
              (1.06, 0.168, 0.114, -0.008), (1.16, 0.176, 0.12, -0.01), (1.24, 0.184, 0.118, -0.01), (1.30, 0.20, 0.108, -0.004),
              (1.35, 0.182, 0.094, 0.0), (1.39, 0.135, 0.076, 0.0), (1.415, 0.075, 0.06, 0.0)]
+        if self.real:  # measured-man shape: slimmer waist, a sloping trapezius out to the shoulder point
+            k = BUILDS[spec.get('build', 'average')]
+            kz = 1 + (k - 1) * 0.7
+            # (the outside of a loose tee: straight down from the chest, no waist; shoulders sloping off the neck)
+            T = [(0.775, 0.09, 0.066, 0.0), (0.82, 0.138, 0.09, 0.0), (0.86, 0.15, 0.098, 0.0), (0.875, 0.158, 0.105, 0.0),
+                 (0.93, 0.156, 0.106, 0.0), (1.0, 0.154, 0.106, -0.004), (1.08, 0.155, 0.108, -0.008), (1.16, 0.158, 0.11, -0.01),
+                 (1.24, 0.162, 0.106, -0.01), (1.275, 0.163, 0.10, -0.006), (1.30, 0.155, 0.093, -0.003), (1.325, 0.132, 0.083, 0.0),
+                 (1.35, 0.104, 0.073, 0.004), (1.366, 0.082, 0.066, 0.006), (1.376, 0.066, 0.058, 0.006)]
+            wx, wz = k, kz
         self.torso = [(y, rx * wx, rz * wz, cz) for (y, rx, rz, cz) in T]
+        self.collarY = 1.368 if self.real else 1.405  # crew neck (real: front at the notch, rising to the nape)
         o = (spec.get('look') or {}).get('outfit') or {}
         self.baggy = o.get('fit') == 'baggy'
         if self.baggy:  # an oversized top: fuller through the body, easing off towards the hips and neck
             def bag(y):
                 return 1 + 0.08 * smooth(min(1.0, max(0.0, (y - 0.84) / 0.1))) * smooth(min(1.0, max(0.0, (1.37 - y) / 0.08)))
             self.torso = [(y, rx * bag(y), rz * (1 + (bag(y) - 1) * 1.3), cz) for (y, rx, rz, cz) in self.torso]
-        self.arm_r = 0.058 * self.limb
+        self.arm_r = 0.058 * self.limb * (0.88 if self.real else 1.0)  # (real: a slim arm inside a loose sleeve)
         self.ankle, self.knee, self.hip = 0.085, 0.47, 0.86
         self.hipX = 0.095 * wx
         self.hipsY, self.spineY, self.chestY, self.neckY, self.headY = 0.90, 1.02, 1.20, 1.38, 1.47
         self.shY, self.elbow, self.wrist, self.handTip = 1.315, 1.06, 0.83, 0.71
-        self.shX = self.prof(1.16)[1] + self.arm_r + 0.012
+        # (real proportions: the arm hangs from the shoulder point, its cap rounding off the trapezius)
+        self.shX = 0.14 * BUILDS[spec.get('build', 'average')] if self.real else self.prof(1.16)[1] + self.arm_r + 0.012
         self.thigh_r = 0.086 * self.limb
         # head: ellipsoid sitting on the neck, chin at 1.43
         hs = self.hs
@@ -587,10 +627,21 @@ class Body:
                 return (y, lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3], b[3], t))
         return T[-1]
 
+    def sn(self, y):
+        """Superellipse exponent of the torso at height y: the real tee squares off across the shoulders."""
+        if not self.real:
+            return 2.0
+        return 2.0 + 0.6 * smooth(min(1.0, max(0.0, (y - 1.12) / 0.12))) - 0.4 * smooth(min(1.0, max(0.0, (y - 1.3) / 0.05)))
+
+    def tilt(self, y):
+        """Forward tilt (radians) of the real tee's rings near the neck: a crew neck sits low at the front, up at the nape."""
+        return math.radians(16) * smooth(min(1.0, max(0.0, (y - 1.31) / 0.04))) if self.real else 0.0
+
     def front_z(self, x, y, lift=0.0):
         _, rx, rz, cz = self.prof(y)
-        q = max(0.0, 1 - (x / rx) ** 2)
-        return cz - rz * math.sqrt(q) - lift
+        n = self.sn(y)
+        q = max(0.0, 1 - abs(x / rx) ** n) ** (1 / n)
+        return cz - rz * q - lift
 
     def torso_point(self, x, y, lift=0.0):
         return Vector((x, y, self.front_z(x, y, lift)))
@@ -648,6 +699,8 @@ def build_mesh(spec, B):
 
     # ---------------------------------------------------------------- torso
     hem = {'tshirt': 0.93, 'hoodie': 0.90, 'shirt': 0.97, 'blazer': 0.86, 'jacket': 0.91, 'puffer': 0.87}[top]
+    if B.real and top == 'tshirt':
+        hem = 0.875  # a long tee, down over the top of the jeans
     if B.baggy:
         hem -= 0.035  # an oversized top comes down further
     ys = sorted(set([p[0] for p in B.torso] + [hem, 1.0, 1.1, 1.2, 0.94]))
@@ -656,10 +709,27 @@ def build_mesh(spec, B):
     def torso_col(c):
         return outer if c.y > hem else trousers
 
-    m.lathe_y(prof, torso_col, tw, seg=20, caps=((0, 0.785, 0.004), (0, 1.425, 0)))
+    cloth = B.real and top == 'tshirt'  # real clothes: knitted marl tee and denim jeans as textures (cloth_textures)
+    if cloth:
+        m.uv = getattr(m, 'uv', {})
+        f0 = len(m.faces)
+        m.lathe_y([(0.775, 0.09, 0.066, 0.0), (0.82, 0.138, 0.09, 0.0), (0.86, 0.148, 0.097, 0.0), (0.905, 0.146, 0.098, 0.0)], '#ffffff', tw,
+                  seg=20, caps=((0, 0.785, 0.004), None), surf='jeans')
+        uv_faces(m, f0, lambda p: (math.atan2(p.z, abs(p.x)) / (2 * math.pi), p.y / 0.97), 1.0)
+        f0 = len(m.faces)
+        tp = [B.prof(y) + (B.sn(y),) for y in sorted(set([p[0] for p in B.torso] + [1.2, 1.27, 1.335])) if hem <= y <= B.collarY]
+        m.tube([((0, p[0], p[3]), (1, 0, 0), (0, math.sin(B.tilt(p[0])), math.cos(B.tilt(p[0]))), p[1], p[2], p[4]) for p in tp], '#ffffff', tw,
+               seg=28, caps=(None, (0, B.collarY + 0.006, 0.006)), surf='tee')
+        uv_faces(m, f0, lambda p: (math.atan2(p.z, p.x) / (2 * math.pi), p.y / TEE_TILE), 2.0)
+    else:
+        m.lathe_y(prof, torso_col, tw, seg=20, caps=((0, 0.785, 0.004), (0, B.torso[-1][0] + 0.01, 0)))
     # neck
-    m.lathe_y([(1.36, 0.052, 0.05, 0.006), (1.44, 0.05, 0.048, 0.006), (1.50, 0.05, 0.048, 0.004)], skin,
-              ystack([('chest', 0), ('neck', 1.40)], 0.03), seg=10, caps=(None, None))
+    if B.real:  # a real neck: as wide as the jaw, flaring into the shoulders (same skin as the photo head's edge)
+        m.lathe_y([(1.33, 0.072, 0.066, 0.008), (1.365, 0.061, 0.06, 0.006), (1.40, 0.055, 0.056, 0.004), (1.44, 0.053, 0.055, 0.004),
+                   (1.50, 0.052, 0.054, 0.004)], skin, ystack([('chest', 0), ('neck', 1.40)], 0.03), seg=14, caps=(None, None))
+    else:
+        m.lathe_y([(1.36, 0.052, 0.05, 0.006), (1.44, 0.05, 0.048, 0.006), (1.50, 0.05, 0.048, 0.004)], skin,
+                  ystack([('chest', 0), ('neck', 1.40)], 0.03), seg=10, caps=(None, None))
 
     def ring_at(y, off, r, col, w=None, seg=6, front_gap=None):
         _, rx, rz, cz = B.prof(y)
@@ -735,12 +805,12 @@ def build_mesh(spec, B):
             lettering(cx + 0.012, 1.236, 0.026, 0.011, L, 0.0052, 2, 6)
             lettering(cx, 1.216, 0.054, 0.0095, L, 0.0052, 6, 7)
 
-    if top == 'tshirt' and o.get('spaceDye'):
+    if top == 'tshirt' and o.get('spaceDye') and not cloth:
         # space-dye marl: broken horizontal streaks of the dye colours all the way round the body
         SD = rng(57)
         dyes = o['spaceDye']
         for k in range(190):
-            y = lerp(hem + 0.012, 1.385, SD())
+            y = lerp(hem + 0.012, B.collarY - 0.02 if B.real else 1.385, SD())
             hgt = 0.003 + 0.007 * SD()
             a0 = SD() * 2 * math.pi
             span = 0.25 + 0.9 * SD()
@@ -754,7 +824,17 @@ def build_mesh(spec, B):
     if top == 'tshirt' and o.get('tab'):  # a small woven tab on the left chest
         decal(lambda u, v: (lerp(-0.125, -0.085, u) * B.wx, lerp(1.255, 1.268, v)), 2, 1, o['tab'], 0.0055)
     if top == 'tshirt':
-        ring_at(1.405, -0.008, 0.012, shade(shirt, 0.85))                                   # crew neck
+        if B.real:  # a ribbed crew neck hugging the base of the neck
+            pts = []
+            _, rx, rz, cz = B.prof(B.collarY)
+            ph = B.tilt(B.collarY)
+            for k in range(24):
+                a = 2 * math.pi * k / 24
+                v = math.sin(a) * (rz - 0.003)
+                pts.append((math.cos(a) * (rx - 0.003), B.collarY + v * math.sin(ph), cz + v * math.cos(ph)))
+            m.pipe(pts, 0.008, shade(shirt, 0.8), tw, seg=6, closed=True)
+        else:
+            ring_at(1.405, -0.008, 0.012, shade(shirt, 0.85))                               # crew neck
         ring_at(hem, 0.004, 0.008, shade(shirt, 0.9))
     elif top == 'hoodie':
         hood = shade(jacket, 0.88)
@@ -885,11 +965,27 @@ def build_mesh(spec, B):
         else:
             rad = rad0
         # a rounded shoulder: dome rings above the joint, so the arm can swing up without a corner
-        dome = [(1.315 + r * math.sin(a), r * math.cos(a), r * math.cos(a), 0.0) for a in (1.25, 0.95, 0.6, 0.3)]
-        prof = dome + [(y, rad(y), rad(y), 0.0) for y in reversed(ys)]
-        m.lathe_y(prof, lambda c: outer if c.y > sleeve_end else skin, aw, seg=10,
-                  caps=((x, 1.315 + r, 0), (x, 0.79, 0)), x0=x)
-        if top == 'tshirt' and o.get('spaceDye'):
+        if cloth:  # under a real sleeve the bare arm starts inside the sleeve
+            m.lathe_y([(y, rad(y), rad(y), 0.0) for y in reversed(ys) if y <= 1.25], skin, aw, seg=10,
+                      caps=((x, 1.255, 0), (x, 0.79, 0)), x0=x)
+        else:
+            dome = [(1.315 + r * math.sin(a), r * math.cos(a), r * math.cos(a), 0.0) for a in (1.25, 0.95, 0.6, 0.3)]
+            prof = dome + [(y, rad(y), rad(y), 0.0) for y in reversed(ys)]
+            m.lathe_y(prof, lambda c: outer if c.y > sleeve_end else skin, aw, seg=10,
+                      caps=((x, 1.315 + r, 0), (x, 0.79, 0)), x0=x)
+        if cloth:  # a loose tee sleeve: drops off the shoulder point and flares out to a hem above the elbow
+            se = 1.135
+            SL = [(1.322, 0.03, 0.0), (1.317, 0.05, 0.0), (1.302, 0.058, 0.002), (1.26, 0.058, 0.003), (1.2, 0.062, 0.006),
+                  (1.16, 0.066, 0.009), (se, 0.067, 0.01), (se + 0.001, 0.056, 0.01)]  # (the hem turns in: end-on it's no wide hoop)
+            f0 = len(m.faces)
+            def tl(y):
+                return math.radians(24) * smooth(min(1.0, max(0.0, (y - 1.25) / 0.06)))
+            m.tube([((x + s * dx, y, 0.0), (math.cos(tl(y)) * s, -math.sin(tl(y)), 0), (0, 0, 1), rr, rr * 0.94) for (y, rr, dx) in SL], '#ffffff', aw, seg=16,
+                   caps=((x, 1.325, 0.0), None), surf='tee')
+            uv_faces(m, f0, lambda p, x=x: (math.atan2(p.z, p.x - x) / (2 * math.pi), p.y / TEE_TILE), 1.0)
+            m.pipe([(x + s * 0.01 + math.cos(a) * 0.068, se + 0.002, math.sin(a) * 0.064) for a in [2 * math.pi * k / 16 for k in range(16)]],
+                   0.0045, shade(shirt, 0.8), aw, seg=5, closed=True)
+        if top == 'tshirt' and o.get('spaceDye') and not cloth:
             SD = rng(71 if side == 'L' else 73)
             for k in range(34):
                 y = lerp(sleeve_end + 0.012, 1.33, SD())
@@ -903,7 +999,9 @@ def build_mesh(spec, B):
                     rr = (r if yy <= 1.315 else math.sqrt(max(0.0, r * r - (yy - 1.315) ** 2))) + 0.0035
                     return Vector((x + math.cos(a) * rr, yy, math.sin(a) * rr))
                 m.grid(streak, 3, 1, o['spaceDye'][int(SD() * len(o['spaceDye']))], aw, lambda c, x=x: Vector((x, c.y, 0)))
-        if top == 'tshirt':
+        if cloth:
+            pass
+        elif top == 'tshirt':
             m.pipe([(x + math.cos(a) * (r + 0.006), sleeve_end + 0.002, math.sin(a) * (r + 0.006)) for a in [2 * math.pi * k / 12 for k in range(12)]],
                    0.009, shade(shirt, 0.9), aw, seg=5, closed=True)
         else:
@@ -955,6 +1053,10 @@ def build_mesh(spec, B):
         tr = B.thigh_r
         P = [(0.95, tr * 0.95), (0.86, tr * 1.04), (0.75, tr * 0.95), (0.62, tr * 0.82), (0.56, tr * 0.78), (0.47, tr * 0.72), (0.40, tr * 0.72),
              (0.30, tr * 0.72), (0.20, tr * 0.66), (0.14, tr * 0.64), (0.06, tr * 0.62)]
+        if cloth and not shorts:  # straight-leg jeans, bunching where they meet the shoes
+            P = [(0.95, tr * 0.98), (0.86, tr * 1.04), (0.75, tr * 0.96), (0.62, tr * 0.88), (0.56, tr * 0.86), (0.47, tr * 0.84), (0.40, tr * 0.82),
+                 (0.30, tr * 0.81), (0.22, tr * 0.81), (0.17, tr * 0.82), (0.145, tr * 0.79), (0.125, tr * 0.85), (0.105, tr * 0.81),
+                 (0.085, tr * 0.87), (0.065, tr * 0.85), (0.05, tr * 0.88)]
         if shorts:  # skin legs, narrower, below the shorts
             P = [(y, r if y > 0.56 else r * (0.84 if y > 0.3 else 0.75) * (0.85 if y > 0.16 else 0.9)) for (y, r) in P] + [(0.575, tr * 0.86)]
             P.sort(key=lambda q: -q[0])
@@ -967,7 +1069,12 @@ def build_mesh(spec, B):
             if c.y > 0.565:
                 return trousers
             return socks if c.y < 0.16 else skin
-        m.lathe_y([(y, r, r, 0.0) for (y, r) in P], leg_col, lw, seg=10, caps=((x, 0.97, 0), (x, 0.05, 0)), x0=x)
+        if cloth and not shorts:
+            f0 = len(m.faces)
+            m.lathe_y([(y, r, r * 0.96, 0.0) for (y, r) in P], '#ffffff', lw, seg=16, caps=((x, 0.97, 0), (x, 0.045, 0)), x0=x, surf='jeans')
+            uv_faces(m, f0, lambda p, x=x, s=s: (math.atan2(p.z, (p.x - x) * s) / (2 * math.pi), p.y / 0.97), 1.0)
+        else:
+            m.lathe_y([(y, r, r, 0.0) for (y, r) in P], leg_col, lw, seg=10, caps=((x, 0.97, 0), (x, 0.05, 0)), x0=x)
         if shorts:
             m.pipe([(x + math.cos(a) * (tr * 0.86 + 0.004), 0.57, math.sin(a) * (tr * 0.86 + 0.004)) for a in [2 * math.pi * k / 12 for k in range(12)]],
                    0.009, shade(trousers, 0.85), lw, seg=5, closed=True)
@@ -1064,6 +1171,7 @@ def build_mesh(spec, B):
             m.pipe([(x + s * 0.057, 0.032, 0.035), (x + s * 0.061, 0.05, -0.015), (x + s * 0.059, 0.034, -0.075)], 0.0055, accent, fw, seg=5)
 
     # ---------------------------------------------------------------- head
+    head_from = len(m.faces)
     hw = rigid('head')
     hc, hr = B.hc, B.hr
     F = look.get('face') or {}
@@ -1530,17 +1638,182 @@ def build_mesh(spec, B):
         a, b = pl + Ml @ Vector((w2, 0.006 * hs, 0)), pr + Mr @ Vector((-w2, 0.006 * hs, 0))
         mid = (a + b) / 2 + Vector((0, 0.004 * hs, -0.006 * hs))
         m.pipe([a, mid, b], t * 0.9, gcol, hw, seg=5, surf='gloss')
+    if look.get('photoHead'):
+        photo_head(m, spec, B, head_from)
+    if getattr(m, 'uv', None) and B.real and top == 'tshirt':
+        m.photo = dict(getattr(m, 'photo', None) or {}, **cloth_textures(o))
     return m
 
 
+TEE_TILE = 0.45  # nominal metres of knit per repeat of the tee texture (both ways)
+
+
+def uv_faces(m, f0, fn, su):
+    """UVs for faces f0.. from fn(vertex) -> (fraction round the part, v); the fraction is unwrapped across
+    the seam and scaled by su (whole repeats, so the texture closes round the part)."""
+    for fi in range(f0, len(m.faces)):
+        q = [fn(m.verts[i]) for i in m.faces[fi][0]]
+        us = [u % 1.0 for u, _ in q]
+        if max(us) - min(us) > 0.5:
+            us = [u + 1.0 if u < 0.5 else u for u in us]
+        m.uv[fi] = [(u * su, v) for u, (_, v) in zip(us, q)]
+
+
+def cloth_textures(o):
+    """Knitted space-dye marl for the tee and washed denim for the jeans, drawn here (seeded, so builds
+    repeat) and saved as JPEGs for the GLB. Returns {key: path}."""
+    import numpy as np
+    import tempfile
+    out = tempfile.mkdtemp(prefix='crow_cloth_')
+    R = np.random.default_rng(5)
+
+    def srgb(h):
+        return np.array(hexrgb(h), float)
+
+    def blur1(a, r, axis):
+        k = np.exp(-0.5 * (np.arange(-3 * r, 3 * r + 1) / max(r, 1e-3)) ** 2)
+        k /= k.sum()
+        return np.apply_along_axis(lambda v: np.convolve(np.r_[v[-3 * r:], v, v[:3 * r]], k, 'valid'), axis, a)
+
+    # ---- tee: rows of knit, each a run of space-dyed yarn changing colour every few centimetres
+    N = 1024
+    base = srgb(o.get('shirt') or '#4c4c4f')
+    dyes = [srgb(c) for c in (o.get('spaceDye') or [])] + [base]
+    wts = np.array([0.3, 0.28, 0.13, 0.07, 0.22][:len(dyes)])
+    wts /= wts.sum()
+    img = np.zeros((N, N, 3))
+    y = 0
+    while y < N:
+        h = int(R.integers(3, 7))
+        x = 0
+        row = np.zeros((N, 3))
+        while x < N:
+            ln = int(np.clip(R.lognormal(4.0, 0.9), 8, 400))
+            row[x:x + ln] = dyes[R.choice(len(dyes), p=wts)]
+            x += ln
+        for k in range(h):
+            if y + k < N:
+                img[y + k] = row * (0.88 + 0.12 * math.sin(math.pi * (k + 0.5) / h))  # each knit row rounds over
+        y += h
+    xx = np.arange(N)
+    img *= (1 + 0.05 * np.sin(xx * math.pi / 2))[None, :, None]  # the stitches
+    img *= (1 + 0.05 * R.standard_normal((N, N)))[..., None]
+    img = np.stack([blur1(img[..., c], 2, 1) for c in range(3)], -1)  # soft ends to each colour run
+    img = img * 0.85 + base * 0.15  # yarn colours blend a little at a distance
+    tee = os.path.join(out, 'tee.jpg')
+    # ---- jeans: indigo twill, faded over the thighs, knees and seat, darker seams (u: round the leg from the
+    # outseam, 0.25 back, 0.5 inseam, 0.75 front; v: up the leg)
+    Wj, Hj = 256, 512
+    U = (np.arange(Wj) + 0.5) / Wj
+    V = (np.arange(Hj) + 0.5) / Hj
+    UU, VV = np.meshgrid(U, V)
+    dark, light = srgb(o.get('trousers') or '#1d2740') * 0.72, srgb('#34425f')
+
+    def g(t, c, w):
+        d = (t - c + 0.5) % 1.0 - 0.5
+        return np.exp(-0.5 * (d / w) ** 2)
+
+    def band(t, a, b, soft):
+        return np.clip((t - a) / soft, 0, 1) * np.clip((b - t) / soft, 0, 1)
+    fade = 0.45 * g(UU, 0.75, 0.11) * band(VV, 0.52, 0.93, 0.08)          # thighs
+    fade += 0.4 * g(UU, 0.75, 0.09) * band(VV, 0.4, 0.52, 0.04)            # knees
+    fade += 0.35 * g(UU, 0.25, 0.12) * band(VV, 0.84, 1.0, 0.05)           # seat
+    fade += 0.08 * band(VV, 0.12, 0.98, 0.1)                                # overall wear
+    wh = np.zeros_like(UU)
+    for k in range(6):                                                      # whiskers by the fly
+        c = 0.62 + 0.012 * k
+        wh += np.exp(-0.5 * (((UU - c) - (VV - 0.9) * 0.6) / 0.004) ** 2) * band(VV, 0.85, 0.93, 0.015)
+    fade += 0.35 * wh
+    fade *= 1 + 0.35 * blur1(R.standard_normal((Hj, Wj)), 2, 1)              # streaky, not smooth
+    fade = np.clip(fade, 0, 1)
+    jim = dark[None, None] * (1 - fade[..., None]) + light[None, None] * fade[..., None]
+    tw_ = 1 + 0.1 * np.sin((np.arange(Wj)[None, :] + np.arange(Hj)[:, None]) * 2 * math.pi / 3)  # twill
+    slub = 1 + 0.06 * blur1(R.standard_normal((1, Wj)), 1, 1)                 # uneven warp threads
+    jim *= (tw_ * slub)[..., None]
+    jim *= (1 + 0.05 * R.standard_normal((Hj, Wj)))[..., None]
+    for c, wd in ((0.0, 0.006), (0.5, 0.004)):                               # outseam and inseam
+        sm = g(UU, c, wd)[..., None]
+        jim = jim * (1 - 0.45 * sm) + srgb('#a5713c') * 0.6 * (sm * g(VV * 40, 0, 0.15)[..., None] * 0.6)
+    jim = np.clip(jim, 0, 1)
+    jeans = os.path.join(out, 'jeans.jpg')
+    for path, a in ((tee, np.clip(img, 0, 1)), (jeans, jim)):
+        h, w = a.shape[:2]
+        im = bpy.data.images.new(os.path.basename(path), w, h, alpha=False)
+        px = np.concatenate([a, np.ones((h, w, 1))], -1).astype(np.float32)
+        im.pixels.foreach_set(px.ravel())
+        im.filepath_raw = path
+        im.file_format = 'JPEG'
+        im.save()
+        bpy.data.images.remove(im)
+    return {'tee': tee, 'jeans': jeans}
+
+
+def photo_head(m, spec, B, head_from):
+    """Swap the modelled head (every face from head_from on) for the photo-built one."""
+    ph = spec['look']['photoHead']
+    J = json.load(open(os.path.join(SPECS, spec['id'], ph['dir'], 'head.json')))
+    del m.faces[head_from:]
+    used = sorted({i for f in m.faces for i in f[0]})
+    remap = {o: n for n, o in enumerate(used)}
+    m.verts = [m.verts[i] for i in used]
+    m.weights = [m.weights[i] for i in used]
+    m.faces = [(tuple(remap[i] for i in f[0]),) + f[1:] for f in m.faces]
+    # place it: chin where the modelled chin was (1.43, on the neck), the neck under the skull, and
+    # scaled so that after the whole model is scaled to the spec height the head is `scale` x real size
+    H = float(spec.get('height', 1.75))
+    chin = Vector(J['chin'])
+    span = J['top'] - chin.y
+    s_real = ph.get('scale', 1.0)
+    y_chin = 1.41  # chin ~5 cm above the collar notch (real proportions)
+    sc = s_real * y_chin / (H - s_real * span)
+    T = Vector((0, y_chin - sc * chin.y, 0.005 - sc * 0.042))  # neck under the ears, not under the cheeks
+    hw = rigid('head')
+    nw = ystack([('chest', 0), ('neck', 1.40), ('head', 1.45)], 0.025)  # the head's own neck moves with the body's
+    m.uv = getattr(m, 'uv', {})
+    for part in J['parts']:
+        base = len(m.verts)
+        for v in part['verts']:
+            p = T + Vector(v) * sc
+            low = part['name'] == 'head' and (v[1] < -0.07 or v[2] > 0.02)  # below the jaw, or behind the ears
+            m.vert(p, nw if low else hw)
+        surf = {'hair': 'photohair', 'cards': 'photocards'}.get(part['name'], 'photo')
+        for f, uvs in zip(part['faces'], part['uvs']):
+            m.uv[len(m.faces)] = uvs
+            m.faces.append((tuple(base + i for i in f), '#ffffff', surf, True))
+    d = os.path.join(SPECS, spec['id'], ph['dir'])
+    m.photo = {k: os.path.join(d, f) for k, f in J['textures'].items()}
+    # frame the portraits on this head (it's smaller and lower than the modelled one)
+    B.hc = T + Vector((0, 0.035, 0.045)) * sc
+    B.photo_frames = {'portrait': (B.hc.y - 0.11, 0.56), 'face': (B.hc.y - 0.015, 0.34)}
+
+
 # ================================================================ Blender objects
-def make_material(name, rough, lens=False):
+def make_material(name, rough, lens=False, image=None, cutout=False):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     bsdf.inputs['Roughness'].default_value = rough
-    if lens:
+    if image is not None:
+        tex = nt.nodes.new('ShaderNodeTexImage')
+        tex.image = image
+        tex.interpolation = 'Linear'
+        nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+        if cutout:  # alpha-tested strands: Round -> glTF alphaMode MASK (cutoff 0.5), both sides drawn
+            rnd = nt.nodes.new('ShaderNodeMath')
+            rnd.operation = 'ROUND'
+            nt.links.new(tex.outputs['Alpha'], rnd.inputs[0])
+            nt.links.new(rnd.outputs[0], bsdf.inputs['Alpha'])
+            mat.use_backface_culling = False
+            try:
+                mat.surface_render_method = 'DITHERED'
+            except Exception:
+                mat.blend_method = 'CLIP'
+        for k in ('Specular IOR Level', 'Specular'):
+            if k in bsdf.inputs:
+                bsdf.inputs[k].default_value = 0.2 if name.startswith('Hair') or name in ('Tee', 'Jeans') else 0.35
+                break
+    elif lens:
         bsdf.inputs['Base Color'].default_value = lin('#dfe9ee')
         bsdf.inputs['Alpha'].default_value = 0.2
         bsdf.inputs['Metallic'].default_value = 0.0
@@ -1555,7 +1828,7 @@ def make_material(name, rough, lens=False):
     return mat
 
 
-SURF_ROUGH = {'matte': 0.78, 'gloss': 0.32}
+SURF_ROUGH = {'matte': 0.78, 'gloss': 0.32, 'photo': 0.58, 'photohair': 0.72, 'photocards': 0.66, 'tee': 0.92, 'jeans': 0.84}
 
 
 def build_objects(cid, spec, B, mb, k):
@@ -1612,9 +1885,16 @@ def build_objects(cid, spec, B, mb, k):
     for f in mb.faces:
         if f[2] not in surfs:
             surfs.append(f[2])
-    order = [s for s in ('matte', 'gloss', 'lens') if s in surfs]
+    order = [s for s in ('matte', 'gloss', 'lens', 'photo', 'photohair', 'photocards', 'tee', 'jeans') if s in surfs]
+    images = {}
+    for key, path in (getattr(mb, 'photo', None) or {}).items():
+        images[key] = bpy.data.images.load(path)
+        images[key].name = f'{cid}_{key}'
     for s in order:
-        me.materials.append(make_material({'matte': 'Body', 'gloss': 'Gloss', 'lens': 'Lens'}[s], SURF_ROUGH.get(s, 0.1), lens=s == 'lens'))
+        img = images.get('strands' if s == 'photocards' else 'atlas') if s.startswith('photo') else images.get(s)
+        me.materials.append(make_material({'matte': 'Body', 'gloss': 'Gloss', 'lens': 'Lens', 'photo': 'Face', 'photohair': 'Hair', 'photocards': 'HairCards',
+                                           'tee': 'Tee', 'jeans': 'Jeans'}[s],
+                                          SURF_ROUGH.get(s, 0.1), lens=s == 'lens', image=img, cutout=s == 'photocards'))
     ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
     cols = {}
     for poly, f in zip(me.polygons, mb.faces):
@@ -1624,6 +1904,12 @@ def build_objects(cid, spec, B, mb, k):
         for li in poly.loop_indices:
             ca.data[li].color = c
     me.color_attributes.active_color = ca
+    if getattr(mb, 'uv', None):
+        uvl = me.uv_layers.new(name='UVMap')
+        for fi, uvs in mb.uv.items():
+            poly = me.polygons[fi]
+            for li, q in zip(poly.loop_indices, uvs):
+                uvl.data[li].uv = q
     ob = bpy.data.objects.new(cid + '_body', me)
     bpy.context.scene.collection.objects.link(ob)
     ob.parent = arm
@@ -2078,13 +2364,14 @@ def check_axes(arm, k):
 
 # ================================================================ export + renders
 def export_glb(root, arm, body, path):
+    uvs = len(body.data.uv_layers) > 0
     bpy.ops.object.select_all(action='DESELECT')
     for o in (root, arm, body):
         o.select_set(True)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_extras=True, export_yup=True,
-        export_apply=False, export_materials='EXPORT', export_texcoords=False, export_normals=True, export_tangents=False,
+        export_apply=False, export_materials='EXPORT', export_texcoords=uvs, export_image_format='AUTO', export_jpeg_quality=90, export_normals=True, export_tangents=False,
         export_vertex_color='MATERIAL', export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True,
         export_frame_range=False, export_anim_slide_to_zero=True, export_skins=True, export_influence_nb=4,
         export_def_bones=False, export_optimize_animation_size=True, export_reset_pose_bones=True,
@@ -2167,6 +2454,8 @@ def render_portraits(cid, arm, actions, B, k, H, outdir):
     # portrait: head and shoulders, from front-left of the character (its right cheek towards camera)
     target = Vector((0, 0, (B.hc.y - 0.17 * B.hs) * k))
     frame_h = (0.78 + 0.14 * (B.hs - 1)) * k
+    if getattr(B, 'photo_frames', None):
+        target, frame_h = Vector((0, 0, B.photo_frames['portrait'][0] * k)), B.photo_frames['portrait'][1] * k
     dist = (frame_h / 2) / math.tan(math.atan(12 / 85))
     look_from(cam, target, (0.48, 1.0, 0.1), dist)
     render(os.path.join(outdir, 'portrait.png'), 512, 640)
@@ -2191,10 +2480,16 @@ def render_face(cid, arm, actions, B, k, outdir):
     cam.data.lens = 85
     target = Vector((0, 0, (B.hc.y - 0.01) * k))
     frame_h = 0.44 * B.hs * k
+    if getattr(B, 'photo_frames', None):
+        target, frame_h = Vector((0, 0, B.photo_frames['face'][0] * k)), B.photo_frames['face'][1] * k
     dist = (frame_h / 2) / math.tan(math.atan(12 / 85))
-    for name, d in (('front', (0, 1.0, 0.04)), ('34', (0.62, 1.0, 0.06)), ('side', (1.0, 0.12, 0.04))):
+    for name, d in (('front', (0, 1.0, 0.04)), ('34', (0.62, 1.0, 0.06)), ('side', (1.0, 0.12, 0.04)), ('back34', (-0.75, -1.0, 0.08))):
         look_from(cam, target, d, dist)
         render(os.path.join(outdir, f'{cid}-face-{name}.png'), 640, 640)
+    # head and shoulders straight on, for checking proportions
+    fh = 0.95 * k
+    look_from(cam, Vector((0, 0, (B.hc.y - 0.28) * k)), (0, 1.0, 0.03), (fh / 2) / math.tan(math.atan(12 / 85)))
+    render(os.path.join(outdir, f'{cid}-face-bust.png'), 640, 640)
     arm.animation_data.action = None
 
 
@@ -2341,6 +2636,8 @@ def build(cid, opts):
                               **({'speed': WALK_SPEED} if n == 'Walk' else {'speed': RUN_SPEED} if n == 'Run' else {}))
                       for n, f in clips.items()},
             'poses': poses}
+    if spec['look'].get('photoHead'):
+        meta['headScale'] = 1
     root['crow'] = meta
     outdir = os.path.join(OUT, cid)
     os.makedirs(outdir, exist_ok=True)
