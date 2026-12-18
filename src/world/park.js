@@ -858,7 +858,9 @@ export function buildPark(f, { roadIndex, collision, hardMask, textures, config,
   const decal = (opts) => new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, ...opts });
   flat(bark, decal({ map: barkTexture(), roughness: 0.95 }), 'bark-chips');
   flat(wet, decal({ map: wetpourTexture(), roughness: 0.8 }), 'wet-pour');
-  flat(gravel, decal({ map: gravelTexture(), roughness: 0.95 }), 'gravel');
+  // gravel is the surround: the bowling green, bark chips and wet-pour lie over it (one step lower, or
+  // where they overlap they flicker)
+  flat(gravel, decal({ map: gravelTexture(), roughness: 0.95, polygonOffsetFactor: -1.75, polygonOffsetUnits: -6 }), 'gravel');
   flat(court, surfaceMaterial({ textures, tex: 'asphalt', color: '#c2cbbf', scale: 4, order: 2 }), 'court');
   flat(skate, surfaceMaterial({ textures, tex: 'concrete', color: '#e0ddd6', scale: 3, order: 2 }), 'skate-park');
   flat(green, surfaceMaterial({ textures, tex: 'grass', color: '#7bb05a', scale: 2, order: 2, roughness: 0.9 }), 'bowling-green');
