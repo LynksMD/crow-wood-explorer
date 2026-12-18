@@ -307,29 +307,76 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   const BRICKG = C('#433f3d'), FASCIA = C('#44474c'), FRAME = C('#3a3e43'), SHUT = C('#8d9196'), FLOOR = 0.3, STEEL = C('#c3c7c9'); // dark brick, grey cladding (Arcus / HBC photos)
 
   // raised terrace of pale slabs, two broad steps with dark nosings down to the tarmac on the
-  // south and east sides, and a gentler ramp strip down the west side; you can walk up onto it
+  // south and east sides, and a ramp down the west side, beside the low brick wall; you can walk
+  // up onto it.
+  // The real ground (LiDAR, terrain.js) falls 0.2–0.6 m from the building to the tarmac in front,
+  // most at the west end. The building stays level; the terrace falls gently from the café front
+  // to its edge, so the steps come down onto the tarmac all along, and the ramp runs from the
+  // terrace's level by the building down to the ground at its south end. fall(lx, lz): how far
+  // below the building's level the terrace is there (0 on a flat map). Slabs, steps and kerbs
+  // come in ~1 m pieces so they bend with it.
+  const clamp = (v, a, c) => (v < a ? a : v > c ? c : v);
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const local = (wx, wz) => [(wx - x) * cr - (wz - z) * sr, (wx - x) * sr + (wz - z) * cr];
+  const RAMP_E = -11.58; // the ramp is west of this, the terrace east of it
+  const rampT = (lz) => clamp((lz - 0.5) / 6, 0, 1); // 0 at the top (by the building), 1 at its foot
+  let level = null;
+  const rel = (lx, lz) => { const p = T(lx, 0, lz); return terrain.ground(p[0], p[2]) - level; };
+  const fall = (lx, lz) => {
+    if (!terrain?.grid) return 0;
+    level ??= terrain.ground(x, z);
+    if (lx < RAMP_E) {
+      const t = rampT(lz);
+      return Math.max(Math.min(0, rel(clamp(lx, -16.5, -11.5), 6.6)) * t, rel(clamp(lx, -16.5, -11.5), clamp(lz, 0.5, 6.5)) + 0.03 - FLOOR * (1 - t));
+    }
+    const tx = clamp(lx, -11.5, 13.45), tz = clamp(lz, 0, 7.95);
+    const front = Math.min(0, rel(tx, 8.0)) * clamp((tz - 2.4) / 5.1, 0, 1);
+    const east = Math.min(0, rel(13.5, tz)) * clamp((tx - 11.9) / 1.1, 0, 1);
+    // never under the ground (the LiDAR has a low hump in front of the café)
+    return Math.max(Math.min(front, east), rel(clamp(tx, -11.5, 13), clamp(tz, 0, 7.5)) + 0.04 - FLOOR);
+  };
+  const atFall = (wx, wz) => { const d = fall(...local(wx, wz)); return level + d; };
+  const PALE = C('#b6b1a8'), NOSE = C('#2a2b2d');
+  const slabs = (lx0, lz0, lx1, lz1, y) => { // y(lx, lz): the surface's height before the fall
+    const nx = Math.max(1, Math.ceil(lx1 - lx0 - 0.01)), nz = Math.max(1, Math.ceil(lz1 - lz0 - 0.01));
+    const V = (i, j) => { const lx = lx0 + ((lx1 - lx0) * i) / nx, lz = lz0 + ((lz1 - lz0) * j) / nz, p = T(lx, y(lx, lz), lz); return [p[0], p[1], p[2], p[0], p[2]]; };
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) paving.quadToward([0, 1, 0], V(i, j), V(i + 1, j), V(i + 1, j + 1), V(i, j + 1));
+  };
+  const run = (ax, az, bx2, bz, y, h, t, col) => { // a box along local x or z, in ~1 m pieces
+    const alongX = Math.abs(bx2 - ax) > Math.abs(bz - az), len = Math.hypot(bx2 - ax, bz - az), n = Math.max(1, Math.ceil(len - 0.01));
+    for (let i = 0; i < n; i++) box(ax + ((bx2 - ax) * (i + 0.5)) / n, y, az + ((bz - az) * (i + 0.5)) / n, alongX ? len / n : t, h, alongX ? t : len / n, col);
+  };
+  const rampY = (lx, lz) => FLOOR * (1 - rampT(lz));
+  const pm = paving.mark(), bm = b.mark();
+  slabs(-11.5, 0, 13, 7.5, () => FLOOR);
+  slabs(-11.5, 7.5, 13.45, 7.95, () => FLOOR / 2);
+  slabs(13, 0, 13.45, 7.5, () => FLOOR / 2);
+  slabs(-16.5, 0.5, RAMP_E, 6.5, rampY);
   const terrace = [pt(-11.5, 0), pt(13, 0), pt(13, 7.5), pt(-11.5, 7.5)];
-  groundPoly(paving, terrace, [], FLOOR);
-  groundPoly(paving, [pt(-11.5, 7.5), pt(13.45, 7.5), pt(13.45, 7.95), pt(-11.5, 7.95)], [], FLOOR / 2);
-  groundPoly(paving, [pt(13, 0), pt(13.45, 0), pt(13.45, 7.5), pt(13, 7.5)], [], FLOOR / 2);
-  groundPoly(paving, [pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], [], FLOOR / 2);
-  terrain?.addPlatform(terrace, FLOOR, { x, z });
-  terrain?.addPlatform([pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 7.95), pt(13.45, 7.95), pt(13.45, 0), pt(13, 0), pt(13, 7.5), pt(-11.5, 7.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], FLOOR / 2, { x, z });
+  const on = (y) => (wx, wz) => { const [lx, lz] = local(wx, wz); return y(lx, lz) + fall(lx, lz); };
+  terrain?.addPlatform(terrace, on(() => FLOOR), { x, z });
+  terrain?.addPlatform([pt(-11.5, 7.5), pt(13, 7.5), pt(13, 0), pt(13.45, 0), pt(13.45, 7.95), pt(-11.5, 7.95)], on(() => FLOOR / 2), { x, z });
+  terrain?.addPlatform([pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], on(rampY), { x, z });
   b.set(0.9, 0);
-  box(0.75, 0, 7.5, 24.5, FLOOR, 0.06, C('#b6b1a8'));
-  box(13, 0, 3.75, 0.06, FLOOR, 7.5, C('#b6b1a8'));
-  box(0.97, 0, 7.95, 24.95, FLOOR / 2, 0.06, C('#b6b1a8'));
-  box(13.45, 0, 3.97, 0.06, FLOOR / 2, 7.95, C('#b6b1a8'));
+  run(-11.5, 7.5, 13, 7.5, 0, FLOOR, 0.06, PALE);
+  run(13, 0, 13, 7.5, 0, FLOOR, 0.06, PALE);
+  run(-11.5, 7.95, 13.45, 7.95, 0, FLOOR / 2, 0.06, PALE);
+  run(13.45, 0, 13.45, 7.95, 0, FLOOR / 2, 0.06, PALE);
+  run(-11.53, 0, -11.53, 7.5, 0, FLOOR, 0.08, PALE); // the terrace's west edge, above the ramp
+  run(-11.53, 7.5, -11.53, 7.95, 0, FLOOR / 2, 0.08, PALE);
+  run(-16.5, 0.53, RAMP_E - 0.01, 0.53, 0, FLOOR, 0.06, PALE); // the ramp's top end, by the bin enclosure (its foot is at the ground)
   b.set(0.6, 0);
-  box(0.75, FLOOR - 0.01, 7.42, 24.5, 0.02, 0.12, C('#2a2b2d')); // nosings
-  box(0.97, FLOOR / 2 - 0.01, 7.87, 24.95, 0.02, 0.12, C('#2a2b2d'));
-  box(12.92, FLOOR - 0.01, 3.75, 0.12, 0.02, 7.5, C('#2a2b2d'));
-  box(13.37, FLOOR / 2 - 0.01, 3.97, 0.12, 0.02, 7.95, C('#2a2b2d'));
+  run(-11.5, 7.42, 13, 7.42, FLOOR - 0.01, 0.02, 0.12, NOSE); // nosings
+  run(-11.5, 7.87, 13.45, 7.87, FLOOR / 2 - 0.01, 0.02, 0.12, NOSE);
+  run(12.92, 0, 12.92, 7.5, FLOOR - 0.01, 0.02, 0.12, NOSE);
+  run(13.37, 0, 13.37, 7.95, FLOOR / 2 - 0.01, 0.02, 0.12, NOSE);
   b.set(0.25, 0.85);
   for (const lx of [5.2, 10.6]) {
     tube(b, T(lx, FLOOR + 0.95, 6.6), T(lx, 0.95, 8.4), 0.025, STEEL, 6);
     for (const [lz, y] of [[6.6, FLOOR], [8.4, 0]]) tube(b, T(lx, y, lz), T(lx, y + 0.95, lz), 0.025, STEEL, 6);
   }
+  paving.rigid(pm, x, z, { at: atFall });
+  b.rigid(bm, x, z, { at: atFall, feet: true });
 
   // brick block: keeper's store, WCs and the café kitchen
   const H = 3.3;
@@ -466,7 +513,9 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   };
   wall(-16.5, -5, -12.5, -5, LOW);
   wall(-16.5, -5, -16.5, 0.5, LOW);
-  wall(-16.67, 0.95, -16.67, 6.5, 0.9); // along the ramp, south of the pier
+  const wm = b.mark();
+  wall(-16.67, 0.95, -16.67, 6.5, 0.9); // along the ramp, south of the pier: it falls with the ramp
+  b.rigid(wm, x, z, { at: atFall, feet: true });
   barPanel(b, ...pt(-16.4, -5), ...pt(-12.6, -5), LOW + 0.08, TOP, BLACK, 0.07);
   barPanel(b, ...pt(-16.5, -4.9), ...pt(-16.5, 0.05), LOW + 0.08, TOP, BLACK, 0.07);
   b.set(0.55, 0.3);

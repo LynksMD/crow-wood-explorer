@@ -116,11 +116,12 @@ export class MeshBuilder {
    * world is put on the terrain (drape.js) it's lifted level to the ground there, its feet reaching
    * down where the ground falls away, instead of being draped vertex by vertex. `base` overrides
    * the height it's lifted by (e.g. a house's chosen floor level); `at(x, z)` gives one per vertex
-   * (a bridge deck); feet: false leaves its lowest vertices with the rest.
+   * (a bridge deck); feet: false leaves its lowest vertices with the rest (the default with `at`).
+   * A piece marked inside a bigger one (built, so marked, before it) keeps its own heights.
    */
-  rigid(from, x, z, { base, at, feet = true } = {}) {
+  rigid(from, x, z, { base, at, feet = !at } = {}) {
     const to = this.mark();
-    if (to > from) (this.rigids ||= []).push({ from, to, x, z, base, at, feet: feet && !at });
+    if (to > from) (this.rigids ||= []).push({ from, to, x, z, base, at, feet });
   }
 
   build() {
