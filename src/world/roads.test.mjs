@@ -29,3 +29,20 @@ test('carriageway surfaces that meet never share a draw layer (no z-fighting at 
     assert.ok(b.material.polygonOffsetUnits - a.material.polygonOffsetUnits <= -2, `${names[i]} units at least 2 apart`);
   }
 });
+
+test('the kerb lies over the dirt paths, tracks and railway bed, and slabbed footways over park paths', () => {
+  const kinds = (o) => ({ id: o.id, kind: o.kind, highway: o.kind, width: 3, name: '', points: o.points, nodeIds: o.nodeIds, sidewalk: 'both', oneway: false, lanes: null, layer: 0, ...o.extra });
+  const { meshes } = buildRoads({ ...features, roads: [...features.roads,
+    kinds({ id: 5, kind: 'dirt', points: [[10, 10], [30, 10]], nodeIds: [50, 51] }),
+    kinds({ id: 6, kind: 'track', points: [[10, 20], [30, 20]], nodeIds: [60, 61] }),
+    kinds({ id: 7, kind: 'path', points: [[10, 30], [30, 30]], nodeIds: [70, 71] }),
+    kinds({ id: 8, kind: 'path', points: [[10, 34], [30, 34]], nodeIds: [80, 81], extra: { surface: 'paving_stones' } }),
+  ], rails: [{ points: [[-50, 60], [50, 60]] }] }, { textures: null, atlas: null });
+  const by = Object.fromEntries(meshes.map((m) => [m.name, m]));
+  const above = (hi, lo) => {
+    assert.ok(by[hi] && by[lo], `${hi} and ${lo} built`);
+    assert.ok(by[hi].material.polygonOffsetUnits - by[lo].material.polygonOffsetUnits <= -2, `${hi} over ${lo}`);
+  };
+  for (const lo of ['road-dirt', 'road-track', 'road-rail']) above('road-kerb', lo);
+  above('road-slabs', 'road-path');
+});

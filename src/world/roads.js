@@ -386,16 +386,20 @@ export function buildRoads(features, { textures, atlas, bounds = null, terrain =
   }
 
   // --- Materials (draw order low → high) ---
+  // Surfaces that touch need orders at least 0.5 apart (2 polygon-offset units), or where they overlap
+  // they flicker (z-fighting). Driveways (2.5) and garden paths (1.5) in estate.js fit round these.
   const M = {
     // estate footways here are grey tarmac, a shade lighter than the carriageway
     pavement: surfaceMaterial({ textures, tex: 'asphalt', color: '#f2efea', scale: 4, order: 1, edge: 'pavement' }),
     kerb: surfaceMaterial({ textures, tex: 'concrete', color: '#d4d1c9', scale: 2, order: 2, edge: 'kerb', normalScale: 0.6 }),
-    dirt: surfaceMaterial({ textures, tex: 'dirt', color: '#c9b79b', scale: 3, order: 2, edge: 'crumble' }),
-    track: surfaceMaterial({ textures, tex: 'dirt', color: '#b8a88f', scale: 3, order: 2, edge: 'crumble' }),
-    rail: surfaceMaterial({ textures, tex: 'dirt', color: '#8f8377', scale: 2, order: 2 }),
+    // dirt paths, tracks and the railway bed run up to the kerb, which lies over them
+    dirt: surfaceMaterial({ textures, tex: 'dirt', color: '#c9b79b', scale: 3, order: 1.5, edge: 'crumble' }),
+    track: surfaceMaterial({ textures, tex: 'dirt', color: '#b8a88f', scale: 3, order: 1.5, edge: 'crumble' }),
+    rail: surfaceMaterial({ textures, tex: 'dirt', color: '#8f8377', scale: 2, order: 1.5 }),
     // park paths: dark tarmac with precast concrete edging (Crow Wood Park Street View)
     path: surfaceMaterial({ textures, tex: 'asphalt', color: '#d9d6d1', scale: 4, order: 3, edge: 'parkpath' }),
-    slabs: surfaceMaterial({ textures, tex: 'slabs', color: '#d8d4cc', scale: 2.4, order: 3, edge: 'pavement' }),
+    // a slabbed footway carries on across the end of a park path that meets it
+    slabs: surfaceMaterial({ textures, tex: 'slabs', color: '#d8d4cc', scale: 2.4, order: 3.5, edge: 'pavement' }),
     service: surfaceMaterial({ textures, tex: 'asphalt', color: '#e4e1dc', scale: 5, order: 4, edge: 'carriageway' }),
     // pale concrete carriageway in bays with sealed joints (Barnes Road and its drives, Street View 2025).
     // Its own order, just under minor: Barnes Road's end discs and strip run onto the asphalt roads it

@@ -881,12 +881,15 @@ export function buildEstate(f, { roadIndex, collision, hardMask, textures, unifo
   const body = propMaterial(uniforms);
   const paintMat = propMaterial(uniforms);
   if (drives.pos.length) {
-    const m = new THREE.Mesh(drives.build(), surfaceMaterial({ textures, tex: 'pavement', color: '#c4b1a2', scale: 1.6, order: 2, edge: 'pavement' }));
+    // over the kerb (a dropped kerb at the crossing) and over the garden path that runs onto it; under
+    // slabbed footways and the roads (src/world/roads.js orders)
+    const m = new THREE.Mesh(drives.build(), surfaceMaterial({ textures, tex: 'pavement', color: '#c4b1a2', scale: 1.6, order: 2.5, edge: 'pavement' }));
     m.receiveShadow = true; m.name = 'driveways';
     meshes.push(m);
   }
   if (paths.pos.length) {
-    const m = new THREE.Mesh(paths.build(), surfaceMaterial({ textures, tex: 'slabs', color: '#d3cfc7', scale: 1.8, order: 2, edge: 'pavement' }));
+    // under the kerb and the drive it meets (orders 0.5 apart, or where they overlap they flicker)
+    const m = new THREE.Mesh(paths.build(), surfaceMaterial({ textures, tex: 'slabs', color: '#d3cfc7', scale: 1.8, order: 1.5, edge: 'pavement' }));
     m.receiveShadow = true; m.name = 'garden-paths';
     meshes.push(m);
   }
