@@ -212,3 +212,13 @@ Budgets that keep the game fast:
 - **One material and one mesh per model:** each model is one instanced draw call.
 - **Triangles:** up to about 2,000 for anything repeated a lot, and up to about 8,000 for a one-off landmark. Instancing makes the count cheap; the bevels are most of it.
 - **Atlas:** 2048 only for the big walk-in pieces (hut, quarter pipe), 1024 for anything you get close to, 512 for small parts. Each 2048 atlas costs about 67 MB of GPU memory once mipmapped (3 maps), and each 1024 about 17 MB.
+
+## The Sur-Ron (December 2026)
+
+Every Sur-Ron is `public/models/surron.glb`, built by `npm run surron` (`tools/blender/build_surron.py`; `-- --render DIR --scheme crowy` also renders it). It's a moving vehicle, not a placed model, so it works differently from the ones above:
+
+- **Four nodes:** the frame, the steering (fork, bars, number board, front mudguard) and the two wheels. `src/game/bikes/surron.js` turns the steering into the steering axis' frame from `FIT.surron` (`src/game/bikes/types.js`), and the build is made round those touch points, so change both together.
+- **No textures.** Material names are roles (frame, anodised, seat, rubber, graphics…). The game paints each bike's vertex colours from its colour scheme (`SURRON_SCHEMES`, which must match `SCHEMES` in the build script), and an `aRM` attribute carries roughness, metalness and glow. Every Sur-Ron shares one material: 4 draw calls a bike. About 48k triangles.
+- **Schemes:** `crowy` (blue frame and rims, orange anodised parts: the two nearest the park), `raw`, `stealth`, `acid`, `red`, `purple`. A bike's `"scheme"` in `location.config.json` → `bikes` picks one (default `raw`).
+- **Fallback:** if the GLB doesn't load (or `?nomodels`), the old procedural Sur-Ron is built.
+- Tests: `src/game/surron.test.mjs` (every scheme, wheel size and ground contact, the grips, seat and pegs where `FIT` says, and the nearest two are `crowy`), `tools/perf/biketest.mjs`, `tools/perf/ownertest.mjs`.

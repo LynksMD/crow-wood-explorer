@@ -10,7 +10,8 @@ import { BIKE_TYPES, BIKE_FIRST_ID as FIRST_ID, BIKE_MAX as MAX } from './types.
  *   { door: '<entrance id>', kind, color, accent?, along?, side? }  parked against the shop's front,
  *       beside its door (world.entrances: src/world/shopfronts.js collectEntrances), or
  *   { lat, lon, heading, kind, color }  put down at that spot (the skate pad).
- * kind: 'pedal' | 'surron' | 'talaria' | 'moped' | 'motorbike'; accent: a moped's delivery box.
+ * kind: 'pedal' | 'surron' | 'talaria' | 'moped' | 'motorbike'; accent: a moped's delivery box; scheme: a
+ * Sur-Ron's colours (src/game/bikes/surron.js SURRON_SCHEMES; `color` is only the fallback model's).
  * along: how far from the middle of the door to the middle of the bike (m; by default its near end is
  * DOOR_CLEAR off, so it's not in the way and F by it gets on the bike, not into the shop); side: which
  * way along the wall (+1 / -1, default +1; if that side's taken it tries the other).
@@ -45,7 +46,7 @@ export class Bikes {
         custom: {
           label: LABEL[type.kind] || 'the bike',
           type,
-          build: () => buildBike(type.kind, b.color || '#2f6fb0', b.accent),
+          build: () => buildBike(type.kind, b.color || '#2f6fb0', b.accent, b.scheme),
           keep: () => this.home(id), // (still where it lives: nothing to put back)
         },
       };

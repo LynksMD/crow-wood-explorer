@@ -24,6 +24,7 @@ import { ShepVan } from './game/shepVan/ShepVan.js';
 import { Jobs } from './game/jobs/Jobs.js';
 import { Bikes } from './game/bikes/Bikes.js';
 import { Owners } from './game/bikes/Owners.js';
+import { loadSurron } from './game/bikes/surron.js';
 import { PlayKit } from './game/playground/PlayKit.js';
 import { PERSON_SHOVES } from './world/collision.js';
 import { Life } from './game/life/Life.js';
@@ -92,6 +93,7 @@ async function main() {
   const projection = new Projection(config.center.lat, config.center.lon);
   // The surface textures (7 MB) keep downloading while the world is built from the map: their
   // texture objects exist already, and the images only have to be in before the first render.
+  const surronLoaded = loadSurron(); // (the detailed Sur-Ron: src/game/bikes/surron.js; waited for before the bikes are built)
   const textures = new TextureLibrary(renderer);
   let texturesDone = 0;
   const texturesReady = textures.load((p) => { texturesDone = p; });
@@ -274,6 +276,7 @@ async function main() {
   online.vehicles = vehicles;
   shepVan = new ShepVan({ vehicles, world, scene, player, hud });
   shepVan.setCharacter(playerCharId);
+  await surronLoaded;
   const bikes = new Bikes({ vehicles, world, config, projection }); // (src/game/bikes: where they are is in location.config.json)
   football.extraBodies = () => vehicles.ballBodies();
   // Swings, see-saw, roundabout, springers, slide, climbing frames, benches, the skateboard; Lano joins in with L

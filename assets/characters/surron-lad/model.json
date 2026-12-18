@@ -1,0 +1,55 @@
+{
+  "id": "surron-lad",
+  "name": "Sur-Ron lad",
+  "height": 1.76,
+  "build": "slim",
+  "headScale": 1.0,
+  "look": {
+    "real": true,
+    "skin": "#e9bba6",
+    "eyes": "#4a3a2c",
+    "brows": "#3b2a1e",
+    "face": {
+      "eyes": 0.7,
+      "lids": 0.42,
+      "brow": {
+        "arch": 0.12,
+        "weight": 1.0
+      },
+      "nose": 1.05,
+      "smile": "flat"
+    },
+    "hair": {
+      "style": "bald"
+    },
+    "hat": {
+      "style": "balaclava",
+      "color": "#141416"
+    },
+    "outfit": {
+      "top": "jacket",
+      "fit": "baggy",
+      "jacket": "#16171a",
+      "shirt": "#16171a",
+      "collar": "high",
+      "quilted": true,
+      "hood": "#1b1c1f",
+      "zip": "#1d1e21",
+      "chestZip": true,
+      "sleevePatch": [
+        "#6f4434",
+        "#8c877c"
+      ],
+      "legs": "trousers",
+      "trousers": "#141518",
+      "cuffs": true,
+      "logo": "#efefec",
+      "socks": "#131315",
+      "footwear": "trainers",
+      "shoes": "#17181b",
+      "soles": "#232427",
+      "pods": true
+    }
+  },
+  "notes": "The Sur-Ron owner (an NPC, not playable): a black knitted balaclava with one slot for the eyes, a black hybrid jacket (quilted padded body, smooth sleeves and yoke, funnel collar zipped to the chin, hood down behind the neck, a zipped pocket on the right chest, a small badge high on the left sleeve), slim black joggers with a small white mark on the left thigh and cuffs above the ankle, black socks, black running shoes with chunky pod soles. Fair skin round the eyes, dark brows."
+}

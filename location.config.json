@@ -17,7 +17,7 @@
   },
   "bikes": [
     { "door": "shop:w1354519470-0", "kind": "pedal", "color": "#e3b21e", "note": "the corner shop, Bancroft Road" },
-    { "door": "shop:w1354519470-0", "kind": "surron", "color": "#2a6fd6", "note": "the corner shop: a Sur-Ron" },
+    { "door": "shop:w1354519470-0", "kind": "surron", "scheme": "crowy", "color": "#203f97", "note": "the corner shop: a Sur-Ron (one of the two nearest Crowy: in the blue and orange of Paddy's photos)" },
     { "door": "takeaway:w1354519470-1", "kind": "moped", "color": "#e9e6df", "accent": "#c62f36", "note": "the chippy: the delivery moped" },
     { "door": "takeaway:w1354519470-1", "kind": "pedal", "color": "#2f8f57", "note": "the chippy" },
     { "door": "pub:w350342616", "kind": "motorbike", "color": "#1f3f8a", "note": "outside the Crow's Nest" },
@@ -26,13 +26,17 @@
     { "door": "shop:w1560302225", "kind": "pedal", "color": "#2f6fb0", "note": "outside Budgens" },
     { "door": "shop:w1560302226", "kind": "pedal", "color": "#1d1d1d", "note": "outside Morrisons Daily, by Budgens" },
     { "lat": 53.3780222, "lon": -2.7155271, "heading": 300, "kind": "pedal", "color": "#c8322b", "note": "left at the skate pad" },
-    { "lat": 53.378121, "lon": -2.7155421, "heading": 250, "kind": "surron", "color": "#e0701c", "note": "a Sur-Ron, the other side of the mini ramp" },
+    { "lat": 53.378121, "lon": -2.7155421, "heading": 250, "kind": "surron", "scheme": "crowy", "color": "#203f97", "note": "a Sur-Ron, the other side of the mini ramp (the nearest to Crowy: blue and orange, as in Paddy's photos)" },
     { "door": "shop:w996908650", "kind": "pedal", "color": "#8a8f96", "note": "outside Londis" },
-    { "door": "shop:w996908650", "kind": "surron", "color": "#16181a", "note": "outside Londis: a Sur-Ron" },
+    { "door": "shop:w996908650", "kind": "surron", "scheme": "stealth", "color": "#1b1c1f", "note": "outside Londis: a Sur-Ron" },
     { "door": "shop:w1040377116", "kind": "pedal", "color": "#c0262d", "note": "outside the Spar" },
     { "door": "shop:w1040377116", "kind": "talaria", "color": "#2a6fd6", "note": "outside the Spar: a Talaria" },
     { "door": "pub:w347944383", "kind": "motorbike", "color": "#2b2d30", "note": "outside the snooker club" },
-    { "door": "takeaway:w1322430024", "kind": "moped", "color": "#2b2d30", "accent": "#1e6fd0", "note": "Blue Sky: the delivery moped" }
+    { "door": "takeaway:w1322430024", "kind": "moped", "color": "#2b2d30", "accent": "#1e6fd0", "note": "Blue Sky: the delivery moped" },
+    { "door": "pub:w350342616", "kind": "surron", "scheme": "raw", "color": "#b4b9bf", "note": "outside the Crow's Nest: a Sur-Ron as they come" },
+    { "door": "shop:w1560302226", "kind": "surron", "scheme": "acid", "color": "#1d1e21", "note": "outside Morrisons Daily: a Sur-Ron" },
+    { "door": "pub:w347944383", "kind": "surron", "scheme": "red", "color": "#b3191f", "note": "outside the snooker club: a Sur-Ron" },
+    { "door": "takeaway:w1322430024", "kind": "surron", "scheme": "purple", "color": "#4d2380", "note": "Blue Sky: a Sur-Ron" }
   ],
   "extras": [
     {

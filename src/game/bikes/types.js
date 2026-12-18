@@ -83,7 +83,8 @@ BIKE_TYPES.electric = BIKE_TYPES.surron;
  */
 export const FIT = {
   pedal: { seat: [0, 0.92, 0.2], grip: [0.3, 1.04, -0.32], head: [0, 0.82, -0.36], rake: 0.32, crank: [0, 0.3, 0.08], crankLength: 0.165, pedalX: 0.13, lean: 0.85, tail: [0, 0.74, 0.24] },
-  surron: { seat: [0, 0.86, 0.16], grip: [0.36, 1.06, -0.33], head: [0, 0.9, -0.42], rake: 0.42, crank: [0, 0.38, 0.06], crankLength: 0, pedalX: 0.2, lean: 0.6, tail: [0, 0.85, 0.83] },
+  // (the Sur-Ron's are tools/blender/build_surron.py's: the head over a point 30 cm behind the front axle, as on a Light Bee X)
+  surron: { seat: [0, 0.87, 0.16], grip: [0.345, 1.06, -0.27], head: [0, 0.9, -0.33], rake: 0.42, crank: [0, 0.375, 0.06], crankLength: 0, pedalX: 0.2, lean: 0.6, tail: [0, 0.865, 0.9] },
   talaria: { seat: [0, 0.88, 0.17], grip: [0.36, 1.08, -0.32], head: [0, 0.92, -0.41], rake: 0.42, crank: [0, 0.39, 0.06], crankLength: 0, pedalX: 0.2, lean: 0.6, tail: [0, 0.87, 0.86] },
   moped: { seat: [0, 0.8, 0.14], grip: [0.33, 1.06, -0.3], head: [0, 0.98, -0.52], rake: 0.46, crank: [0, 0.33, -0.18], crankLength: 0, pedalX: 0.15, lean: 0.25, tail: [0, 0.72, 0.93] },
   motorbike: { seat: [0, 0.82, 0.16], grip: [0.36, 1.04, -0.3], head: [0, 0.93, -0.48], rake: 0.45, crank: [0, 0.4, 0.14], crankLength: 0, pedalX: 0.18, lean: 0.5, tail: [0, 0.8, 0.93] },

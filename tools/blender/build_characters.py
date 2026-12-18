@@ -65,7 +65,11 @@ on a bad spec or a failed build.
                                          a head built from photos (tools/photohead): <dir>/head.json (mesh) and
                                          <dir>/head.jpg (texture) replace the modelled head, face, hair and beard;
                                          sized to real proportions (scale 1.0 = as measured). Not with a hat or glasses.
-    "hat":   null | { "style": "cap" | "beanie", "color": "#...", "pompom": false,
+    "real":  false,                      real proportions (a slim real-sized head and the "real" body) without a
+                                         photo head: for someone whose face is covered (a balaclava)
+    "hat":   null | { "style": "cap" | "beanie" | "balaclava", "color": "#...", "pompom": false,
+                                         balaclava: knitted, over the whole head and neck, one slot for the eyes
+                                         (ears, hair and beard hidden; the nose shows through it)
                       "patch": null | "#c8262c",     cap only: a coloured patch on the front of the crown
                       "embroidery": null | ["#wheels", "#rider", "#skin", "#bike"] },
                                          cap only: an embroidered motorbike and rider on the crown
@@ -78,6 +82,11 @@ on a bad spec or a failed build.
       "trim":     null | "#c8262c",      jacket only: coloured piping down both sides of the zip
       "zip":      null | "#d8262e",      jacket only: a coloured zip (wide tape and a pull); default plain metal
       "openNeck": false,                 jacket only: unzipped a little, the shirt showing in a V at the throat
+      "collar":   null | "high",         jacket only: a funnel collar zipped right up to the chin
+      "quilted":  false,                 jacket only: a padded, stitch-quilted body (horizontal baffles) under a
+                                         smooth yoke, the sleeves left smooth (a hybrid softshell)
+      "sleevePatch": null | ["#...", "#..."],   jacket only: a small badge high on the left sleeve (colour, border)
+      "chestZip": false,                 jacket only: a zipped pocket down the right chest
       "spaceDye": null,                  tshirt only: a space-dye marl, a list of streak colours (e.g. ["#1a1a1c", "#e6e6e4"])
                                          broken horizontal streaks all round the body and sleeves over the shirt colour
       "tab": null,                       tshirt only: a small woven tab on the left chest (e.g. "#e8742a")
@@ -94,6 +103,8 @@ on a bad spec or a failed build.
       "legs":     "trousers" | "shorts",
       "trousers": "#2d2f33",             trousers or shorts colour
       "legStripe": null | "#d9dadc",     shorts only: a reflective strip up the outside seam from the hem
+      "cuffs":    false,                 trousers only: slim joggers tapering to ribbed cuffs above the ankle (socks show)
+      "logo":     null | "#f2f2f2",      trousers only: a small mark high on the left thigh (no maker's logo)
       "socks":    "#f2f2f2",             only seen with shorts
       "footwear": "shoes" | "trainers" | "boots",
       "shoes":    "#18181a",
@@ -101,6 +112,7 @@ on a bad spec or a failed build.
       "accent":   null | "#ec5a26",      trainers: the side stripe; with toe, the lace-side bands and air units
       "toe":      null | "#2a2a2e"       trainers: a layered runner: a dark mudguard round the toe and base,
                                          graded side panels with wavy seams, white laces
+      "pods":     false                  trainers: a chunky runner's sole of separate rubber pods (in "soles")
     }
   }
 }
@@ -149,7 +161,7 @@ LEGS = ('trousers', 'shorts')
 FOOTWEAR = ('shoes', 'trainers', 'boots')
 BUILDS = {'slim': 0.88, 'average': 1.0, 'broad': 1.14}
 BEARDS = ('stubble', 'short', 'full', 'moustache', 'goatee')
-HATS = ('cap', 'beanie')
+HATS = ('cap', 'beanie', 'balaclava')
 BONES = ['root', 'hips', 'spine', 'chest', 'neck', 'head',
          'shoulder_L', 'upper_arm_L', 'forearm_L', 'hand_L',
          'shoulder_R', 'upper_arm_R', 'forearm_R', 'hand_R',
@@ -519,6 +531,16 @@ def load_spec(cid):
     for k in ('shirt', 'jacket', 'lining', 'hood', 'trim', 'zip', 'tie', 'badge', 'trousers', 'legStripe', 'socks', 'shoes', 'soles', 'accent', 'toe'):
         colour(o, k, 'look.outfit')
     choice(o, 'fit', ('regular', 'baggy'), 'look.outfit')
+    choice(o, 'collar', ('high',), 'look.outfit')
+    for k in ('quilted', 'chestZip', 'cuffs', 'pods'):
+        if not isinstance(o.get(k, False), bool):
+            errs.append(f'look.outfit.{k} must be true or false')
+    colour(o, 'logo', 'look.outfit')
+    sp = o.get('sleevePatch')
+    if sp is not None and (not isinstance(sp, list) or len(sp) != 2 or not all(isinstance(c, str) and hexre.match(c) for c in sp)):
+        errs.append('look.outfit.sleevePatch must be null or a list of two "#rrggbb" colours (badge, border)')
+    if not isinstance(look.get('real', False), bool):
+        errs.append('look.real must be true or false')
     if not isinstance(o.get('openNeck', False), bool):
         errs.append('look.outfit.openNeck must be true or false')
     sd = o.get('spaceDye')
@@ -575,7 +597,9 @@ class Body:
         self.wx = BUILDS[spec.get('build', 'average')]
         self.wz = 1 + (self.wx - 1) * 0.7
         self.limb = 1 + (self.wx - 1) * 0.8
-        self.real = bool((spec.get('look') or {}).get('photoHead'))
+        lk = spec.get('look') or {}
+        self.real = bool(lk.get('photoHead') or lk.get('real'))
+        self.realHead = bool(lk.get('real')) and not lk.get('photoHead')  # a modelled head at real size
         if self.real:  # a real-size head wants real body proportions, not the cartoon's
             self.wx *= 0.9
             self.limb *= 0.9
@@ -614,6 +638,9 @@ class Body:
         # head: ellipsoid sitting on the neck, chin at 1.43
         hs = self.hs
         self.hr = Vector((0.135, 0.16, 0.145)) * hs
+        if self.realHead:  # a real head: ~16 cm wide, 23 cm chin to crown, 20 cm deep; features at real size
+            self.hs = hs = 0.62
+            self.hr = Vector((0.083, 0.114, 0.1))
         self.hc = Vector((0, 1.43 + self.hr.y, 0.0))
 
     def prof(self, y):
@@ -652,17 +679,26 @@ class Body:
     # head surface: param direction d on the unit sphere -> point on the (shaped) head
     def head_shape(self, d):
         t = max(0.0, -d.y)
+        if self.realHead:
+            # a real skull: a round cranium, fuller at the back; the face flatter, cheekbones under the
+            # eyes, then the jaw narrowing to the chin; the top a touch flatter
+            back = max(0.0, d.z)
+            cheek = math.exp(-((d.y + 0.12) / 0.16) ** 2) * max(0.0, -d.z)
+            sx = 1 - 0.3 * t ** 1.6 + 0.05 * cheek
+            sy = 1 - 0.05 * max(0.0, d.y) ** 2
+            sz = (1 + 0.1 * back * (1 - t)) if d.z > 0 else (1 - 0.07 * (1 - t) * max(0.0, d.y + 0.3) + 0.04 * t)
+            return (sx, sy, sz)
         return (1 - (0.16 - 0.3 * (self.jaw - 1)) * t * t, 1.0, (1 + 0.06 * t) if d.z < 0 else 1.0)
 
     def head_point(self, d, off=0.0):
         s = self.head_shape(d)
         r = self.hr
-        return self.hc + Vector((d.x * (r.x * s[0] + off), d.y * (r.y + off), d.z * (r.z * s[2] + off)))
+        return self.hc + Vector((d.x * (r.x * s[0] + off), d.y * (r.y * s[1] + off), d.z * (r.z * s[2] + off)))
 
     def head_normal(self, d):
         s = self.head_shape(d)
         r = self.hr
-        return Vector((d.x / (r.x * s[0]) ** 2 * r.x * s[0], d.y / r.y, d.z / (r.z * s[2]))).normalized()
+        return Vector((d.x / (r.x * s[0]) ** 2 * r.x * s[0], d.y / (r.y * s[1]), d.z / (r.z * s[2]))).normalized()
 
     def face_at(self, u, v, lift=0.0):
         """Front of the head at parametric (u right, v up) in [-1, 1]: (point, outward normal, frame)."""
@@ -887,7 +923,27 @@ def build_mesh(spec, B):
                 m.box(B.torso_point(0.004, ztop - 0.022, 0.011), (0.011, 0.032, 0.005), shade(o['zip'], 0.85), tw, M=rot_z(0.12), surf='gloss')
             else:
                 decal(lambda u, v: ((v - 0.5) * 0.012, lerp(1.40, hem, u)), 8, 1, '#9a9ea3', 0.006 + 0.001 * bool(o.get('trim')), surf='gloss')
-            if o.get('hood'):  # hood down: bunched behind the neck, its lining showing round the collar
+            if o.get('quilted'):  # a padded body under a smooth yoke: fat baffles, stitched in between
+                qs = [y for y in (0.955, 1.0, 1.045, 1.09, 1.135, 1.18, 1.225) if y > hem + 0.03]
+                for i, y in enumerate(qs):
+                    ring_at(y + 0.0225, -0.006, 0.0125, shade(jacket, 1.04 if i % 2 else 1.0), seg=5)   # the baffle
+                    ring_at(y, 0.0015, 0.0028, shade(jacket, 0.55), seg=3)                             # the stitching
+                ring_at(1.255, 0.002, 0.004, shade(jacket, 0.6))  # the yoke seam across the chest and back
+            if o.get('chestZip'):  # a zipped pocket down the right chest
+                decal(lambda u, v: (lerp(0.062, 0.07, v) * B.wx, lerp(1.315, 1.17, u)), 6, 1, shade(jacket, 0.5), 0.0085, surf='gloss')
+                m.box(B.torso_point(0.066 * B.wx, 1.3, 0.012), (0.007, 0.022, 0.004), '#8b8f94', tw, surf='gloss')
+            if o.get('collar') == 'high':  # a funnel collar, zipped right up under the chin
+                m.lathe_y([(1.355, 0.084 * B.wx, 0.074, 0.006), (1.39, 0.075, 0.07, 0.008), (1.43, 0.07, 0.067, 0.01), (1.462, 0.069, 0.066, 0.011)],
+                          jacket, ystack([('chest', 0), ('neck', 1.42)], 0.03), seg=20, caps=(None, None))
+                m.pipe([(math.cos(a) * 0.07, 1.462, 0.011 + math.sin(a) * 0.067) for a in [2 * math.pi * k / 20 for k in range(20)]],
+                       0.006, shade(jacket, 0.85), ystack([('chest', 0), ('neck', 1.42)], 0.03), seg=6, closed=True)
+                zc = o.get('zip') or '#9a9ea3'
+                m.pipe([(0, 1.36, -0.08), (0, 1.41, -0.075), (0, 1.458, -0.0705)], 0.0042, shade(zc, 0.62), ystack([('chest', 0), ('neck', 1.42)], 0.03), seg=5, surf='gloss')
+                m.box((0.004, 1.445, -0.077), (0.008, 0.022, 0.004), shade(zc, 1.4), rigid('neck'), surf='gloss')  # the pull
+            if o.get('hood') and o.get('collar') == 'high':  # hood down behind a funnel collar: bunched up at the back
+                m.ellipsoid((0, 1.425, 0.082), (0.12 * B.wx, 0.085, 0.07), shade(jacket, 0.95), rigid('chest'), seg=16, rings=10)
+                m.ellipsoid((0.03, 1.47, 0.075), (0.07, 0.05, 0.05), shade(jacket, 0.9), rigid('chest'), seg=12, rings=8)
+            elif o.get('hood'):  # hood down: bunched behind the neck, its lining showing round the collar
                 m.ellipsoid((0, 1.4, 0.078), (0.16 * B.wx, 0.075, 0.09), shade(jacket, 0.92), rigid('chest'), seg=14, rings=8)
                 rim = []
                 for k in range(15):
@@ -961,7 +1017,9 @@ def build_mesh(spec, B):
         ys = sorted(set([1.315, 1.25, 1.17, 1.12, 1.06, 1.0, 0.93, 0.88, 0.86, 0.83, 0.80]))
         rad0 = lambda y: r * (1.0 if y > 1.2 else lerp(0.84, 1.0, (y - 1.06) / 0.14) if y > 1.06 else lerp(0.7, 0.84, (y - 0.80) / 0.26))
         if B.baggy and long_sleeves:  # loose sleeves, gathered back in at the cuff
-            rad = lambda y, rad0=rad0: rad0(y) * (1 + 0.14 * smooth(min(1.0, max(0.0, (y - 0.875) / 0.06))))
+            full = 0.14 + (0.1 if B.realHead else 0.0)  # (a real arm is slimmer: the sleeve stands further off it)
+            top_ = (lambda y: 1 - 0.75 * smooth(min(1.0, max(0.0, (y - 1.17) / 0.12)))) if B.realHead else (lambda y: 1.0)  # (not at the shoulder)
+            rad = lambda y, rad0=rad0, full=full, top_=top_: rad0(y) * (1 + full * top_(y) * smooth(min(1.0, max(0.0, (y - 0.875) / 0.06))))
         else:
             rad = rad0
         # a rounded shoulder: dome rings above the joint, so the arm can swing up without a corner
@@ -1033,6 +1091,17 @@ def build_mesh(spec, B):
                 for j in range(n):
                     a0 = ac - wa + 2 * wa * j / n
                     sleeve(a0, a0 + 2 * wa / n * (0.55 + 0.3 * R2()), yy - 0.006, yy + 0.006, lv['logos'], 0.004, 1, 1)
+        if top == 'jacket' and o.get('sleevePatch') and side == 'L':  # a small badge high on the outside of the left sleeve
+            pc, bc_ = o['sleevePatch']
+            def badge(a0, a1, y0, y1, col, lift, x=x, aw=aw, rad=rad):
+                def P(u, v):
+                    a, y = lerp(a0, a1, u), lerp(y0, y1, v)
+                    rr = rad(y) + lift
+                    return Vector((x + math.cos(a) * rr, y, math.sin(a) * rr))
+                m.grid(P, 3, 2, col, aw, lambda c: Vector((x, c.y, 0)))
+            ac = math.pi * 0.95  # (the outside of the left arm, a little to the front)
+            badge(ac - 0.42, ac + 0.42, 1.185, 1.23, bc_, 0.004)
+            badge(ac - 0.34, ac + 0.34, 1.19, 1.225, pc, 0.0052)
         if top == 'puffer':
             for y in (1.22, 1.14, 1.02, 0.94):
                 rr = rad(y) - 0.004
@@ -1057,6 +1126,10 @@ def build_mesh(spec, B):
             P = [(0.95, tr * 0.98), (0.86, tr * 1.04), (0.75, tr * 0.96), (0.62, tr * 0.88), (0.56, tr * 0.86), (0.47, tr * 0.84), (0.40, tr * 0.82),
                  (0.30, tr * 0.81), (0.22, tr * 0.81), (0.17, tr * 0.82), (0.145, tr * 0.79), (0.125, tr * 0.85), (0.105, tr * 0.81),
                  (0.085, tr * 0.87), (0.065, tr * 0.85), (0.05, tr * 0.88)]
+        cuffs = not shorts and o.get('cuffs')
+        if cuffs:  # slim joggers: close through the calf, into a ribbed cuff above the ankle; socks below
+            P = [(0.95, tr * 0.97), (0.86, tr * 1.03), (0.75, tr * 0.93), (0.62, tr * 0.8), (0.56, tr * 0.76), (0.47, tr * 0.72), (0.40, tr * 0.71),
+                 (0.30, tr * 0.68), (0.22, tr * 0.6), (0.17, tr * 0.56), (0.15, tr * 0.6), (0.122, tr * 0.6), (0.118, tr * 0.53), (0.06, tr * 0.52)]
         if shorts:  # skin legs, narrower, below the shorts
             P = [(y, r if y > 0.56 else r * (0.84 if y > 0.3 else 0.75) * (0.85 if y > 0.16 else 0.9)) for (y, r) in P] + [(0.575, tr * 0.86)]
             P.sort(key=lambda q: -q[0])
@@ -1064,6 +1137,8 @@ def build_mesh(spec, B):
         def leg_col(c, shorts=shorts):
             if c.y > hem + 0.01:  # the tops of the thighs poke through a long top's sides: colour them as the top
                 return outer
+            if cuffs:
+                return socks if c.y < 0.119 else shade(trousers, 0.88) if c.y < 0.152 else trousers
             if not shorts:
                 return trousers
             if c.y > 0.565:
@@ -1075,6 +1150,20 @@ def build_mesh(spec, B):
             uv_faces(m, f0, lambda p, x=x, s=s: (math.atan2(p.z, (p.x - x) * s) / (2 * math.pi), p.y / 0.97), 1.0)
         else:
             m.lathe_y([(y, r, r, 0.0) for (y, r) in P], leg_col, lw, seg=10, caps=((x, 0.97, 0), (x, 0.05, 0)), x0=x)
+        if cuffs:  # the rib of the cuff
+            for yy in (0.128, 0.137, 0.146):
+                m.pipe([(x + math.cos(a) * (tr * 0.6 + 0.0004), yy, math.sin(a) * (tr * 0.6 + 0.0004)) for a in [2 * math.pi * k / 14 for k in range(14)]],
+                       0.0011, shade(trousers, 0.8), lw, seg=4, closed=True)
+        if not shorts and o.get('logo') and side == 'L':  # a small mark high on the left thigh, front and outside
+            a0 = math.pi * 1.2
+            pts = []
+            for k in range(5):
+                t = k / 4
+                y = 0.79 + 0.012 * t - 0.012 * (1 - t) ** 3
+                a = a0 + 0.38 * t
+                rr = B.thigh_r * 0.95 + 0.0025
+                pts.append((x + math.cos(a) * rr, y, math.sin(a) * rr))
+            m.pipe(pts, [0.0018, 0.003, 0.0034, 0.0028, 0.0012], o['logo'], lw, seg=4)
         if shorts:
             m.pipe([(x + math.cos(a) * (tr * 0.86 + 0.004), 0.57, math.sin(a) * (tr * 0.86 + 0.004)) for a in [2 * math.pi * k / 12 for k in range(12)]],
                    0.009, shade(trousers, 0.85), lw, seg=5, closed=True)
@@ -1103,6 +1192,9 @@ def build_mesh(spec, B):
         sw = 1.0 if footwear != 'boots' else 1.05
         Z = [(0.07, 0.040, 0.040), (0.045, 0.055, 0.052), (0.0, 0.058, 0.055), (-0.06, 0.06, 0.05), (-0.12, 0.058, 0.042), (-0.165, 0.05, 0.034)]
         sole_h = 0.024 if footwear == 'trainers' else 0.014
+        pods = footwear == 'trainers' and o.get('pods')
+        if pods:
+            sole_h = 0.03
         layered = footwear == 'trainers' and bool(o.get('toe'))
         if layered:  # finer rings, so the toe cap and the graded side panels can be coloured in
             Zf = []
@@ -1165,11 +1257,23 @@ def build_mesh(spec, B):
                     rx, ry = ring(z)
                     xs = rx * math.sqrt(max(0.0, 1 - ((0.014 - ry) / ry) ** 2))
                     m.ellipsoid((x + side_s * (xs - 0.0015), 0.014, z), (0.004, 0.006, l), accent, fw, seg=6, rings=3, surf='gloss')
-        elif footwear == 'trainers':
+        elif footwear == 'trainers' and not pods:
             # a swoosh-free side stripe in a contrasting shade
             accent = o.get('accent') or (shade(shoes, 0.55) if sum(hexrgb(shoes)) < 2.4 else '#2f6fd0')
             m.pipe([(x + s * 0.057, 0.032, 0.035), (x + s * 0.061, 0.05, -0.015), (x + s * 0.059, 0.034, -0.075)], 0.0055, accent, fw, seg=5)
 
+        if pods:  # rubber pods along both edges of the sole, and a heel tab
+            for side_s in (-1, 1):
+                for j in range(9):
+                    z = lerp(0.06, -0.155, j / 8)
+                    zr = sorted(Z)
+                    rxz = next((lerp(a[1], b[1], (z - a[0]) / (b[0] - a[0])) for a, b in zip(zr, zr[1:]) if a[0] <= z <= b[0]), Z[0][1]) * sw
+                    m.ellipsoid((x + side_s * (rxz - 0.0065), 0.014, z), (0.0072, 0.0118, 0.0172), shade(soles, 1.1 if j % 2 else 1.0), fw, seg=6, rings=4)
+            m.box((x, 0.07, 0.068), (0.02, 0.03, 0.006), shade(shoes, 0.8), fw, M=Matrix.Rotation(-0.3, 3, 'X'))
+            zr = sorted(Z)
+            for z in (-0.105, -0.085, -0.065, -0.045):  # dark laces over the top of the foot
+                ry = next((lerp(a[2], b[2], (z - a[0]) / (b[0] - a[0])) for a, b in zip(zr, zr[1:]) if a[0] <= z <= b[0]), Z[0][2])
+                m.pipe([(x - 0.018, 2 * ry - 0.004, z), (x, 2 * ry - 0.0002, z), (x + 0.018, 2 * ry - 0.004, z)], 0.0022, shade(shoes, 0.6), fw, seg=5)
     # ---------------------------------------------------------------- head
     head_from = len(m.faces)
     hw = rigid('head')
@@ -1180,8 +1284,10 @@ def build_mesh(spec, B):
     ear_s, ear_out = F.get('ears', 1.0), F.get('earsOut', 0.0)
     nose_s = F.get('nose', 1.0)
     smile = F.get('smile', 'smile')
+    bala = (look.get('hat') or {}).get('style') == 'balaclava'
+    knit = (look.get('hat') or {}).get('color', '#151517')
     m.ellipsoid(hc, tuple(hr), skin, hw, seg=24, rings=16, shape=B.head_shape)
-    for s in (-1, 1):  # ears
+    for s in ((-1, 1) if not bala else ()):  # ears
         d = Vector((s * 0.995, -0.08, 0.1)).normalized()
         p = B.head_point(d, -0.004)
         Ry = Matrix.Rotation(s * ear_out * 0.75, 3, 'Y')  # sticking out: the ear turns to face forward
@@ -1199,6 +1305,9 @@ def build_mesh(spec, B):
         pp = p + n * (0.0138 * e) + M @ Vector((-s * 0.002, -0.002, 0)) * e
         m.ellipsoid(pp, (0.0085 * e, 0.0095 * e, 0.0032 * e), '#151517', hw, seg=10, rings=5, M=M, surf='gloss')
         m.ellipsoid(p + n * (0.0168 * e) + M @ Vector((0.006, 0.007, 0)) * e, (0.0038 * e, 0.0038 * e, 0.0015 * e), '#ffffff', hw, seg=6, rings=4, M=M)
+        if lids > 0 and B.realHead:  # a lower lid as well: eyes narrowed against the sun
+            lr = (0.0285 * e, 0.0325 * e, 0.0205 * e)
+            m.ellipsoid(p, lr, shade(skin, 0.92), hw, seg=14, rings=10, M=M, keep=lambda d: d.y < -0.55)
         if lids > 0:  # upper lid over the top of the eye, with a dark lash line along its edge
             c = 1 - 2 * lids
             lr = (0.0285 * e, 0.0325 * e, 0.0205 * e)
@@ -1222,12 +1331,18 @@ def build_mesh(spec, B):
             m.box(bp, (0.054 * hs, 0.0125 * hs, 0.012 * hs), brows, hw, M=BM @ rot_z(s * -0.07))
     # nose
     p, n, M = B.face_at(0, -0.19)
-    m.ellipsoid(p + n * (0.004 * hs), (0.019 * hs * nose_s, 0.026 * hs * nose_s, 0.022 * hs * nose_s), shade(skin, 0.97), hw, seg=10, rings=7, M=M)
-    if 'nose' in F:  # nostril wings either side of the tip
+    if bala:  # under the knit: its shape, the knit's colour
+        p2, n2, M2 = B.face_at(0, -0.2)
+        m.ellipsoid(p2 - n2 * 0.002, (0.0115, 0.024, 0.0105), knit, hw, seg=12, rings=8, M=M2 @ Matrix.Rotation(-0.3, 3, 'X'), surf='knit')
+    else:
+        m.ellipsoid(p + n * (0.004 * hs), (0.019 * hs * nose_s, 0.026 * hs * nose_s, 0.022 * hs * nose_s), shade(skin, 0.97), hw, seg=10, rings=7, M=M)
+    if 'nose' in F and not bala:  # nostril wings either side of the tip
         for s in (-1, 1):
             p, n, M = B.face_at(s * 0.11 * nose_s, -0.25, -0.001 * hs)
             m.ellipsoid(p, (0.01 * hs * nose_s, 0.009 * hs * nose_s, 0.008 * hs * nose_s), shade(skin, 0.95), hw, seg=10, rings=6, M=M)
-    if smile == 'grin':
+    if bala:
+        pass  # (the mouth's under the balaclava)
+    elif smile == 'grin':
         # an open grin: dark mouth, upper teeth (with braces) and lips, all following the face
         W = 0.27
         vtop = lambda u: -0.48 + 0.09 * (u / W) ** 2
@@ -1308,7 +1423,7 @@ def build_mesh(spec, B):
     hat = look.get('hat')
     hat_line = None
     if hat:
-        hat_line = 0.3 if hat.get('style', 'cap') == 'cap' else 0.12
+        hat_line = {'cap': 0.3, 'balaclava': -1.0}.get(hat.get('style', 'cap'), 0.12)
 
     # hairline: lowest d.y with hair, by azimuth (0 = middle of the forehead, pi = nape):
     # forehead, temples, sideburn in front of the ear, up over the ear, down to the nape
@@ -1414,6 +1529,9 @@ def build_mesh(spec, B):
                 m.pipe([p0, mid, p1], [0.028 * hs, 0.03 * hs, 0.01 * hs], shades[k % 4], hw, seg=8)
 
     R = rng(11)
+    if bala:  # (all of it's under the balaclava)
+        hstyle = 'bald'
+        look = dict(look, beard=None)
     if hstyle != 'bald':
         dark = shade(hcol, 0.82)
         if hstyle == 'buzz':
@@ -1553,7 +1671,33 @@ def build_mesh(spec, B):
             bw = beard.get('weight', 1.0) * hs
             m.pipe(pts, [0.006 * bw, 0.01 * bw, 0.012 * bw, 0.012 * bw, 0.012 * bw, 0.01 * bw, 0.006 * bw], bcol, hw, seg=6)
 
-    if hat:
+    if hat and bala:
+        # a knitted balaclava: a shell over the head and down the neck into the collar, with one slot
+        # for the eyes (from the brows to just under the eyes), its edge rolled, a seam over the crown
+        SU, SV0, SV1 = 0.7, -0.1, 0.36
+        sc_, sh_ = (SV0 + SV1) / 2, (SV1 - SV0) / 2
+
+        def in_slot(u, v, k=1.0):
+            return (abs(u / (SU * k)) ** 3 + abs((v - sc_) / (sh_ * k)) ** 3) < 1
+
+        lift = 0.0045
+        m.ellipsoid(hc, tuple(hr + Vector((lift, lift, lift))), knit, hw, seg=44, rings=28, shape=B.head_shape, surf='knit',
+                    keep=lambda d: not (d.z < -0.15 and in_slot(d.x, d.y)))
+        edge = []
+        for k in range(40):
+            a = 2 * math.pi * k / 40
+            ca, sa = math.cos(a), math.sin(a)
+            u = SU * math.copysign(abs(ca) ** (2 / 3), ca)
+            v = sc_ + sh_ * math.copysign(abs(sa) ** (2 / 3), sa)
+            edge.append(B.face_at(u * 0.985, sc_ + (v - sc_) * 0.97, lift)[0])
+        m.pipe(edge, 0.002, knit, hw, seg=5, closed=True, surf='knit')
+        seam = [B.head_point(Vector((0, math.cos(a), math.sin(a))), lift + 0.0008) for a in [lerp(-0.62, 1.9, k / 16) for k in range(17)]]
+        m.pipe(seam, 0.0016, shade(knit, 0.7), hw, seg=4, surf='knit')
+        m.pipe([B.face_at(u, SV1 + 0.09 + 0.03 * (u / 0.6) ** 2, lift + 0.0006)[0] for u in [lerp(-0.55, 0.55, k / 10) for k in range(11)]], 0.0013, shade(knit, 0.8), hw, seg=4, surf='knit')  # a fold over the brow
+        # the neck, knitted, down inside the collar
+        m.lathe_y([(1.33, 0.07, 0.066, 0.008), (1.37, 0.064, 0.064, 0.006), (1.42, 0.06, 0.062, 0.004), (1.47, 0.062, 0.066, 0.0),
+                   (1.5, 0.07, 0.078, -0.004)], knit, ystack([('chest', 0), ('neck', 1.40), ('head', 1.48)], 0.03), seg=16, caps=(None, None), surf='knit')
+    elif hat:
         hcol2 = hat['color']
         if hat.get('style', 'cap') == 'cap':
             shell(0.03 * hs, hcol2, lambda d: d.y > hat_line, seg=20, rings=14)
@@ -1828,7 +1972,7 @@ def make_material(name, rough, lens=False, image=None, cutout=False):
     return mat
 
 
-SURF_ROUGH = {'matte': 0.78, 'gloss': 0.32, 'photo': 0.58, 'photohair': 0.72, 'photocards': 0.66, 'tee': 0.92, 'jeans': 0.84}
+SURF_ROUGH = {'knit': 0.95, 'matte': 0.78, 'gloss': 0.32, 'photo': 0.58, 'photohair': 0.72, 'photocards': 0.66, 'tee': 0.92, 'jeans': 0.84}
 
 
 def build_objects(cid, spec, B, mb, k):
@@ -1885,7 +2029,7 @@ def build_objects(cid, spec, B, mb, k):
     for f in mb.faces:
         if f[2] not in surfs:
             surfs.append(f[2])
-    order = [s for s in ('matte', 'gloss', 'lens', 'photo', 'photohair', 'photocards', 'tee', 'jeans') if s in surfs]
+    order = [s for s in ('matte', 'gloss', 'lens', 'photo', 'photohair', 'photocards', 'tee', 'jeans', 'knit') if s in surfs]
     images = {}
     for key, path in (getattr(mb, 'photo', None) or {}).items():
         images[key] = bpy.data.images.load(path)
@@ -1893,7 +2037,7 @@ def build_objects(cid, spec, B, mb, k):
     for s in order:
         img = images.get('strands' if s == 'photocards' else 'atlas') if s.startswith('photo') else images.get(s)
         me.materials.append(make_material({'matte': 'Body', 'gloss': 'Gloss', 'lens': 'Lens', 'photo': 'Face', 'photohair': 'Hair', 'photocards': 'HairCards',
-                                           'tee': 'Tee', 'jeans': 'Jeans'}[s],
+                                           'tee': 'Tee', 'jeans': 'Jeans', 'knit': 'Knit'}[s],
                                           SURF_ROUGH.get(s, 0.1), lens=s == 'lens', image=img, cutout=s == 'photocards'))
     ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
     cols = {}
@@ -2636,8 +2780,8 @@ def build(cid, opts):
                               **({'speed': WALK_SPEED} if n == 'Walk' else {'speed': RUN_SPEED} if n == 'Run' else {}))
                       for n, f in clips.items()},
             'poses': poses}
-    if spec['look'].get('photoHead'):
-        meta['headScale'] = 1
+    if spec['look'].get('photoHead') or spec['look'].get('real'):
+        meta['headScale'] = 1  # (real size already: the game mustn't shrink it)
     root['crow'] = meta
     outdir = os.path.join(OUT, cid)
     os.makedirs(outdir, exist_ok=True)

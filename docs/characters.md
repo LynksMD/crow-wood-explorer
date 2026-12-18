@@ -164,6 +164,7 @@ The spec's `notes` field is committed, so keep it to a description of what the m
     "brows": "#5a3a26",        // default: hair colour
     "lips": "#b0645e",         // default: a darker shade of the skin
     "cheeks": null,            // or "#e0695c": soft rosy cheeks
+    "real": false,             // true: real proportions, a modelled head at real size (not the cartoon's big one) on the "real" body
     "freckles": false,         // a dusting of freckles over the nose and cheeks; or a density 0–3 (true = 1).
                                //   Above 1 they're darker and spread over the forehead and onto bare legs too
     "face": {                  // optional; leave it out for the plain cartoon face
@@ -187,7 +188,8 @@ The spec's `notes` field is committed, so keep it to a description of what the m
                                //    weight 0.3–1.5: how thick the moustache line is (0.5 = thin and wispy)
                                //    width 0.8–1.6: how far it reaches (1.3 = broad, out past the mouth corners)
     "glasses": { "color": "#2c2c31", "shape": "square" },   // or null; shape: square | round
-    "hat": null,               // or { "style": "cap" | "beanie", "color": "#...", "pompom": false, "patch": null, "embroidery": null }
+    "hat": null,               // or { "style": "cap" | "beanie" | "balaclava", "color": "#...", "pompom": false, "patch": null, "embroidery": null }
+                               //    balaclava: knitted, the whole head and neck, an eye slot; no hair, beard, ears or mouth
                                //    patch: cap only, a coloured logo patch on the front of the crown (e.g. "#c8262c")
                                //    embroidery: cap only, four colours ["#wheels", "#rider", "#skin", "#bike"]: an embroidered motorbike and rider
     "outfit": {
@@ -203,6 +205,10 @@ The spec's `notes` field is committed, so keep it to a description of what the m
                                //   sponsor lettering on the chest and right sleeve, a badge on the right shoulder
       "fit": "regular",        // or "baggy": oversized, fuller in the body and sleeves, a little longer
       "hood": null,            // puffer: the hood bunched behind the neck; jacket: hood down, this colour lining the collar
+      "collar": null,          // jacket only: "high", a funnel collar zipped to the chin (the hood rolled up behind it)
+      "quilted": false,        // jacket only: stitched horizontal baffles, a quilted hybrid
+      "chestZip": false,       // jacket only: a zipped chest pocket on the left
+      "sleevePatch": null,     // jacket only: a two-colour badge on the outside of the left sleeve (e.g. ["#6f4434", "#8c877c"])
       "tie": "#7e1f2e",        // or null (shirt and blazer)
       "badge": "#8a2432",      // or null: a crest on the left chest (blazer, jacket, hoodie)
       "spaceDye": null,        // tshirt only: a space-dye marl, broken horizontal streaks in these colours over the shirt colour
@@ -211,18 +217,21 @@ The spec's `notes` field is committed, so keep it to a description of what the m
       "legs": "trousers",      // trousers | shorts
       "trousers": "#2d2f33",   // trousers or shorts colour
       "legStripe": null,       // shorts only: a reflective strip up the outside seam (e.g. "#d9dadc")
-      "socks": "#f2f2f2",      // only seen with shorts
+      "cuffs": false,          // trousers only: tapered joggers, ribbed cuffs at the ankle with the socks showing below
+      "logo": null,            // trousers only: a small logo stroke on the left thigh in this colour
+      "socks": "#f2f2f2",      // seen with shorts, or below cuffed joggers
       "footwear": "shoes",     // shoes | trainers | boots
       "shoes": "#18181a",
       "soles": "#f4f4f2",      // default: white for trainers, dark otherwise
       "accent": null,          // trainers: the side stripe; with toe, the bands beside the laces and the air units
-      "toe": null              // trainers: a layered runner, dark mudguard round the toe, graded panels, white laces
+      "toe": null,             // trainers: a layered runner, dark mudguard round the toe, graded panels, white laces
+      "pods": false            // trainers: a running shoe on a sole of separate cushioning pods, with a heel tab
     }
   }
 }
 ```
 
-The examples are `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, a broad moustache with `width`, a grin, a `spaceDye` tee with an orange `tab`, navy layered runners) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers).
+The examples are `assets/characters/friend/model.json` (Lano: curly hair, glasses, blazer, tie and badge), `assets/characters/bobby/model.json` (Bobby: the full `face` block, cheeks and freckles, crop hair, an open puffer), `assets/characters/shep/model.json` (Shep: a cap with a red patch, a thin moustache, a hoodie and joggers) `assets/characters/patrick/model.json` (Patrick: the `mop` hair, a broad moustache with `width`, a grin, a `spaceDye` tee with an orange `tab`, navy layered runners) and `assets/characters/ben/model.json` (Ben: heavy freckles, a swept fringe under a cap with embroidery, a smirk, a baggy team jacket with `livery`, shorts with a reflective strip, layered trainers). `assets/characters/surron-lad/model.json` is an NPC, not in `characters.json`: every Sur-Ron owner (`src/game/bikes/Owners.js`) is this lad: `real` proportions, a `balaclava`, a quilted jacket with a `high` collar, cuffed joggers with a `logo`, runners with `pods`.
 
 ### Turning photos into a spec
 

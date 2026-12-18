@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BIKE_TYPES, FIT } from './types.js';
+import { buildSurron, surronReady } from './surron.js';
 
 /**
  * The bikes, built from code (no maker's badge or lettering), facing -z with the tyres on y = 0.
@@ -287,10 +288,12 @@ function parts(kind, color, accent) {
  * One bike, as a one-off vehicle for src/game/Vehicles.js: { object, wheels, wheelPos, lights, set(), grip() }.
  * set(steer, wheelSpin, crank, frontSpin) turns everything that moves (frontSpin: the front wheel's own
  * turn, when it's up in a wheelie and slowing; else it's the back's). accent: the moped's delivery box.
+ * scheme: a Sur-Ron's colours (surron.js SURRON_SCHEMES): the detailed model, once it's loaded.
  */
-export function buildBike(kind, color, accent = DEFAULT_ACCENT) {
+export function buildBike(kind, color, accent = DEFAULT_ACCENT, scheme = undefined) {
   if (!BIKE_TYPES[kind]) kind = 'pedal';
   kind = BIKE_TYPES[kind].kind; // (an old "electric" is a Sur-Ron)
+  if (kind === 'surron' && surronReady()) return buildSurron(scheme);
   material ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 });
   const T = BIKE_TYPES[kind], fit = FIT[kind], g = parts(kind, color, accent);
   const mesh = (geo, name) => {
