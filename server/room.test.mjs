@@ -284,15 +284,15 @@ test('passengers: friends ride along in a seat, one per seat, and the driver kee
   assert.equal(a.last('pl').ps, undefined);
 });
 
-test('a wheelie on a motor bike rides with the position; nothing else does in a car', async () => {
+test('a wheelie on a bike rides with the position; nothing else does in a car', async () => {
   const { room, clock, join } = harness();
   const a = await join('Ann');
   const b = await join('Ben');
   await room.message(a, JSON.stringify({ t: 'st', p: [0, 0, 0], f: 0, s: 0 }));
   clock.advance(1000);
-  await room.message(a, JSON.stringify({ t: 'st', p: [12, 0, 0], f: 0, s: 12, m: 'car', v: 2905, r: 'bike', ra: [0.62] }));
+  await room.message(a, JSON.stringify({ t: 'st', p: [12, 0, 0], f: 0, s: 12, m: 'car', v: 2905, r: 'bike', ra: [0.62, -0.21] }));
   let pl = b.last('pl');
-  assert.deepEqual([pl.m, pl.v, pl.r, pl.ra], ['car', 2905, 'bike', [0.62]]);
+  assert.deepEqual([pl.m, pl.v, pl.r, pl.ra], ['car', 2905, 'bike', [0.62, -0.21]]); // (how far up, and its lean)
   clock.advance(100);
   await room.message(a, JSON.stringify({ t: 'st', p: [13, 0, 0], f: 0, s: 12, m: 'car', v: 2905, r: 'swing:2/1', ra: [0.4] }));
   pl = b.last('pl');

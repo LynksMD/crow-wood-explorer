@@ -5,6 +5,14 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-18-wheelies',
+    date: '18 Dec 2026',
+    items: [
+      'Proper wheelies, on every bike (push bikes too): hold Space and W to pop the front up, then feather W to hover on the balance point. Too much and you loop it, so dab S. On the back wheel A and D keep you upright and lean you round corners',
+      'A meter over the speedo shows how far up you are and which way you\'re leaning. Score by time, distance and time on the balance point; tap Space to hop',
+    ],
+  },
+  {
     id: '2026-12-16-money-saved',
     date: '16 Dec 2026',
     items: [

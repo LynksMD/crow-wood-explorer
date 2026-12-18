@@ -343,7 +343,7 @@ export class Room {
     if (seat) pl.ps = seat;
     if (p.space) pl.in = p.space;
     // on play equipment (a swing seat, a pose, the skateboard) and its angles
-    // (in a car, only 'bike': a wheelie on a motor bike, its angle in ra)
+    // (in a car, only 'bike': a wheelie, its angle and lean in ra)
     const ride = mode === 'walk' ? cleanRide(msg.r) : msg.r === 'bike' ? 'bike' : null;
     const kind = evidenceOf(ride, car !== null && seat === 0);
     if (kind) p.seen[kind] = t; // (records need the server to have seen them on the thing: fairplay.js)

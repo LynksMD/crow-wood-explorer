@@ -285,7 +285,8 @@ function parts(kind, color, accent) {
 
 /**
  * One bike, as a one-off vehicle for src/game/Vehicles.js: { object, wheels, wheelPos, lights, set(), grip() }.
- * set(steer, wheelSpin, crank) turns everything that moves. accent: the moped's delivery box.
+ * set(steer, wheelSpin, crank, frontSpin) turns everything that moves (frontSpin: the front wheel's own
+ * turn, when it's up in a wheelie and slowing; else it's the back's). accent: the moped's delivery box.
  */
 export function buildBike(kind, color, accent = DEFAULT_ACCENT) {
   if (!BIKE_TYPES[kind]) kind = 'pedal';
@@ -325,9 +326,10 @@ export function buildBike(kind, color, accent = DEFAULT_ACCENT) {
   return {
     object, lights: g.lights, wheels: [],
     wheelPos: [[0, T.wheelRadius, -T.wheelbase / 2], [0, T.wheelRadius, T.wheelbase / 2]],
-    set(angle, spin, crank) {
+    set(angle, spin, crank, frontSpin = spin) {
       steer.rotation.y = -angle;
-      front.rotation.x = rear.rotation.x = -spin;
+      rear.rotation.x = -spin;
+      front.rotation.x = -frontSpin;
       if (!crankset) return;
       crankset.rotation.x = -crank;
       for (const p of pedals) p.rotation.x = crank; // (the pedals stay level)

@@ -273,12 +273,50 @@ export class Hud {
     const el = this.$('dash');
     if (!el) return;
     // while a drift's going on, its score counts up under the speed
-    const drift = d?.wheelie ? `<em>Wheelie ${d.wheelie.toFixed(1)} s</em>` : d?.drift ? `<em>Drift ${d.drift.toLocaleString()}</em>` : '';
+    const drift = d?.wheelie ? `<em>Wheelie ${d.wheelie.toFixed(1)} s · ${d.wheelieM} m</em>` : d?.drift ? `<em>Drift ${d.drift.toLocaleString()}</em>` : '';
+    this.setWheelieMeter(d?.meter || null);
     const text = d ? `${d.mph}<small>mph${d.reverse ? ' · R' : ''}</small>${drift}` : '';
     if (text === this.lastDash) return;
     this.lastDash = text;
     el.innerHTML = text;
     el.classList.toggle('show', !!d);
+  }
+
+  /**
+   * On a bike with the front up: a side view of it pitching up about the back wheel, against the
+   * arc of how far it can go (the green's this bike's balance point, the red's where it loops), and
+   * under it, which way it's leaning. m: { a, balance, loop, lean (-1..1), sweet } or null to hide.
+   */
+  setWheelieMeter(m) {
+    const el = this.$('wheelie-meter');
+    if (!el) return;
+    if (!m) { if (this.meterOn) { el.classList.remove('show'); this.meterOn = false; } return; }
+    if (!this.meterOn) { el.classList.add('show'); this.meterOn = true; }
+    const CX = 18, CY = 66, R = 54, END = 1.45;
+    const p = (t, r = R) => `${(CX + Math.cos(t) * r).toFixed(1)} ${(CY - Math.sin(t) * r).toFixed(1)}`;
+    const arc = (t0, t1) => `M ${p(t0)} A ${R} ${R} 0 0 0 ${p(t1)}`;
+    if (!el.firstChild || this.meterBalance !== m.balance) {
+      this.meterBalance = m.balance;
+      el.innerHTML = `<svg viewBox="0 0 120 88" width="120" height="88">
+        <path class="wm-track" d="${arc(0, END)}"/>
+        <path class="wm-sweet" d="${arc(m.balance - 0.2, m.balance + 0.08)}"/>
+        <path class="wm-loop" d="${arc(m.loop - 0.1, END)}"/>
+        <line class="wm-tick" x1="${p(m.balance, R - 6).split(' ')[0]}" y1="${p(m.balance, R - 6).split(' ')[1]}" x2="${p(m.balance, R + 6).split(' ')[0]}" y2="${p(m.balance, R + 6).split(' ')[1]}"/>
+        <g class="wm-bike"><line x1="${CX}" y1="${CY}" x2="${CX + 34}" y2="${CY}"/><circle cx="${CX + 34}" cy="${CY}" r="6.5"/></g>
+        <circle class="wm-rear" cx="${CX}" cy="${CY}" r="6.5"/>
+        <line class="wm-lean-track" x1="40" y1="82" x2="108" y2="82"/>
+        <circle class="wm-lean" cx="74" cy="82" r="4"/>
+      </svg>`;
+      this.meterBike = el.querySelector('.wm-bike');
+      this.meterLean = el.querySelector('.wm-lean');
+    }
+    const deg = (-Math.min(m.a, END) * 180 / Math.PI).toFixed(1), lean = (74 + Math.max(-1, Math.min(1, m.lean)) * 32).toFixed(1);
+    if (deg !== this.meterDeg) { this.meterDeg = deg; this.meterBike.setAttribute('transform', `rotate(${deg} ${CX} ${CY})`); }
+    if (lean !== this.meterLeanX) { this.meterLeanX = lean; this.meterLean.setAttribute('cx', lean); }
+    const state = m.a > m.loop - 0.1 ? 'danger' : m.sweet ? 'sweet' : '';
+    if (state !== this.meterState) { this.meterState = state; el.dataset.state = state; }
+    const tilt = Math.abs(m.lean) > 0.7 ? 'danger' : '';
+    if (tilt !== this.meterTilt) { this.meterTilt = tilt; el.dataset.tilt = tilt; }
   }
 
   /** The action prompt: keys at the start of each "·" part become keycaps ("F sit on the swing · Space jump off"). */

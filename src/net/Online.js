@@ -599,8 +599,8 @@ class RemotePlayer {
       this.character?.update(dt, { speed: 0, camera, facing: this.facing, pose: this.pose });
     } else if (this.character) {
       this.label.position.set(pos.x, pos.y + (car !== null ? 2.4 + seat * 0.4 : this.character.def.height + 0.5), pos.z); // (passengers' names stack above the driver's)
-      const wheelie = this.ride === 'bike' ? Number(this.rideA?.[0]) || 0 : 0;
-      if (!bike || !vehicles.seatRemote(this.character, car, dt, wheelie)) this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
+      const wheelie = this.ride === 'bike' ? Number(this.rideA?.[0]) || 0 : 0, lean = this.ride === 'bike' ? Number(this.rideA?.[1]) || 0 : 0;
+      if (!bike || !vehicles.seatRemote(this.character, car, dt, wheelie, lean)) this.character.update(dt, { speed: this.speed, camera, facing: this.facing, pose: this.pose });
     }
   }
 

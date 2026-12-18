@@ -604,6 +604,27 @@ body.touch #touch-actions { display: flex; }
 #dash small { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
 #dash.show { opacity: 1; }
 #dash em { display: block; font-style: normal; font-size: 14px; font-weight: 800; color: #ffe066; margin-top: 3px; letter-spacing: 0.02em; }
+/* On the back wheel: the wheelie meter over the speedo (src/ui/Hud.js setWheelieMeter) */
+#wheelie-meter {
+  position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%) scale(0.94); z-index: 20;
+  background: var(--panel-bg); border-radius: 14px; padding: 6px 10px 4px; line-height: 0;
+  opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none;
+}
+#wheelie-meter.show { opacity: 1; transform: translateX(-50%) scale(1); }
+#wheelie-meter svg { overflow: visible; }
+#wheelie-meter path { fill: none; stroke-width: 7; stroke-linecap: round; }
+#wheelie-meter .wm-track { stroke: rgba(255, 255, 255, 0.16); }
+#wheelie-meter .wm-sweet { stroke: var(--accent); }
+#wheelie-meter .wm-loop { stroke: #e5533d; }
+#wheelie-meter .wm-tick { stroke: var(--panel-fg); stroke-width: 2; stroke-linecap: round; }
+#wheelie-meter .wm-bike line { stroke: var(--panel-fg); stroke-width: 4; stroke-linecap: round; }
+#wheelie-meter .wm-bike circle, #wheelie-meter .wm-rear { fill: none; stroke: var(--panel-fg); stroke-width: 3; }
+#wheelie-meter[data-state="sweet"] .wm-bike :is(line, circle) { stroke: var(--accent); }
+#wheelie-meter[data-state="danger"] .wm-bike :is(line, circle) { stroke: #ff6b52; }
+#wheelie-meter .wm-lean-track { stroke: rgba(255, 255, 255, 0.16); stroke-width: 4; stroke-linecap: round; }
+#wheelie-meter .wm-lean { fill: var(--panel-fg); transition: fill 0.15s; }
+#wheelie-meter[data-tilt="danger"] .wm-lean { fill: #ff6b52; }
+@media (prefers-reduced-motion: reduce) { #wheelie-meter { transition: opacity 0.2s; } }
 
 /* Goals: today's challenges under the minimap + the challenge board (J) — src/game/ChallengeBoard.js */
 #goals {
@@ -700,7 +721,7 @@ body.in-match #goals, body.touch #goals .goals-key { display: none; }
 
 /* A showdown with the park keeper, played like a cutscene (src/game/Showdown.js): letterbox bars,
    the HUD out of the way, a health bar each, the big titles, and the keys to press */
-body.cutscene :is(#minimap, #night-hud, #where, #place, #position, #character, #goals, #guide, #coach, #labels, #prompt, #dash, #lobby, #scoreboard, #btn-more, #hud-menu, #stamina, #health) { visibility: hidden; }
+body.cutscene :is(#minimap, #night-hud, #where, #place, #position, #character, #goals, #guide, #coach, #labels, #prompt, #dash, #wheelie-meter, #lobby, #scoreboard, #btn-more, #hud-menu, #stamina, #health) { visibility: hidden; }
 #showdown { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 #showdown[hidden] { display: none; }
 .sd-bar { position: absolute; left: 0; right: 0; height: 11vh; background: #000; animation: sd-bar-in 0.5s ease-out both; }

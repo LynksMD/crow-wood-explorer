@@ -741,7 +741,7 @@ async function main() {
         touchBtn('touch-punch', '');
         touchBtn('touch-kick', '');
       } else if (vehicles.driving) {
-        touchBtn('touch-jump', vehicles.driving.bike ? (vehicles.driving.type.wheelie ? 'Wheelie' : 'Hop') : 'Drift'); // (it sends Space: the handbrake, a hop, a wheelie)
+        touchBtn('touch-jump', vehicles.driving.bike ? (vehicles.driving.type.petrol || vehicles.driving.type.electric ? 'Wheelie' : 'Hop') : 'Drift'); // (it sends Space: the handbrake; on a bike tap to hop, hold to wheelie)
         touchBtn('touch-f', vehicles.driving.bike ? 'Get off' : 'Get out');
         touchBtn('touch-b', '');
         touchBtn('touch-r', 'Road');
