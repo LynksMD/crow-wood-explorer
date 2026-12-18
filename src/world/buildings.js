@@ -86,8 +86,15 @@ class WallBuilder {
       this.b.push(B[0], B[1], B[2], B[3]);
     }
   }
+  mark() { return this.pos.length / 3; }
+  /** As MeshBuilder.rigid: the vertices since `from` are one building, lifted level onto the terrain (drape.js). */
+  rigid(from, x, z, opts = {}) {
+    const to = this.mark();
+    if (to > from) (this.rigids ||= []).push({ from, to, x, z, base: opts.base, feet: opts.feet ?? true });
+  }
   build() {
     const g = new THREE.BufferGeometry();
+    if (this.rigids) g.userData.rigid = this.rigids;
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
@@ -125,7 +132,9 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
   const white = new THREE.Color('#f2f2ee'), gutterBlack = new THREE.Color('#26282a'), coping = new THREE.Color('#bdb8ad');
   const potCol = new THREE.Color('#a4573b'), plant = new THREE.Color('#8f9396');
 
+  const builders = [walls, tiles, slates, flats, trims, signs];
   for (const b of buildings) {
+    const marks = builders.map((m) => m.mark());
     const rnd = mulberry32(hashId(b.id));
     const outer = b.rings[0];
     let cx = 0, cz = 0;
@@ -375,6 +384,17 @@ export function buildBuildings(buildings, { textures, roadIndex, atlas, shops = 
         });
       }
     }
+    // on the real ground (drape.js) each building is lifted level as one piece: most of the way
+    // up to the highest ground under it, so a door on the uphill side isn't buried, and the walls
+    // reach down to the ground where it falls away
+    const base = (t) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const [x, z] of outer) { const y = t.ground(x, z); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+      const yc = t.ground(cx, cz);
+      lo = Math.min(lo, yc); hi = Math.max(hi, yc);
+      return lo + 0.8 * (hi - lo) - 0.05;
+    };
+    builders.forEach((m, i) => m.rigid(marks[i], cx, cz, { base }));
   }
 
   const meshes = [];

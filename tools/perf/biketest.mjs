@@ -24,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, ms = 20000, ...a) => { const t = Date.now(); while (Date.now() - t < ms) { if (await ev(f, ...a)) return true; await sleep(60); } return false; };
 const tap = async (k) => { await page.keyboard.down(k); await sleep(90); await page.keyboard.up(k); };
 const shot = async (name) => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
-const state = () => ev(() => { const g = window.game, v = g.vehicles.driving, s = v?.state; return v && { id: v.slot.id, x: s.x, z: s.z, yaw: s.yaw, speed: Math.hypot(s.vx, s.vz), lean: v.group.rotation.z, crank: v.crank, y: v.group.position.y }; });
+const state = () => ev(() => { const g = window.game, v = g.vehicles.driving, s = v?.state; return v && { id: v.slot.id, x: s.x, z: s.z, yaw: s.yaw, speed: Math.hypot(s.vx, s.vz), lean: v.group.rotation.z, crank: v.crank, y: v.group.position.y - (g.world.terrain?.ground?.(s.x, s.z) ?? 0) }; }); // (y: above the ground)
 const standBy = (i) => ev((i) => {
   const g = window.game, v = g.vehicles.live.get(i >= 2900 ? i : g.bikes.ids[i]), s = v.state;
   // (on the pavement side: the other side of a bike parked by a shop is its wall)
@@ -95,10 +95,10 @@ check('F gets straight on, and you can still see yourself', await until(() => wi
 
 // open grass to ride on
 const open = await ev(() => {
-  const g = window.game, c = g.world.collision;
+  const g = window.game, c = g.world.collision, G = (x, z) => g.world.terrain?.ground?.(x, z) ?? 0; // (open grass: no ramps or steps on it, and near level)
   for (const r of [9, 5, 3]) for (let x = -200; x < 200; x += 5) for (let z = -200; z < 200; z += 4) {
     let clear = true;
-    for (let d = 0; d <= 50 && clear; d += 1.5) for (let o = -r; o <= r * 2; o += 1.5) if (!c.isFree(x + d, z + o, 1) || g.world.collision.insideBuilding(x + d, z + o) || Math.abs(g.world.heightAt(x + d, z + o)) > 0.02) { clear = false; break; }
+    for (let d = 0; d <= 50 && clear; d += 1.5) for (let o = -r; o <= r * 2; o += 1.5) if (!c.isFree(x + d, z + o, 1) || g.world.collision.insideBuilding(x + d, z + o) || Math.abs(g.world.heightAt(x + d, z + o) - G(x + d, z + o)) > 0.02 || Math.abs(G(x + d, z + o) - G(x, z)) > 0.6) { clear = false; break; }
     if (clear) return { x, z };
   }
   return null;

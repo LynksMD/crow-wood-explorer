@@ -133,6 +133,7 @@ export class GrassField {
       m.castShadow = false;
       m.matrixAutoUpdate = false;
       m.name = name;
+      m.userData.onTerrain = true; // the blades sample the ground height themselves (this.height)
       parent.add(m);
       return m;
     };

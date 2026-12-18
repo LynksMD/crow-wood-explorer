@@ -158,6 +158,7 @@ class Particles {
     this.v = new Float32Array(n * 3);
     this.life = new Float32Array(n); // seconds left
     this.max = new Float32Array(n);
+    this.floor = new Float32Array(n); // the ground under each, from where it was made (≈ y − 0.13)
     this.opts = new Array(n).fill(null);
     this.size = new Float32Array(n);
     this.alpha = new Float32Array(n);
@@ -210,6 +211,7 @@ class Particles {
     this.p.set([x, y, z], i * 3);
     this.v.set([vx, vy, vz], i * 3);
     this.life[i] = this.max[i] = o.life;
+    this.floor[i] = y - 0.13; // (made 0.15 above the ground the car is on, or at it)
     this.opts[i] = o;
     this.col.set(o.color, i * 3);
     this.size[i] = o.size;
@@ -231,7 +233,7 @@ class Particles {
       this.v[j] *= k; this.v[j + 2] *= k;
       this.v[j + 1] = this.v[j + 1] * k + o.rise * dt;
       this.p[j] += this.v[j] * dt; this.p[j + 1] += this.v[j + 1] * dt; this.p[j + 2] += this.v[j + 2] * dt;
-      if (this.p[j + 1] < 0.02 && o.rise < 0) { this.p[j + 1] = 0.02; this.v[j + 1] *= -0.3; }
+      if (this.p[j + 1] < this.floor[i] && o.rise < 0) { this.p[j + 1] = this.floor[i]; this.v[j + 1] *= -0.3; }
       this.size[i] = Math.max(0.02, o.size * (1 + o.grow * t));
       this.alpha[i] = this.life[i] > 0 ? o.alpha * (1 - t) * Math.min(1, t * 8 + 0.3) : 0;
     }

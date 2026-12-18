@@ -116,9 +116,10 @@ const MARGIN = 12; // instances overlap tiers by this much, so the shader's per-
  * trees: { x, z, species, scale }
  */
 export class TreeField {
-  constructor(trees, { textures, uniforms }) {
+  constructor(trees, { textures, uniforms, height = () => 0 }) {
     this.group = new THREE.Group();
     this.group.name = 'trees';
+    this.group.userData.onTerrain = true; // each tree stands on height(x, z) (the instances are rewritten as you move)
     this.trees = trees;
     this.uniforms = uniforms;
     this.lastCentre = null;
@@ -196,7 +197,7 @@ export class TreeField {
       const sc = (t.scale || 1) * (0.85 + rnd() * 0.35);
       q.setFromAxisAngle(up, rnd() * Math.PI * 2);
       s.set(sc * (0.92 + rnd() * 0.16), sc * (0.92 + rnd() * 0.18), sc * (0.92 + rnd() * 0.16));
-      m4.compose(p.set(t.x, 0, t.z), q, s);
+      m4.compose(p.set(t.x, height(t.x, t.z), t.z), q, s);
       m4.toArray(this.mats, i * 16);
       // a real tree line is a patchwork: dark, blue-green crowns next to light, yellow-green ones
       // (age, health, how much sun each gets), so neighbours of one species differ visibly

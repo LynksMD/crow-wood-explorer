@@ -278,7 +278,7 @@ class BarsRide {
 
   anchor(a) {
     const [x, z] = this.bars.w(this.x, 0);
-    a.x = x; a.y = this.feet; a.z = z;
+    a.x = x; a.y = this.bars.y0 + this.feet; a.z = z;
     a.facing = this.bars.yaw(this.dir, 0);
     a.pitch = Math.sin(this.t * 2.6) * 0.12; a.roll = Math.sin(this.t * 3.4) * 0.06;
     a.pose = 'Hang'; a.hands = 'lap'; a.speed = this.moving; a.rate = this.rate || 1; // moving: the Bars clip (model.js poseClip)
@@ -318,7 +318,7 @@ export class ArchFrame extends SwingSet {
 
   /** Anywhere round the edge of the net (not by the nest swing): climb to the top. */
   dynamicSpot(px, pz, py) {
-    if (py > 0.6) return null;
+    if (py - this.y0 > 0.6) return null;
     const [lx, lz] = this.local(px, pz), d = Math.hypot(lx, lz);
     if (d < 1.5 || d > 2.8) return null;
     return { x: px, z: pz, dist: Math.abs(d - 2.1) + 0.3, label: 'climb the rope frame', act: () => this.climb(lx / d, lz / d), item: this };

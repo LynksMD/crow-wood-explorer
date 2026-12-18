@@ -236,7 +236,7 @@ async function main() {
     id: `place-${i}`,
     text: l.name,
     kind: 'place',
-    position: new THREE.Vector3(l.x, l.kind === 'building' ? 9 : l.kind === 'pin' ? 10 : 4, l.z),
+    position: new THREE.Vector3(l.x, world.heightAt(l.x, l.z) + (l.kind === 'building' ? 9 : l.kind === 'pin' ? 10 : 4), l.z),
     maxDist: l.kind === 'building' ? 70 : l.kind === 'pin' ? 250 : 140,
   }));
   const npcLabels = npcs.map((n, i) => ({ id: `npc-${i}`, text: n.name, kind: 'npc', position: new THREE.Vector3(), maxDist: 30, npc: n }));
@@ -790,7 +790,7 @@ async function main() {
     play.afterNet(); // other players on swings, benches, skateboards
     board.update(dt); // hidden crows, cosmetics on everyone, new day
     money.update();
-    for (const l of npcLabels) l.position.copy(l.npc.object.position).setY(l.npc.character.def.height + 0.5);
+    for (const l of npcLabels) { l.position.copy(l.npc.object.position); l.position.y += l.npc.character.def.height + 0.5; }
     const shownNpcs = npcLabels.filter((l) => l.npc.object.visible); // (Lano hiding in a den: no name giving him away)
     hud.updateLabels([...placeLabels, ...shownNpcs, ...online.labels(), ...onboarding.labels(), ...life.labels(), ...pcsos.labels(), ...story.labels(), ...owners.labels()], camera, player.position);
     john.updatePlate(dt, menu.isOpen || !!interiors.inside);

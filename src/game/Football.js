@@ -307,7 +307,8 @@ export class Football {
     }
     const b = this.ball;
     b.gravityScale = G_SCALE;
-    b.container = { toUV: this.frame.toUV, at: this.frame.at, u0: c.u0, u1: c.u1, v0: c.v0, v1: c.v1, top: 7 };
+    const [ccx, ccz] = this.frame.at((c.u0 + c.u1) / 2, (c.v0 + c.v1) / 2);
+    b.container = { toUV: this.frame.toUV, at: this.frame.at, u0: c.u0, u1: c.u1, v0: c.v0, v1: c.v1, top: this.world.heightAt(ccx, ccz) + 7 };
     this.correction.set(0, 0, 0);
     this.hud.banner(null);
   }

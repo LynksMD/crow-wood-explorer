@@ -8,7 +8,7 @@ All three come from the EA's WCS services at 1 m resolution, in British National
 
 | Layer | Used for |
 |---|---|
-| LIDAR Composite DTM 2022 (1 m) | The ground under each building |
+| LIDAR Composite DTM 2022 (1 m) | The ground under each building, and the shape of the ground across the whole map (`public/data/terrain.bin`) |
 | LIDAR Composite first-return DSM 2022 (1 m) | Roof heights (the DSM minus the ground) |
 | Vegetation Object Model 2022 | Tree crowns, with buildings already removed. It is also used to mask branches that hang over roofs |
 
@@ -43,12 +43,42 @@ PROJ_NETWORK=ON /tmp/lidar-venv/bin/python -I tools/lidar/extract.py /tmp/lidar-
 
 `PROJ_NETWORK=ON` lets PROJ fetch the OSTN15 grid. Without it, the WGS84 → OSGB conversion falls back to a Helmert fit that is a few metres out. Run it again after `npm run fetch-map`, because the buildings are keyed by OSM id.
 
-## Not used yet: the ground's shape
+## The ground's shape
 
-The map is flat, but the real ground isn't:
+The map follows the real ground. The relief is about 31 m across the drawn area:
 
-- About 34 m at the park, rising to about 43 m in the north-west.
-- Falling to about 23–25 m in the south.
-- Cut by a north–south valley about 160 m west of the park (20–29 m).
+- The pavilion, courts and bowling green sit on a plateau at about 36.5–38 m.
+- A bank about 2 m high runs down from it along x ≈ 20–40 to the big field and the wooden playground (about 34–35 m). There's a 2.5 m grassy mound by the timber swing at about (2, −57).
+- The ground rises to about 43 m in the north-west and falls to 23–25 m in the south.
+- A road runs in a cutting about 8 m deep through the north–south valley about 200 m west of the park, under the cycle bridges.
 
-That's about 25 m of relief across the play area. Using it would mean draping the roads, buildings, fences, props and collision over a height field, and every part of the game that assumes y = 0 would need changing. The DTM is in the extractor's cache when someone takes that on.
+### The data
+
+`tools/lidar/terrain.py` makes `public/data/terrain.bin` from the 1 m DTM:
+
+1. Gaps are filled from the nearest cell.
+2. It's smoothed with a Gaussian of sigma 1 m, which takes out kerb-sized steps and cars that slipped through.
+3. It's sampled every 2 m over the whole map (729 × 729 samples from −728 to +728 m), in metres above the ground at the spawn point (36.35 m AOD).
+
+The file is gzip of a 24-byte header (`CWT1`, then n, step, minX, minZ and the datum) followed by int16 centimetres, delta-coded along each row. It's about 400 KB. `src/world/terrain.js` loads it (`terrainReady`, using `DecompressionStream`), and `Terrain.ground(x, z)` interpolates it over the same triangles the ground mesh draws. If the file can't be loaded (in Node tests, or if the fetch fails), the map is flat as before, with the hand-made `ground_shape` mound and dip.
+
+### How the world sits on it
+
+- **The ground** (`src/world/ground.js`) is the 2 m grid, cut into 208 m tiles that share one vertex buffer. Each tile has four levels of detail (2, 4, 8 and 16 m), picked by distance just before it's drawn: full detail within 200 m, then 450 m and 800 m. Every level keeps the tile's border at full detail, so tiles never crack where they meet (`groundTiles.test.mjs`). A skirt carries the map's edge outwards.
+- **Everything else is still built flat** and then put on the ground by `src/world/drape.js`, which runs on each finished mesh (`World.handOver`):
+  - **Instanced meshes** (props, cars, lamps, trees, the Blender models) are lifted per instance, so they stay upright.
+  - **Merged meshes** (roads, pavements, kerbs, paths, fences, walls, hedges) are draped vertex by vertex. Triangles are first split only where the ground under them bends more than 2.5 cm above or 8 cm below a straight line, so flat or evenly sloping ground costs nothing extra. Draped surfaces sit 3 cm up (`DRAPE_LIFT`).
+  - **Rigid pieces** are lifted level as one: houses, the pavilion, play equipment, goals, gates. The builder marks them with `MeshBuilder.mark()` and `rigid()`. A house sits at 80% of the way from its lowest to its highest corner. Its walls reach down to the ground on the low side, like a real house's plinth.
+  - **Objects placed round their own origin** are lifted as a whole.
+  - Anything with `userData.onTerrain` (the ground, grass, hideouts, trees) is left alone.
+- **Bridges** (OSM `bridge=yes`) span in a straight line between the ground at each end (`roads.js` `bridgeDeck`), with concrete sides and parapets. `Terrain.addDeck` registers them, so `heightAt(x, z, y)` puts you on the deck when you're near its height, and in the cutting when you're under it.
+- **Platforms** (the pavilion terrace, the café floor, ramps) sit at a fixed height above the ground at an anchor point, so they stay level. **Bumps** (speed humps) add to the ground.
+- **Game code** asks `world.heightAt(x, z)` for the ground: the player, NPCs, the ball, vehicles, the play equipment's seats and climbing routes, the camera, labels and markers.
+
+### Regenerating the ground
+
+```sh
+PROJ_NETWORK=ON /tmp/lidar-venv/bin/python -I tools/lidar/terrain.py /tmp/lidar-cache
+```
+
+This uses the same venv and cache as `extract.py`. The datum is the ground at `spawn` in `location.config.json`, so moving the spawn moves the whole map up or down (everything is relative, so nothing else needs changing).

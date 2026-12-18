@@ -164,7 +164,7 @@ await climb('climbing-wall', 'monkeybars', 0, -0.9, -1.05, -0.9, 0, /climb the w
   const up = await climb('timber-aframe', 'climber', 0, -4.65, 0, -2.1, 0, /climb the A-frame/, { perch: false });
   if (up) {
     const s = (await watch(10, 150, (x) => !x.ride)).pop();
-    check('timber: stood on the deck', !s.ride && s.y > 0.9, `y ${s.y.toFixed(2)}`);
+    check('timber: stood on the deck', !s.ride && s.y - up[0].y > 0.9, `y ${s.y.toFixed(2)} (from ${up[0].y.toFixed(2)})`);
     await ev(() => { const it = window.game.play.items.find((i) => i.type === 'climber'); const [x, z] = it.w(-2.15, 0), [tx, tz] = it.w(-4.6, 0); window.game.player.teleport(x, z, Math.atan2(-(tx - x), -(tz - z))); });
     await sleep(700);
     const st = await state();
@@ -280,7 +280,7 @@ for (const [type, sx, sz, re] of [['nest', null, null, /nest swing/], ['swing', 
     await ev((l) => window.__goto(l[0] + 1.6, l[1], l[0], l[1]), l);
     await sleep(700);
     const st = await state();
-    check('talk: prompt', /talk to/.test(st.prompt), `"${st.prompt}"`);
+    check('talk: prompt', /talk to/.test(st.prompt), `"${st.prompt}" at ${l.map((v) => v.toFixed(1))}`);
     await ev(() => { window.__shots.length = 0; });
     await page.keyboard.press('KeyF');
     await sleep(400);

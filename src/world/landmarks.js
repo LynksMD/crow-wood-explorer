@@ -313,8 +313,8 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   groundPoly(paving, [pt(-11.5, 7.5), pt(13.45, 7.5), pt(13.45, 7.95), pt(-11.5, 7.95)], [], FLOOR / 2);
   groundPoly(paving, [pt(13, 0), pt(13.45, 0), pt(13.45, 7.5), pt(13, 7.5)], [], FLOOR / 2);
   groundPoly(paving, [pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], [], FLOOR / 2);
-  terrain?.addPlatform(terrace, FLOOR);
-  terrain?.addPlatform([pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 7.95), pt(13.45, 7.95), pt(13.45, 0), pt(13, 0), pt(13, 7.5), pt(-11.5, 7.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], FLOOR / 2);
+  terrain?.addPlatform(terrace, FLOOR, { x, z });
+  terrain?.addPlatform([pt(-16.5, 0.5), pt(-11.5, 0.5), pt(-11.5, 7.95), pt(13.45, 7.95), pt(13.45, 0), pt(13, 0), pt(13, 7.5), pt(-11.5, 7.5), pt(-11.5, 6.5), pt(-16.5, 6.5)], FLOOR / 2, { x, z });
   b.set(0.9, 0);
   box(0.75, 0, 7.5, 24.5, FLOOR, 0.06, C('#b6b1a8'));
   box(13, 0, 3.75, 0.06, FLOOR, 7.5, C('#b6b1a8'));
@@ -405,7 +405,7 @@ function glassPavilion(b, gl, paving, face, atlas, terrain, x, z, rot, collision
   box(8.25, GH + 0.18, -1.5, 8.3, 0.03, 8.8, C('#55585c')); // soffit
   box(7.6, GH + 0.62, -1.9, 1.2, 0.6, 1.2, C('#c9ccce')); // roof extract fan
   box(7.6, GH + 1.22, -1.9, 0.9, 0.08, 0.9, C('#a9adb0'));
-  terrain?.addPlatform([pt(gx0, gz0), pt(gx1, gz0), pt(gx1, gz1), pt(gx0, gz1)], FLOOR + 0.02); // café floor
+  terrain?.addPlatform([pt(gx0, gz0), pt(gx1, gz0), pt(gx1, gz1), pt(gx0, gz1)], FLOOR + 0.02, { x, z }); // café floor
   b.set(0.5, 0.2);
   for (const [cx, cz] of [[gx1, gz1], [gx1, gz0], [gx0 + 0.15, gz1]]) box(cx, 0, cz, 0.3, GH + 0.2, 0.3, FASCIA); // chunky clad corner posts
   // each glazed side: shutter housing tucked under the roof edge, sill, transom, mullions, glass
@@ -529,7 +529,7 @@ function timberClimber(b, x, z, rot, e, collision, terrain, hardMask) {
   for (let i = 0; i < 18; i++) { const p = T(-2.25 + i * 0.27, 0, 0); addBox(b, p[0], 1.15, p[2], 0.22, 0.05, 1.8, rot, PALE_TIMBER); }
   const pt = (lx, lz) => { const p = T(lx, 0, lz); return [p[0], p[2]]; };
   const deck = [pt(-2.45, -0.95), pt(2.45, -0.95), pt(2.45, 0.95), pt(-2.45, 0.95)];
-  terrain?.addPlatform(deck, 1.2);
+  terrain?.addPlatform(deck, 1.2, { x, z });
   hardMask?.polygon(deck);
   // the long rails keep you on the deck (and off it from the ground); the ends are open
   for (const lz of [-0.95, 0.95]) collision.addSegment(...pt(-2.4, lz), ...pt(2.4, lz), { h: 1.9 });
@@ -541,7 +541,7 @@ function timberClimber(b, x, z, rot, e, collision, terrain, hardMask) {
     const lx = (wx - x) * c - (wz - z) * s, lz = (wx - x) * s + (wz - z) * c;
     const t = Math.max(0, Math.min(1, ((lx - ax) * ux + (lz - az) * uz) / len));
     return 1.2 + (0.2 - 1.2) * t;
-  });
+  }, { x, z });
   hardMask?.polygon(beam);
   // long sloping log down from the deck, and a leaning A-frame with rungs at the far end
   log(b, T(2.4, 1.15, 0), T(5.6, 0.05, 0.3), 0.13);
@@ -586,7 +586,7 @@ function skateRamp(b, x, z, rot, e, collision, terrain) {
   const ride = () => terrain?.addPlatform(ring, (wx, wz) => {
     const dx = wx - x, dz = wz - z;
     return top(dx * Math.sin(rot) + dz * Math.cos(rot));
-  });
+  }, { x, z });
   const M = models.get(e.style === 'kicker' ? 'skate_kicker' : 'skate_quarter');
   if (M) {
     // the model is fitted to the configured size; you ride the same profile as the built-in version
@@ -747,9 +747,14 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
   const gateLeaves = []; // the park gates' open leaves, one mesh per gate (see parkGate)
   const ramps = [];
 
+  // a hand-placed structure stands level on the ground at its origin (drape.js); surfaces,
+  // fences and hedges follow the ground instead
+  const RIGID = new Set(['park_gate', 'field_gate', 'kick_wall', 'sign_board', 'store', 'glass_pavilion', 'timber_swing', 'timber_climber', 'skate_ramp', 'shelter', 'road_sign']);
+  const builders = [b, bars, glass, paving, face];
   for (const e of config.extras || []) {
     const rot = ((e.rotation || 0) * Math.PI) / 180;
     const here = e.lat !== undefined ? projection.toLocal(e.lat, e.lon) : null;
+    const marks = here && RIGID.has(e.type) ? builders.map((m) => m.mark()) : null;
     switch (e.type) {
       case 'surface': {
         const ring = e.points.map(L), holes = (e.holes || []).map((h) => h.map(L));
@@ -852,6 +857,7 @@ export function buildLandmarks(config, { projection, collision, hardMask, keepOu
         break;
       default:
     }
+    if (marks) builders.forEach((m, i) => m.rigid(marks[i], here.x, here.z));
   }
   // a skateboard waits on the flat between the mini ramp's two sides
   if (ramps.length >= 2) {

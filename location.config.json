@@ -837,7 +837,7 @@
       "type": "ground_shape",
       "radius": 8,
       "height": 1.2,
-      "note": "Grassy play mound between the climbing frame and the swing (2015 Street View); height estimated",
+      "note": "Grassy play mound between the climbing frame and the swing (2015 Street View); height estimated. Superseded by the LiDAR ground (public/data/terrain.bin: the real mound is about 2.5 m at about (2, -57)); used only if that fails to load",
       "lat": 53.3780581,
       "lon": -2.7151054
     },
@@ -845,7 +845,7 @@
       "type": "ground_shape",
       "radius": 8,
       "height": -0.8,
-      "note": "Dip in the grass to the right (east) of the wooden playground (local knowledge); position and depth estimated",
+      "note": "Dip in the grass to the right (east) of the wooden playground (local knowledge); position and depth estimated. Superseded by the LiDAR ground (public/data/terrain.bin: the low ground between the mound and the bank up to the pavilion); used only if that fails to load",
       "lat": 53.378121,
       "lon": -2.7146386
     },

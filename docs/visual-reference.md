@@ -29,6 +29,8 @@ Positions are game metres: x is east and z is south (−z is north), centred on 
 | Halton Playing Pitch Strategy (2013, 2021) | One youth 11v11 pitch at Crow Wood | No goal sizes or photos. |
 | User (local knowledge) | Bowling green fenced high; courts fenced with something similar to it; no way through behind the pavilion; dip in the grass east of the wooden playground; goals facing the wrong way; hut and skate ramp at the Bongs end | Taken as ground truth for what exists. Positions came from the imagery. |
 | User's own photos and a short video (December 2026; not kept in the repo, people in them) | Pavilion from the timber play area (north-west) and from the garden path behind; the cage railing close up; the timber swing both ways | Summer 2026 and winter 2026. The viewpoints were worked out from the layout (the swing at about (3, −58)); used for shapes, materials and colours. |
+| User's own photos and video, second batch (December 2026; not kept in the repo) | A dusk view across the big field to the pavilion's north wall and bin enclosure, up on a rise; the junior play area; the cage gate; a 1 s video along the main path by the courts, looking west at the pavilion | December 2026, except the cage gate: a Snapchat memory **more than two years old**, so its railing colours don't override the Dec 2026 navy and galvanised finding. Used for shapes, colours and the lie of the land. |
+| Environment Agency LiDAR Composite DTM 2022, 1 m (OGL v3) | The shape of the ground across the whole map (see `lidar.md`) | Survey after the 2019 park works (the new pavilion is in it). High. |
 | Halton BC planning register (pa.halton.gov.uk), read 16 Dec 2026 | 26/00168/HBCFUL (café plans, form, site photo); 26/00326/COND (photos dated 20 Aug 2026); 16/00518/HBCFUL (2016 park plan, gates); 22/00403/NMA (pavilion render, 2022); Moorfield 22/00528/DEM, 23/00319/FUL, 23/00459/FUL; 24/00458/FUL (Crow Wood Lane homes) | REFERENCE. Dated documents; see `sources-2026.md` for the full list. |
 | OS Open Greenspace 2026-10 | Park extents and 15 access points | OGL (SHIP), used only to confirm positions. |
 | Food Standards Agency ratings API | The Glass Nook café rated 4 Aug 2026; a Bancroft Road convenience store rated 2 Nov 2026; no takeaway on Bancroft Road | OGL (SHIP). |
@@ -144,6 +146,14 @@ The same photos show white goals at both ends of the big field, lamp columns alo
 
 **Seen but not modelled:** a green panel, a "no dogs" sign and a litter bin at the courts (2026). A Street Snooker panel in front of a 3 m weldmesh fence (Flickr 2017; may be gone).
 
+**The lie of the land (user's photo and the DTM, Dec 2026; high):** the pavilion, courts and bowling green stand on a plateau about 2 m above the big field. From the field the pavilion's north wall and bin enclosure are seen up on the rise, with the bank in front. The DTM puts the bank along x ≈ 20–40 (36.5–38 m on top, 34–35 m below). The game was flat here; it now follows the DTM.
+
+**Seen in the user's December 2026 photos and video, not modelled yet:**
+- **Junior play area:** blue wetpour; a teal log rocker on grey posts; a red swing frame with a blue top bar and cradle seats; a springer; a roundabout. A light-blue railing, a hedge, and red-brick houses behind.
+- **Cage:** faded blue paint on the tarmac inside, and a yellow arched basketball frame over the gate (from the old photo; the frame is probably still there, the colours may not be).
+- **Main path by the courts:** patched tarmac (darker rectangles), a gully grate at the edge, and a second path running parallel beyond a grass verge. Lamp columns, the cage railing, the bowling green's dark weldmesh fence and a tall poplar beyond.
+- **Pavilion, from the east along the path:** the dark glass box under its deep roof, with the pale rooftop fan unit showing above the roofline.
+
 ### Big field (OSM pitch 1092922263, x −32…11, z −15…22)
 
 - White goals with nets, on the end lines, the nets behind the line (2015 Street View and user; high). The game had the nets pointing into the pitch and the frames 1 m inside the line; both are fixed.
@@ -154,13 +164,12 @@ The same photos show white goals at both ends of the big field, lamp columns alo
 **Confirmed:**
 - **Timber A-frame swing:** beam running NE–SW at about (−1, −58) (2025 aerial). User photos (Dec 2026; high): weathered grey log legs splayed across the beam, no cross braces, a galvanised steel tube beam, and one black rope nest seat on chains, with rubber grass mats worn through underneath. The flat and cradle seats in 2015 Street View are gone.
 - **Timber climbing frame:** pale log posts with horizontal rails, a long sloping log and a taller leaning A-frame (2015 Street View and 2026 café photo; high that it exists).
-- **Grassy mound,** about 1–1.5 m high, between the climbing frame and the swing (2015 Street View; medium that it's still there).
-- **Dip** in the grass east of the playground (user; high that it exists).
+- **Grassy mound** by the swing, about 2.5 m high at about (2, −57) (DTM 2022; high). The 2015 Street View showed it; the hand-made one was 1.2 m at (−7, −51), which was too low and in the wrong place.
+- **Dip** in the grass east of the playground (user; high that it exists). The DTM shows it as the low ground between the mound and the bank up to the pavilion, rather than a hollow of its own.
 
 **Estimated:**
 - Climbing frame position (−13, −44) and its layout.
-- Mound at (−7, −51), radius 8 m, height 1.2 m.
-- Dip at (24, −58), radius 8 m, depth 0.8 m. This is low confidence: the position comes only from "to the right of the wooden playground", read as east when seen from the main path.
+- Nothing about the ground any more: the mound and the dip now come from the DTM. The hand-made `ground_shape` mound and dip are used only if the DTM fails to load.
 
 ### Bongs end: skate pad, shelter and gate (x −56…−30, z −67…−26)
 
@@ -215,7 +224,6 @@ Refreshed 16 Dec 2026. The freshness audit and Paddy's shot list in [`sources-20
 - Pavilion: the enclosure's south side and gate, the east wall of the brick block, and the café sign and opening-hours board.
 - The junior play area's layout beyond what the Aug 2026 photos show; the exact position of the cycle stands.
 - Court extras: the Street Snooker panel (in the 2016 plan; last photographed in 2017), signs and a bin.
-- Whether the play mound is still there (only seen in 2015), and the exact position and depth of the dip.
 - The hut's colours and panels (2015), the ramp sizes, the skate pad's bins, and any graffiti.
 - The Bongs gate (2015 pier only; the 2016 permission replaced it), the Bancroft Road gate's look, and the second self-closing playground gate.
 - The south gate's width: 2.6 m from Street View against 3.2 m in the 2016 drawings.
@@ -244,6 +252,12 @@ Refreshed 16 Dec 2026. The freshness audit and Paddy's shot list in [`sources-20
 - Demolition was refused in Nov 2022, and again in June 2025 (23/00319/FUL), along with the Bellway housing scheme (23/00459/FUL). No appeal is listed.
 - So it's still standing.
 - The 2021 LiDAR still shows pitched roofs on w101608690/1 (ridges 6.3 m and 5.4 m), so a fire, if it took the roof, came after Feb 2021.
+
+## December 2026 changes (real ground)
+
+| Change | Where | Evidence | Config / code |
+|---|---|---|---|
+| The whole map follows the real ground: the park's plateau and bank, the mound by the swing, the valley and road cutting to the west, the rise to the north-west. Roads, paths, fences and walls drape over it; houses, the pavilion and the play kit sit level on it; bridges span the cutting | whole map | EA LiDAR DTM 2022 (OGL); user's photo of the field and the pavilion on its rise (Dec 2026) | `tools/lidar/terrain.py` → `public/data/terrain.bin`; `terrain.js`, `drape.js`, `ground.js`, `World.js`, `roads.js` (bridges), `buildings.js` / `park.js` / `landmarks.js` (rigid pieces); see `lidar.md` |
 
 ## December 2026 changes (map accuracy pass)
 

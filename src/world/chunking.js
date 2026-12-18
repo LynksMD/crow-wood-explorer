@@ -29,7 +29,11 @@ export const MERGED_DRAW_DISTANCE = { 'fence-posts': 220, 'barrier-trim': 220, '
 const CELL_BY_NAME = [[/^(road-|garden-paths$)/, 384]];
 const cellFor = (name, cell) => CELL_BY_NAME.find(([re]) => re.test(name))?.[1] ?? cell;
 
-export function chunkWorld(group, { cell = 96, skip = new Set(['grass']) } = {}) {
+// Not split: the ground (already tiled, with its own levels of detail: ground.js), the skirt round the
+// map, and the rail and driveways, which draping on the real ground took over MIN_TRIS but are still
+// cheaper drawn whole (~60k and ~25k triangles) than as a dozen tiles each.
+const NO_SPLIT = ['grass', 'ground', 'surround', 'road-rail', 'driveways'];
+export function chunkWorld(group, { cell = 96, skip = new Set(NO_SPLIT) } = {}) {
   group.updateMatrixWorld(true);
   const chunks = [];
   for (const m of [...group.children]) {

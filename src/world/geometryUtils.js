@@ -106,12 +106,30 @@ export class MeshBuilder {
     return this.P.length === 0;
   }
 
+  /** The vertex count so far: pass it to rigid() once the piece is built. */
+  mark() {
+    return this.P.length / 3;
+  }
+
+  /**
+   * Marks the vertices added since `from` (a mark()) as one rigid piece standing at (x, z): when the
+   * world is put on the terrain (drape.js) it's lifted level to the ground there, its feet reaching
+   * down where the ground falls away, instead of being draped vertex by vertex. `base` overrides
+   * the height it's lifted by (e.g. a house's chosen floor level); `at(x, z)` gives one per vertex
+   * (a bridge deck); feet: false leaves its lowest vertices with the rest.
+   */
+  rigid(from, x, z, { base, at, feet = true } = {}) {
+    const to = this.mark();
+    if (to > from) (this.rigids ||= []).push({ from, to, x, z, base, at, feet: feet && !at });
+  }
+
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.P.array(), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.N.array(), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(this.T.array(), 2));
     if (this.C.length) g.setAttribute('color', new THREE.BufferAttribute(this.C.array(), 3));
+    if (this.rigids) g.userData.rigid = this.rigids;
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

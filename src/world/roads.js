@@ -191,6 +191,62 @@ export function sidewalks(road) {
   return { left: 0, right: 0, verge: 0 };
 }
 
+/**
+ * A bridge deck's height at (x, z): the ground at its two ends, joined in a straight line along
+ * the way (by the nearest point on it). (x, z, terrain) → y.
+ */
+export function bridgeDeck(points) {
+  const along = [0];
+  for (let i = 1; i < points.length; i++) along.push(along[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  const total = along.at(-1) || 1;
+  let ends = null;
+  return (x, z, terrain) => {
+    ends ||= [terrain.ground(...points[0]), terrain.ground(...points.at(-1))];
+    let best = Infinity, at = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const [ax, az] = points[i], [bx, bz] = points[i + 1];
+      const L = Math.hypot(bx - ax, bz - az) || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (L * L)));
+      const d = Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z);
+      if (d < best) { best = d; at = along[i] + t * L; }
+    }
+    return ends[0] + (ends[1] - ends[0]) * (at / total);
+  };
+}
+
+/**
+ * A bridge's concrete sides along a polyline: on each side (wl left, wr right of the centre line)
+ * a deck edge 0.9 m deep below the road and a solid parapet 1.05 m above it, 0.3 m thick, and the
+ * deck's underside. Built at y = 0 (drape.js lifts it to the deck).
+ */
+function bridgeSides(b, pts, wl, wr) {
+  const D = 0.9, H = 1.05, T = 0.3;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+    const l = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / l, dz = (bz - az) / l;
+    const [lx, lz] = leftOf([dx, dz]);
+    const at = (x, z, o, y) => [x + lx * o, y, z + lz * o];
+    for (const [side, w] of [[1, wl], [-1, wr]]) {
+      const o = side * w, oi = side * (w - T), out = [lx * side, 0, lz * side];
+      b.quadToward(out, at(ax, az, o, -D), at(bx, bz, o, -D), at(bx, bz, o, H), at(ax, az, o, H)); // outer face
+      b.quadToward([-out[0], 0, -out[2]], at(ax, az, oi, 0), at(bx, bz, oi, 0), at(bx, bz, oi, H), at(ax, az, oi, H)); // inner face
+      b.quadToward([0, 1, 0], at(ax, az, oi, H), at(bx, bz, oi, H), at(bx, bz, o, H), at(ax, az, o, H)); // coping
+    }
+    b.quadToward([0, -1, 0], at(ax, az, wl, -D), at(bx, bz, wl, -D), at(bx, bz, -wr, -D), at(ax, az, -wr, -D)); // underside
+  }
+}
+
+/** A polygon round a polyline, hw either side (the deck's footprint for heightAt). */
+function deckRing(points, hw) {
+  const left = [], right = [];
+  for (let i = 0; i < points.length; i++) {
+    const [dx, dz] = dirAt(points, i);
+    left.push([points[i][0] - dz * hw, points[i][1] + dx * hw]);
+    right.push([points[i][0] + dz * hw, points[i][1] - dx * hw]);
+  }
+  return [...left, ...right.reverse()];
+}
+
 export function buildRoads(features, { textures, atlas, bounds = null, terrain = null }) {
   const L = {
     pavement: new MeshBuilder(), kerb: new MeshBuilder(), service: new MeshBuilder(), minor: new MeshBuilder(), major: new MeshBuilder(),
@@ -212,8 +268,15 @@ export function buildRoads(features, { textures, atlas, bounds = null, terrain =
   }
 
   // --- Surfaces ---
+  const builders = Object.values(L);
+  const decks = new MeshBuilder(); // bridges' concrete edges and parapets
   for (const r of features.roads) {
     const hw = r.width / 2;
+    // a bridge spans straight between the ground at its two ends on real terrain (the DTM has
+    // the cutting or valley under it, not the deck): its strips are lifted by deck() (drape.js)
+    const deck = r.bridge && r.points.length >= 2 ? bridgeDeck(r.points) : null;
+    const marks = deck ? builders.map((m) => m.mark()) : null;
+    if (deck) terrain?.addDeck(deckRing(r.points, hw + 2.2), deck);
     if (CARRIAGEWAY.has(r.kind)) {
       addStrip(L[layerOf(r)], r.points, -hw, hw);
       for (const end of [0, r.points.length - 1]) addDisc(L[layerOf(r)], r.points[end][0], r.points[end][1], hw);
@@ -247,6 +310,13 @@ export function buildRoads(features, { textures, atlas, bounds = null, terrain =
     } else {
       const layer = r.surface === 'paving_stones' || r.surface === 'concrete' ? 'slabs' : L[r.kind] ? r.kind : 'path';
       addStrip(L[layer], r.points, -hw, hw);
+    }
+    if (deck) {
+      builders.forEach((m, i) => m.rigid(marks[i], r.points[0][0], r.points[0][1], { at: (x, z, t) => deck(x, z, t) + 0.02 }));
+      const m0 = decks.mark();
+      const sw = CARRIAGEWAY.has(r.kind) ? sidewalks(r) : { left: 0, right: 0, verge: 0 };
+      bridgeSides(decks, r.points, hw + (sw.left ? KERB + sw.verge + sw.left : 0) + 0.3, hw + (sw.right ? KERB + sw.verge + sw.right : 0) + 0.3);
+      decks.rigid(m0, r.points[0][0], r.points[0][1], { at: (x, z, t) => deck(x, z, t) });
     }
   }
 
@@ -419,6 +489,14 @@ export function buildRoads(features, { textures, atlas, bounds = null, terrain =
     mesh.receiveShadow = true;
     mesh.renderOrder = M[k].userData.order;
     mesh.name = `road-${k}`;
+    mesh.matrixAutoUpdate = false;
+    meshes.push(mesh);
+  }
+
+  if (!decks.empty) {
+    const mesh = new THREE.Mesh(decks.build(), new THREE.MeshStandardMaterial({ color: '#a8a59e', roughness: 0.9 }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = 'bridge-decks';
     mesh.matrixAutoUpdate = false;
     meshes.push(mesh);
   }
