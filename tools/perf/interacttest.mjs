@@ -221,8 +221,9 @@ await watch(8, 200, (s) => !s.ride);
 }
 
 // seats: each sits down (Sit), F gets off
-for (const [type, sx, sz, re] of [['swing', null, null, /sit on the swing/], ['seesaw', -1.85, 0, /see-saw/], ['roundabout', 0, 0, /roundabout/], ['springer', 0, 0, /springer/], ['seats', null, null, /sit|bench/]]) {
-  const spot = await ev((type) => { const it = window.game.play.items.find((i) => i.type === type); const s = it?.spots[0]; return s ? [s.x, s.z, it.x, it.z] : null; }, type);
+// 'nest' is the timber swing's nest seat; 'swing' is a playground swing with a flat seat
+for (const [type, sx, sz, re] of [['nest', null, null, /nest swing/], ['swing', null, null, /sit on the swing/], ['seesaw', -1.85, 0, /see-saw/], ['roundabout', 0, 0, /roundabout/], ['springer', 0, 0, /springer/], ['seats', null, null, /sit|bench/]]) {
+  const spot = await ev((type) => { const it = window.game.play.items.find((i) => (type === 'nest' ? i.type === 'swing' && i.def?.timber : i.type === type && !(type === 'swing' && i.def?.timber))); const s = it?.spots[0]; return s ? [s.x, s.z, it.x, it.z] : null; }, type);
   if (!spot) { check(`${type} exists`, false); continue; }
   await ev((s) => window.__goto(s[0], s[1], s[2], s[3]), spot);
   await sleep(700);
@@ -232,7 +233,7 @@ for (const [type, sx, sz, re] of [['swing', null, null, /sit on the swing/], ['s
   await sleep(900);
   const on = await state();
   check(`${type}: sits`, on.ride === 'SeatRide' && on.pose === 'Sit' && (!isRig || on.clip === 'Sit'), `ride ${on.ride} pose ${on.pose} clip ${on.clip}`);
-  if (type === 'swing') { await hold('KeyW', 1500); await shot('swing'); }
+  if (type === 'swing' || type === 'nest') { await hold('KeyW', 1500); await shot(type); }
   await page.keyboard.press('KeyF');
   await sleep(700);
   check(`${type}: F gets off`, !(await state()).ride);
