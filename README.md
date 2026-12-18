@@ -82,6 +82,7 @@ The first time you play, the game shows you round instead of listing every key a
 | Zoom | Mouse wheel | Pinch |
 | Kick the ball / open or close a gate / talk to someone nearby | `F` or `Enter` | **Kick** / **Open** / **Close** / **Talk** button |
 | Kick / punch, anywhere on foot: the ball, or people (a punch makes them stagger; three in a row or a kick puts them on the floor). Online, a player you hit is knocked back a step | `X` / `V` | **Kick** / **Punch** buttons |
+| Grapple: grab someone, keep pressing Y to hold on, then (with the bar green) V takes them down into a pin or X throws them; F lets go. Someone strong can grab you back: mash Y to break free. Not online yet; numbers in `src/game/grapple/settings.js` | `Y` | **Grab**, then **Grip** / **Take down** / **Throw** / **Let go** |
 | Start or leave Once Bounce (near the cage) | `B` | **Once Bounce** / **Leave** button |
 | Once Bounce: keepy-uppy (and start / serve / rematch) | `F` or `Enter` | **Tap** (**Start** / **Drop** / **Rematch**) button |
 | Once Bounce: return the ball to Lano's half | `Space` (hold `A`/`D` to aim left/right, `W`/`S` deep/short) | **Return** button (aim with the joystick) |
@@ -349,8 +350,8 @@ Each character has seven stats from 0 to 10. 6 is average and plays exactly as t
 | **Stamina** | How long you can sprint (4 s at 0, 16 s at 6, 24 s at 10) and how fast you get your breath back |
 | **Hops** | Jump height and how quickly you climb over fences |
 | **Touch** | Once Bounce: a wider "Perfect" timing window and more accurate returns; kick the ball from a little further away |
-| **Strength** | How hard you kick the ball (`power` in `characters.json`) |
-| **Brawling** | How hard your punches and kicks land on people, and how few punches it takes to floor them |
+| **Strength** | How hard you kick the ball (`power` in `characters.json`); with Brawling, how strong your grip is when grappling |
+| **Brawling** | How hard your punches and kicks land on people, and how few punches it takes to floor them; with Strength, your grip when grappling |
 | **Hunger** | Above 6 you get peckish after a while (shorter sprints) until you buy something at a counter; food refills more stamina the hungrier you are |
 
 Characters can also have a rigged, animated **3D model made in Blender** (walk, run, jump, climb and kick animations) and a **portrait** for the character screen. The full pipeline, from your photos to a playable character, is in **[docs/characters.md](docs/characters.md)**.

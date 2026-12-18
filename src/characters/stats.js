@@ -30,8 +30,8 @@ export const STATS = [
   { key: 'stamina', label: 'Stamina', short: 'STA', affects: 'How long you can sprint, and how fast you get your breath back' },
   { key: 'hops', label: 'Hops', short: 'HOP', affects: 'Jump height, and how quickly you climb over fences' },
   { key: 'touch', label: 'Touch', short: 'TCH', affects: 'Once Bounce: a wider "Perfect" timing window and more accurate returns' },
-  { key: 'power', label: 'Strength', short: 'STR', affects: 'How hard you kick the ball' },
-  { key: 'brawl', label: 'Brawling', short: 'BRL', affects: 'How hard your punches and kicks land on people, and how few punches it takes to floor them' },
+  { key: 'power', label: 'Strength', short: 'STR', affects: 'How hard you kick the ball, and (with Brawling) your grip when grappling' },
+  { key: 'brawl', label: 'Brawling', short: 'BRL', affects: 'How hard your punches and kicks land on people, and how few punches it takes to floor them, and (with Strength) your grip when grappling' },
   { key: 'hunger', label: 'Hunger', short: 'HGR', affects: 'Above 6 you get peckish (shorter sprints) until you eat; food from a counter refills more stamina the hungrier you are' },
 ];
 

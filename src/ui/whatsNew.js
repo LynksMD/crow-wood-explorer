@@ -5,6 +5,13 @@
  */
 export const NEWS = [
   {
+    id: '2026-12-18-grappling',
+    date: '18 Dec 2026',
+    items: [
+      'Grappling: Y grabs whoever\'s in front of you. Keep pressing Y to hang on, then V takes them down and pins them, or X throws them. Strong people (Shep) can turn it round, so mash Y to get free',
+    ],
+  },
+  {
     id: '2026-12-18-wheelies',
     date: '18 Dec 2026',
     items: [

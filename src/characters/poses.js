@@ -17,6 +17,8 @@
  *   Fall   knocked over by a car: tipping back by `pitch` (about π/2 = flat out), arms flung wide
  *   Flip   tucked up in the air, turning right over by `pitch` (a backflip off the mega swing)
  *   Jiggle rattling a car door handle (breaking in)
+ *   Grapple  in a clinch: crouched, leaning in, arms locked round someone, swaying (grappling)
+ *   Pin    kneeling, leaning over, both hands pressing down on someone on their back
  *   Rummage  bent over at the hips, both hands going (20p John looking for change)
  *   Skate  side-on on a board, knees bent, arms out
  *   Pray   the positions of Muslim prayer (standing, bowing, prostrating, sitting), given as
@@ -47,6 +49,8 @@ function rigOffset(character, pose, hip) {
   return meta?.seat ? -meta.seat * scale : 0.06 - hip * 0.92;
 }
 
+const CLINCH = new Set(['Grapple', 'Pin']);
+
 export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t = 0, hands = 'chains', moving = 0, prayer = null } = {}) {
   const root = character.object;
   if (!pose) return resetPose(character);
@@ -72,6 +76,13 @@ export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t 
     character.rig.object.rotation.y = 0;
     // a model with a matching clip is authored standing on y = 0: drop its hips onto the seat
     character.rig.object.position.y = rigOffset(character, pose, hip);
+    if (CLINCH.has(pose) && !character.rig.actions?.[pose]) {
+      // no clip for it: lean in (or kneel over them) and get both arms round them by hand
+      const pin = pose === 'Pin';
+      root.rotation.x = pin ? -0.55 : -0.22 + Math.sin(t * 5.5) * 0.04;
+      character.rig.object.position.y = pin ? -0.38 * s : -0.04 * s;
+      character.rig.reachPose?.(pin ? 0.55 : 0.12);
+    }
     return;
   }
   const body = character.body;
@@ -133,6 +144,22 @@ export function applyPose(character, pose, { pitch = 0, roll = 0, facing = 0, t 
       const k = Math.min(1, pitch / 1.4); // how far over they are
       armL.rotation.set(0.3 + k * 0.5, 0, 0.25 + k * 1.05); armR.rotation.set(0.3 + k * 0.5, 0, -0.25 - k * 1.05);
       legL.rotation.x = k * 0.55; legR.rotation.x = k * 0.15;
+      break;
+    }
+    case 'Grapple': {
+      const sway = Math.sin(t * 5.5) * 0.12;
+      body.rotation.set(-0.38, sway * 0.6, sway * 0.35);
+      body.position.y = -0.06 * s;
+      armL.rotation.set(1.25 + sway, 0, -0.45); armR.rotation.set(1.25 - sway, 0, 0.45); // (round them)
+      legL.rotation.x = 0.45; legR.rotation.x = -0.4;
+      break;
+    }
+    case 'Pin': {
+      const push = Math.max(0, Math.sin(t * 4)) * 0.1;
+      body.position.y = -0.42 * s;
+      body.rotation.x = -0.75 - push;
+      legL.rotation.x = legR.rotation.x = 0.75 + 0.75; // (knees down: thighs forward, the body's pitched over them)
+      armL.rotation.set(1.05 + push, 0, 0.12); armR.rotation.set(1.05 + push, 0, -0.12);
       break;
     }
     case 'Rummage': {

@@ -46,6 +46,7 @@ import { Wanted } from './game/wanted/Wanted.js';
 import { Story } from './game/story/Story.js';
 import { STORY_ON } from './game/story/enabled.js';
 import { HideSeek } from './game/hide/HideSeek.js';
+import { Grapple } from './game/grapple/Grapple.js';
 import { Brawl } from './game/Brawl.js';
 import { John } from './game/John.js';
 import { normaliseCode, isAdminAccount } from '../shared/protocol.js';
@@ -332,6 +333,8 @@ async function main() {
     onUp: (n) => { if (n === lano && play.buddy.following) play.toggleBuddy(); },
   });
   online.brawl = brawl;
+  // Grappling (Y): grab someone, then take them down into a pin or throw them (src/game/grapple)
+  const grapple = new Grapple({ player, life, brawl, hud });
   // Nobody leaves a Sur-Ron on its own: its owner's sat on it, and takes it off him or hit him and
   // the knife comes out (src/game/bikes/Owners.js)
   const owners = new Owners({ vehicles, bikes, world, scene, player, camera, brawl, hud });
@@ -541,7 +544,7 @@ async function main() {
   // The game's internals, for the dev server and the automated tests (tools/perf, CI smoke: puppeteer
   // sets navigator.webdriver). Not on the public site: pasted console scripts used it for god mode,
   // money and flying. This only raises the bar: anything the client holds can still be changed.
-  if (import.meta.env.DEV || navigator.webdriver) window.game = { jobs, wanted, scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
+  if (import.meta.env.DEV || navigator.webdriver) window.game = { grapple, jobs, wanted, scene, camera, renderer, graphics, atmosphere, world, player, input, npcs, library, projection, config, follow, perf, football, online, lobbyGames, night, hideSeek, vehicles, shepVan, bikes, owners, play, interiors, life, pavilion, pcsos, story, john, profile, money, board, menu, onboarding, weather, sound, brawl, startFreeRoam, useCharacter, openMenu: () => setMenu(true) };
 
   const timer = new THREE.Timer();
   timer.connect(document); // pauses cleanly when the tab is hidden
@@ -674,11 +677,15 @@ async function main() {
       ready: !menu.isOpen && !interiors.inside && !interiors.busy && !inMatch && !riding && !pavilion.busy && !lobbyGames.playing && !hideSeek.active
         && !onboarding.intro && !john.inScene && !john.stabbing && !player.health.down && !player.frozen,
     });
+    const grapRes = grapple.update(dt, {
+      grab: input.wasPressed('KeyY'), takedown: input.wasPressed('KeyV'), throwIt: input.wasPressed('KeyX'), letGo: fPressed,
+      allowed: strikeOk && !menu.isOpen && !lobbyGames.playing && !hideSeek.active && !jobs.active, online: online.active,
+    });
     brawl.update(dt, {
-      kick: input.wasPressed('KeyX'), punch: input.wasPressed('KeyV') && !jobRes.used, allowed: strikeOk,
+      kick: input.wasPressed('KeyX') && !grapRes.used, punch: input.wasPressed('KeyV') && !jobRes.used && !grapRes.used, allowed: strikeOk,
       hittable: strikeOk && !lobbyGames.playing, // (another player's hit knocks you back, but not in a lobby game)
     });
-    let fUse = fPressed && !onboarding.intro && !pavilion.usedF;
+    let fUse = fPressed && !onboarding.intro && !pavilion.usedF && !grapRes.used;
     // Story Mode: the mission (talk to Lano, grab the ball…) gets the F first
     const storyRes = story.update(dt, { fPressed: fUse, onFoot: onFoot && !riding && !inMatch });
     if (storyRes.used) fUse = false;
@@ -732,6 +739,7 @@ async function main() {
     if (jobRes.prompt) prompt = prompt ? `${jobRes.prompt} · ${prompt}` : jobRes.prompt;
     if (guidePrompt) prompt = guidePrompt;
     if (storyRes.prompt) prompt = storyRes.prompt;
+    if (grapRes.used) prompt = document.body.classList.contains('touch') ? '' : grapRes.prompt; // (on a phone the buttons say it)
     hud.setPrompt(menu.isOpen ? '' : prompt);
     if (document.body.classList.contains('touch')) {
       if (inMatch) {
@@ -743,6 +751,7 @@ async function main() {
         touchBtn('touch-l', '');
         touchBtn('touch-punch', '');
         touchBtn('touch-kick', '');
+        touchBtn('touch-g', '');
       } else if (vehicles.driving) {
         touchBtn('touch-jump', vehicles.driving.bike ? (vehicles.driving.type.petrol || vehicles.driving.type.electric ? 'Wheelie' : 'Hop') : 'Drift'); // (it sends Space: the handbrake; on a bike tap to hop, hold to wheelie)
         touchBtn('touch-f', vehicles.driving.bike ? 'Get off' : 'Get out');
@@ -751,9 +760,10 @@ async function main() {
         touchBtn('touch-l', ''); // (L does nothing while driving)
         touchBtn('touch-punch', jobRes.can ? jobRes.button : '');
         touchBtn('touch-kick', '');
+        touchBtn('touch-g', '');
       } else if (vehicles.riding) {
         touchBtn('touch-f', 'Get out'); // (a passenger: nothing else to do but enjoy the ride)
-        for (const b of ['touch-jump', 'touch-b', 'touch-r', 'touch-l', 'touch-punch', 'touch-kick']) touchBtn(b, '');
+        for (const b of ['touch-jump', 'touch-b', 'touch-r', 'touch-l', 'touch-punch', 'touch-kick', 'touch-g']) touchBtn(b, '');
       } else {
         touchBtn('touch-jump', play.riding ? play.touch.jump : pavilion.state === 'pipe' ? '' : /Space: jump down/.test(prompt) ? 'Jump down' : player.vaultHint === 'ok' ? 'Climb' : 'Jump');
         const storyF = storyRes.prompt ? ({ grab: 'Grab', give: 'Give', go: 'Again', next: 'Next' }[/^F (\w+)/.exec(storyRes.prompt)?.[1]] || 'Talk') : '';
@@ -765,6 +775,12 @@ async function main() {
         touchBtn('touch-r', '');
         touchBtn('touch-punch', jobRes.can ? jobRes.button : strikeOk ? 'Punch' : '');
         touchBtn('touch-kick', strikeOk && !ballInReach ? 'Kick' : ''); // (next to the ball, F says Kick)
+        touchBtn('touch-g', grapple.state === 'held' ? 'Break free' : grapple.active ? 'Grip' : strikeOk && !online.active ? 'Grab' : '');
+        if (grapple.active) { // (V, X and F are the moves while you've hold of someone)
+          touchBtn('touch-punch', grapple.state === 'hold' ? 'Take down' : '');
+          touchBtn('touch-kick', grapple.state === 'hold' ? 'Throw' : '');
+          touchBtn('touch-f', grapple.state === 'held' ? '' : 'Let go');
+        }
       }
     }
 

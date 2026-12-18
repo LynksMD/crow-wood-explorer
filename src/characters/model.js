@@ -118,6 +118,8 @@ class Rig {
     this.chest = scene.getObjectByName('chest');
     this.arm = scene.getObjectByName('upper_arm_R');
     this.forearm = scene.getObjectByName('forearm_R');
+    this.armL = scene.getObjectByName('upper_arm_L');
+    this.forearmL = scene.getObjectByName('forearm_L');
     this.jab = null; // { t } a punch thrown by hand (no Punch clip)
 
     this.mixer = new THREE.AnimationMixer(scene);
@@ -216,6 +218,30 @@ class Rig {
     if (this.head && this.headScale !== 1) this.head.scale.setScalar(this.headScale); // (after the clips, in case they key scale)
     this.lean(dt, speed);
     if (this.jab) this.jabPose(dt);
+  }
+
+  /**
+   * Both arms out in front, round someone (grappling, poses.js 'Grapple' and 'Pin'), on top of the
+   * clips like the jab: called after update(). drop: how far down they point (0 level, 1 straight down).
+   */
+  reachPose(drop = 0) {
+    this.object.getWorldQuaternion(_body);
+    const fwd = _fwd.set(0, 0, -1).applyQuaternion(_body);
+    const up = _up.set(0, 1, 0).applyQuaternion(_body);
+    const right = _right.crossVectors(fwd, up);
+    const mid = (this.chest || this.arm?.parent)?.getWorldPosition(_c);
+    for (const [arm, fore] of [[this.arm, this.forearm], [this.armL, this.forearmL]]) {
+      if (!arm || !mid) continue;
+      arm.updateWorldMatrix(true, false);
+      const side = arm.getWorldPosition(_a).sub(mid).dot(right) >= 0 ? 1 : -1;
+      arm.getWorldQuaternion(_bone);
+      const dir = _a.set(0, 1, 0).applyQuaternion(_bone);
+      const aim = _b.copy(fwd).addScaledVector(up, -drop * 1.6).addScaledVector(right, -0.6 * side).normalize();
+      _q.setFromUnitVectors(dir, aim);
+      arm.parent.getWorldQuaternion(_parent).invert();
+      arm.quaternion.copy(_parent.multiply(_q.multiply(_bone)));
+      fore?.quaternion.slerp(_ident, 0.25); // (elbows bent, round them)
+    }
   }
 
   /** How far through a hand-thrown punch we are: 0 (arm where the clips put it) … 1 (fully out). */

@@ -9,7 +9,8 @@ const KEY = { kick: 'k', punch: 'p' }; // on the wire (server/room.js onAct)
 const KIND = { k: 'kick', p: 'punch' };
 
 /**
- * Kicking (X) and punching (V) on foot, anywhere outside a match. The numbers and who a strike reaches
+ * Kicking (X) and punching (V) on foot, anywhere outside a match. (Grabbing, Y, is src/game/grapple:
+ * it uses targets(), shout(), feedback() and hitBy() from here.) The numbers and who a strike reaches
  * are in strike.js.
  *
  *  - You swing at once, turning a little towards whoever's nearest in front (forgiving aim); the hit

@@ -204,6 +204,9 @@
     <!-- Under that: the job you're on (src/game/jobs/Jobs.js) -->
     <div id="job" class="panel" hidden><b></b><span></span><small></small><button type="button" title="Pack it in (you keep what you've earned)">✕</button></div>
 
+    <!-- Grappling: the struggle (src/game/grapple) -->
+    <div id="grapple" class="panel" hidden role="status"><b></b><div class="bar"><i></i></div></div>
+
     <!-- Real-world position + Google Maps reference: shown with the full map (M) -->
     <div id="position" class="panel">
       <div id="coords">–</div>
@@ -257,6 +260,7 @@
         <tr><td>Mouse wheel</td><td>Zoom</td></tr>
         <tr><td><kbd>F</kbd> / <kbd>Enter</kbd></td><td>Kick the ball when you're next to it · otherwise talk to someone nearby</td></tr>
         <tr><td><kbd>X</kbd> · <kbd>V</kbd></td><td>Kick · punch, anywhere on foot. Kick the ball about (it goes the way you kick it), or knock people over: a punch makes them stagger, three punches in a row or a kick puts them on the floor. They won't thank you for it, and anyone watching runs off. Online, a player you hit gets knocked back a step</td></tr>
+        <tr><td><kbd>Y</kbd></td><td>Grab someone in front of you, then keep pressing <kbd>Y</kbd> to hold on while they struggle. When the bar's green: <kbd>V</kbd> takes them down into a pin (hold them there and they give up), <kbd>X</kbd> throws them. <kbd>F</kbd> lets go. Strong people can turn it round and grab you back: mash <kbd>Y</kbd> to break free before they throw you. Strength and Brawling decide who's stronger. Not online yet</td></tr>
         <tr><td><kbd>F</kbd> at the playground</td><td>Use what's in front of you: swings, see-saw, roundabout, springers, slide, monkey bars, climbing wall, the porthole, the rope frame and its nest swing, the log climbing trail, any bench, the skateboard on the mini ramp. <kbd>F</kbd> again to get off</td></tr>
         <tr><td>On a swing</td><td><kbd>W</kbd> swing higher · <kbd>S</kbd> slow down · <kbd>Space</kbd> let go at the top and fly (your best jump is kept)</td></tr>
         <tr><td>See-saw · roundabout · springer</td><td><kbd>Space</kbd> push off when your end is down · <kbd>W</kbd> push the roundabout round, <kbd>S</kbd> brake · <kbd>W</kbd>/<kbd>S</kbd> <kbd>A</kbd>/<kbd>D</kbd> rock the springer</td></tr>
@@ -316,6 +320,7 @@
       <div id="touch-strikes">
         <button id="touch-punch" data-key="KeyV" hidden>Punch</button>
         <button id="touch-kick" data-key="KeyX" hidden>Kick</button>
+        <button id="touch-g" data-key="KeyY" hidden>Grab</button>
       </div>
       <button id="touch-f" data-key="KeyF" hidden>Kick</button>
       <button id="touch-jump" data-key="Space">Jump</button>
