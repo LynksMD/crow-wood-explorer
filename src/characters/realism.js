@@ -255,6 +255,6 @@ export function realCharacterModel(root) {
     const found = m.name === 'Body' && o.isSkinnedMesh && classifySurfaces(o);
     if (DEBUG) console.log('[realism]', o.name, found);
     if (found) realPeople(m, 'attr');
-    else if (m.name === 'Body' || m.name === 'Tee' || m.name === 'Jeans') realPeople(m, SURF.cloth); // (Tee/Jeans: photo-head characters' textured clothes)
+    else if (m.name === 'Body' || m.name === 'Tee' || m.name === 'Jeans' || m.name === 'Knit') realPeople(m, SURF.cloth); // (Tee/Jeans: photo-head characters' textured clothes; Knit: a balaclava)
   });
 }

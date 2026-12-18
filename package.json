@@ -17,6 +17,7 @@
     "deploy": "vite build && wrangler deploy",
     "models": "/Applications/Blender.app/Contents/MacOS/Blender -b --python tools/blender/build_models.py",
     "characters": "/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/blender/build_characters.py --",
+    "surron": "/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/blender/build_surron.py --",
     "new-character": "node scripts/new-character.mjs",
     "check-character": "node scripts/check-character.mjs"
   },

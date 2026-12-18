@@ -11,12 +11,14 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const SEE = 110; // m: further off than this he isn't drawn
 const RADIUS = 0.35;
 
-// three of them, so the skate pad's and the shops' aren't the same lad
-const LOOKS = [
-  { skin: '#e8b896', jacket: '#16181b', trousers: '#2a2c30', shoes: '#f1f1ee', snood: '#111214' },
-  { skin: '#c98e68', jacket: '#3a4a2a', trousers: '#1c1d20', shoes: '#151515', snood: '#2a2a2c' },
-  { skin: '#f0c4a4', jacket: '#7a7f86', trousers: '#2e3036', shoes: '#e8e8e4', snood: '#1a1b1d' },
-];
+/**
+ * Every owner is the same lad, from Paddy's photo (2026-12-18): a black balaclava, a black quilted
+ * jacket zipped to the chin, black joggers and black runners. The model is a rigged character
+ * (assets/characters/surron-lad, `npm run characters -- surron-lad`); LOOK is the cartoon stand-in
+ * if it doesn't load.
+ */
+const MODEL = `${import.meta.env?.BASE_URL ?? '/'}characters/surron-lad/model.glb`;
+const LOOK = { skin: '#e9bba6', jacket: '#16171a', trousers: '#141518', shoes: '#17181b', snood: '#141416' };
 
 /**
  * Nobody leaves a £4,000 Sur-Ron about on its own (Paddy, 2026-12-16): every Sur-Ron in
@@ -50,15 +52,15 @@ export class Owners {
     for (const e of this.bikes.entries) {
       const guard = e.config.guard ?? e.type.kind === 'surron';
       if (!guard) continue;
-      const look = LOOKS[n % LOOKS.length];
+      const look = LOOK;
       const character = await Character.create({
-        id: `bike-owner-${n}`, name: 'Sur-Ron lad', style: 'cartoon', height: 1.78, color: look.jacket,
+        id: `bike-owner-${n}`, name: 'Sur-Ron lad', style: 'cartoon', height: 1.76, color: look.jacket, model: MODEL,
         look: {
-          skin: look.skin, eyes: '#3b2a1e', brows: '#2a1d14', hair: { style: 'short', color: '#1d1611' },
+          skin: look.skin, eyes: '#4a3a2c', brows: '#3b2a1e', hair: { style: 'short', color: '#1d1611' },
           outfit: { top: 'shirt', shirt: look.jacket, trousers: look.trousers, shoes: look.shoes },
         },
       });
-      const knife = dress(character, look);
+      const knife = character.rig ? arm(character) : dress(character, look);
       const holder = new THREE.Group(); // (poseRider puts the character on the saddle in its parent's frame)
       holder.add(character.object);
       this.scene.add(holder);
@@ -306,6 +308,7 @@ export class Owners {
     c.update(dt, { speed: o.speed, camera: this.camera, facing: a.yaw });
     if (o.state === 'down') { applyPose(c, 'Fall', { pitch: 1.45 * Math.min(1, o.downT / 0.6), facing: a.yaw, t: o.downT }); return; }
     if (o.floor > 0) { const t = OWNER.FLOORED - o.floor; applyPose(c, 'Fall', { pitch: 1.45 * Math.min(1, t / 0.35, o.floor / 0.35), facing: a.yaw, t }); return; }
+    if (c.rig) { this.knifeArm(o, c.rig); return; }
     const hand = c.arms?.[1];
     if (!hand || o.state !== 'hostile') return;
     // the knife hand: held low and forward, up over his shoulder winding up, then thrust in
@@ -314,6 +317,30 @@ export class Owners {
     else hand.rotation.x = Math.max(hand.rotation.x, 0.6);
     if (o.stagger > 0) c.body.rotation.x = -0.25 * Math.sin(Math.PI * o.stagger / OWNER.STAGGER);
     else c.body.rotation.x = 0;
+  }
+
+  /**
+   * The model's knife arm, over its clips: raised up and back over the shoulder winding up, then the
+   * thrust (the rig's own punch, Rig.jabPose).
+   */
+  knifeArm(o, rig) {
+    if (o.state !== 'hostile') return;
+    if (o.thrust > 0 && !o.thrown) { o.thrown = true; rig.trigger('Punch'); }
+    if (o.thrust <= 0) o.thrown = false;
+    if (o.wind < 0 || !rig.arm) return;
+    const w = Math.min(1, o.wind / (OWNER.WINDUP * 0.6));
+    const arm = rig.arm;
+    rig.object.getWorldQuaternion(_q);
+    _up.set(0, 1, 0).applyQuaternion(_q);
+    _back.set(0, 0, 1).applyQuaternion(_q);
+    arm.updateWorldMatrix(true, false);
+    arm.getWorldQuaternion(_bone);
+    _dir.set(0, 1, 0).applyQuaternion(_bone);
+    _aim.copy(_up).multiplyScalar(0.85).addScaledVector(_back, 0.45).normalize();
+    _to.copy(_dir).lerp(_aim, w).normalize();
+    _q2.setFromUnitVectors(_dir, _to);
+    arm.parent.getWorldQuaternion(_parent).invert();
+    arm.quaternion.copy(_parent.multiply(_q2.multiply(_bone)));
   }
 
   say(o, text) {
@@ -338,6 +365,32 @@ export class Owners {
   get after() {
     return this.list.filter((o) => o.state === 'hostile').length;
   }
+}
+
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _bone = new THREE.Quaternion(), _parent = new THREE.Quaternion();
+const [_up, _back, _dir, _aim, _to] = Array.from({ length: 5 }, () => new THREE.Vector3());
+
+/** The kitchen knife in the model's right hand (hidden till he pulls it), along the hand past the fingers. */
+function arm(character) {
+  const hand = character.rig.object.getObjectByName('hand_R');
+  const knife = makeKnife();
+  knife.position.set(0, 0.07, 0.0);
+  knife.rotation.set(0, 0, 0);
+  hand.add(knife);
+  return knife;
+}
+
+function makeKnife() {
+  const knife = new THREE.Group();
+  knife.name = 'knife';
+  knife.visible = false;
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.11, 0.032), new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.6 }));
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.2, 0.038), new THREE.MeshStandardMaterial({ color: '#d4d8dc', metalness: 0.85, roughness: 0.25 }));
+  handle.position.y = 0.0;
+  blade.position.set(0, 0.15, 0.004);
+  handle.castShadow = blade.castShadow = true;
+  knife.add(handle, blade);
+  return knife;
 }
 
 function turnTo(a, yaw, rate, dt) {
